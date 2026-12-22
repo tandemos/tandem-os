@@ -1,0 +1,53 @@
+# Running Linux, Windows and Mac programs
+
+Tandem runs 64-bit Intel/AMD programs made for Linux (ELF), Windows (PE) and macOS (Mach-O), on both
+the x86-64 and the ARM64 build. It has its own x86-64 CPU interpreter and its own versions of the
+system calls and libraries, so there is no Linux, Wine or Apple code involved.
+
+## Add your own
+
+Put files or `.app` folders in `programs/mine/`, then build and boot again. They show up in
+`/Programs` inside Tandem.
+
+```bash
+./build.sh
+```
+
+Ways to start one:
+
+- **Files** → Programs → click it (L, W and M badges show what kind it is)
+- **Terminal**: `run hello.exe`, `hello-linux --help`, or `./file` in the current folder
+- **Agents**: `exec run hello.exe` returns the output
+
+## What works
+
+| | Works | Doesn't |
+|---|---|---|
+| Linux | static programs (Go, musl, plain C): files, threads, signals, epoll, terminal control | programs that need shared libraries (unless you add them), X11/Wayland windows, starting other programs |
+| Windows | console programs, and windows made with user32/gdi32: buttons, text boxes, lists, dialogs, painting | .NET, DirectX, C++ exceptions, extra DLL files, menus and icons (accepted, not drawn) |
+| Mac | command-line programs, Objective-C with ARC and blocks, a basic AppKit (windows, buttons, sliders, text fields, alerts, drawing, timers) | Swift, Interface Builder files, images, Metal, most of Cocoa's thousands of classes |
+
+Sockets work (IPv4). Nothing gets sound (Tandem itself has none), 32-bit and ARM-only programs
+don't run, and AVX isn't supported. Big commercial apps (browsers, Office, Photoshop, games) will not run.
+A program that needs something missing stops with a message that names it.
+
+The interpreter is much slower than the real CPU. x87 (`long double`) maths uses 64-bit precision, so
+its last digit can differ.
+
+Mac programs run on this layer, not on the XNU kernel in `xnu/`: XNU still crashes during its own start-up,
+and it wouldn't bring Cocoa, which Apple doesn't publish.
+
+## Samples (`programs/`)
+
+Paint (Windows, C), Bubbles (Mac, Objective-C), Life (Linux, C, no libraries), and `hello-linux`,
+`hello.exe` and `hello-mac`, which are one Go file built three times.
+
+## Code and tests
+
+`kernel/compat/`: `x64.c` CPU, `mem.c` memory, `guest.c` threads and files, `libc.c` C library,
+`linux.c`, `win.c` + `winui.c`, `mac.c` + `cocoa.c`, `gui.c` windows, `run.c` processes.
+
+```bash
+tools/compat-host/build.sh && build/compat-host build/programs/hello.exe   # same code as a Mac command, for quick tests
+tools/testall.sh                                                          # boots five kinds of machine and checks each
+```

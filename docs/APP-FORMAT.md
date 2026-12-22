@@ -1,0 +1,91 @@
+# Tandem apps (`.tap`)
+
+A Tandem app is one `.tap` file. Its program is **WebAssembly**, so the same file runs on every
+Tandem build: x86-64 PCs, Intel Macs, ARM64 machines and Apple silicon. Tandem runs it in its own
+interpreter (`kernel/wasm.c`), sandboxed:
+
+- Memory is bounds-checked.
+- A stuck app is stopped after a fuel budget instead of freezing the desktop.
+- A crash shows in its window, not as a kernel panic.
+
+The UEFI builds run apps. The legacy 32-bit bare-metal kernel doesn't.
+
+## The package
+
+```
+"TAP1" | u32 file count | { u16 name length, name, u32 size, bytes } ...
+```
+
+| File | What it is |
+|---|---|
+| `manifest` | text, `key=value` per line: `id`, `name`, `version`, `author`, `color` (#hex), `window` (WxH), `description` |
+| `app.wasm` | the program |
+| `icon` | optional 48×48 pixels, u32 little-endian `0x00RRGGBB`, `0xFF00FF` = transparent |
+| anything else | assets, readable with `t_asset("name", buf, max)` |
+
+`tools/mktap.py` builds it from a folder. It turns `icon.txt` (16×16 pixel art) into the icon and
+packs everything in `assets/`.
+
+## Install
+
+Put the `.tap` in `TANDEM/APPS/` on the boot volume, either on the USB stick or in the ISO's EFI image.
+At boot Tandem installs every app it finds:
+
+- the app appears in the dock and launcher, with its icon,
+- a copy goes in `/Applications`,
+- it opens like any built-in app and is launched through **launchd** or **tinit** (Settings > Apps run on),
+- it shows up in Activity Monitor with its CPU time.
+
+Agents can open it too: `python3 tools/agentctl.py open hollow`.
+
+## Writing one (C)
+
+```c
+#include "tandem.h"
+
+TEXPORT("start") void start(void) {          // once, when the app opens
+    t_window(480, 300, "My app");
+}
+TEXPORT("frame") void frame(int dt_ms) {     // ~30 times a second: draw the whole canvas
+    int ev[4];
+    while (t_event(ev)) if (ev[0] == T_EV_KEY && ev[1] == ' ') t_say("Space!");
+    t_clear(0x16141B);
+    t_text(20, 20, "Hello, Tandem", 0xFFFFFF, 2);
+}
+```
+
+```bash
+sdk/build-app.sh apps/myapp        # -> build/apps/MYAPP.TAP  (./build.sh does all of apps/)
+```
+
+The folder needs `manifest` and `.c` files, and optionally `icon.txt` and `assets/`. Builds use
+clang's `wasm32` target with no libc: `sdk/tlib.c` supplies `memcpy`, `strlen`, `t_fmt` (printf-like),
+`t_sin`, `t_cos`, `t_sqrt` and random helpers.
+
+## The API (`sdk/tandem.h`)
+
+| Area | Calls |
+|---|---|
+| Window | `t_window(w, h, title)`, `t_width()`, `t_height()` |
+| Drawing | `t_clear`, `t_rect`, `t_rect_a` (alpha), `t_rrect`, `t_circle`, `t_line`, `t_text` (8×16 font, scalable), `t_text_w`, `t_blit` (pixel art from memory, `0xFF00FF` = transparent), `t_light` (darkness with a soft light circle) |
+| Input | `t_event(ev)` (key `T_EV_KEY`, click `T_EV_CLICK`, mouse move `T_EV_MOVE`), `t_key(code)` (is it held), `t_mouse(xyb)` |
+| System | `t_ms`, `t_rand`, `t_say` (Clawd says it), `t_notify`, `t_log` |
+| Files | `t_asset` (your package), `t_save` / `t_load` (your folder in `/Users/clawd/Documents`), `t_quit` |
+
+Key codes: `'a'`-`'z'`, `'0'`-`'9'`, `' '`, `T_ENTER`, `T_ESC`, `T_UP/DOWN/LEFT/RIGHT`, `T_F1`.
+
+On UEFI machines the keyboard reports presses, not releases. So `t_key` counts a key as held for a
+moment after each press, and keeps it held while the key auto-repeats.
+
+## Included apps
+
+| App | Folder | What it is |
+|---|---|---|
+| **Hollow Hours** | `apps/hollow` | One night in the cozy house, after the Hollow Hours horror game. Find 4 fuses before 6 AM. Has the cast (the Claude family is always friendly), the fear / discomfort / liminality meters, Brave / Normal and the panic key. The AIs speak scripted lines; Tandem has no network. |
+| **Hello Tandem** | `apps/hello` | The SDK sample: drawing, keys, clicks, saving, Clawd. |
+
+## Rust
+
+Apps can also be written in Rust (`#![no_std]`, `wasm32-unknown-unknown`) by declaring the same
+imports with `#[link(wasm_import_module = "tandem")]`. That target isn't installed on this machine yet:
+`rustup target add wasm32-unknown-unknown`.

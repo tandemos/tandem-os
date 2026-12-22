@@ -1,0 +1,7 @@
+id=hello
+name=Hello Tandem
+version=1.0
+author=Tandem SDK sample
+color=#3E63DD
+window=480x300
+description=The SDK sample: drawing, keys, mouse, saving, Clawd.

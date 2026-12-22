@@ -1,0 +1,63 @@
+diff --git a/osfmk/i386/tsc.c b/osfmk/i386/tsc.c
+index 3addcb6..5ee4a21 100644
+--- a/osfmk/i386/tsc.c
++++ b/osfmk/i386/tsc.c
+@@ -164,6 +164,27 @@ tsc_init(void)
+ 		}
+ 	}
+ 
++	/*
++	 * Tandem OS: the CCL bootloader measures the TSC and publishes it as
++	 * /efi/platform "TSCFrequency". Use it directly when present (needed under
++	 * emulators, whose model-specific clock MSRs read as zero).
++	 */
++	{
++		uint64_t dt_tsc = EFI_get_frequency("TSCFrequency");
++		if (dt_tsc != 0) {
++			tscFreq = busFreq = dt_tsc;
++			busFCvtt2n = ((1 * Giga) << 32) / busFreq;
++			busFCvtn2t = 0xFFFFFFFFFFFFFFFFULL / busFCvtt2n;
++			tscFCvtt2n = busFCvtt2n;
++			tscFCvtn2t = busFCvtn2t;
++			tscGranularity = 1;
++			bus2tsc = 1;
++			kprintf(" TSC: Frequency = %6d.%06dMHz (from CCL bootloader)\n",
++			    (uint32_t)(tscFreq / Mega), (uint32_t)(tscFreq % Mega));
++			return;
++		}
++	}
++
+ 	switch (cpuid_cpufamily()) {
+ 	case CPUFAMILY_INTEL_KABYLAKE:
+ 	case CPUFAMILY_INTEL_ICELAKE:
+diff --git a/osfmk/kern/kalloc.c b/osfmk/kern/kalloc.c
+index 5c0d35a..2a37215 100644
+--- a/osfmk/kern/kalloc.c
++++ b/osfmk/kern/kalloc.c
+@@ -1115,9 +1115,11 @@ kalloc_type_view_parse(const kalloc_type_variant_t type)
+ 				    &cur_count, false, kext_uuid_str);
+ 			}
+ 		}
+-	} else if (kc_format == KCFormatKCGEN) {
++	} else if (kc_format == KCFormatKCGEN || kc_format == KCFormatDynamic) {
+ 		/*
+ 		 * Parse __kalloc_type section from xnu
++		 * (Tandem OS: a bare kernel booted by CCL reports KCFormatDynamic on x86;
++		 * treat it like KCGEN - xnu's own views, plus prelinked kexts if any.)
+ 		 */
+ 		kalloc_type_view_copy(type,
+ 		    kalloc_type_var(type, sec_start),
+@@ -1142,9 +1144,10 @@ kalloc_type_view_parse(const kalloc_type_variant_t type)
+ 		 */
+ 		kernel_section_t *prelink_sect = getsectbynamefromheader(
+ 			xnu_mh, kPrelinkTextSegment, kPrelinkTextSection);
+-		assert(prelink_sect);
+-		cur = prelink_sect->addr;
+-		end = prelink_sect->addr + prelink_sect->size;
++		if (prelink_sect != NULL) {
++			cur = prelink_sect->addr;
++			end = prelink_sect->addr + prelink_sect->size;
++		}
+ 
+ 		while (cur < end) {
+ 			uint64_t kext_text_sz = 0;

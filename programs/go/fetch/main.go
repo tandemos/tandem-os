@@ -1,0 +1,190 @@
+// fetch gets things from the web over HTTP and HTTPS, and can serve a folder to other computers.
+// The Web app runs it as "fetch -browse": one address per line in, one framed page out.
+package main
+
+import (
+	"bufio"
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"errors"
+	"flag"
+	"fmt"
+	"html"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"path"
+	"strings"
+	"time"
+)
+
+const agent = "Mozilla/5.0 (compatible; TandemWeb/1.1; text browser)"
+
+func client() *http.Client {
+	conf := &tls.Config{}
+	if pem, err := os.ReadFile("/etc/ssl/cert.pem"); err == nil {
+		conf.RootCAs = x509.NewCertPool()
+		conf.RootCAs.AppendCertsFromPEM(pem)
+	}
+	return &http.Client{Timeout: 60 * time.Second, Transport: &http.Transport{
+		TLSClientConfig:       conf,
+		DialContext:           (&net.Dialer{Timeout: 15 * time.Second}).DialContext,
+		TLSHandshakeTimeout:   30 * time.Second,
+		ResponseHeaderTimeout: 30 * time.Second,
+		IdleConnTimeout:       60 * time.Second,
+		TLSNextProto:          map[string]func(string, *tls.Conn) http.RoundTripper{}, // HTTP/1.1 keeps it light
+	}}
+}
+
+func get(c *http.Client, url, accept string) (*http.Response, error) {
+	r, err := http.NewRequestWithContext(context.Background(), "GET", url, nil)
+	if err != nil {
+		return nil, err
+	}
+	r.Header.Set("User-Agent", agent)
+	r.Header.Set("Accept", accept)
+	r.Header.Set("Accept-Language", "en")
+	return c.Do(r)
+}
+
+func explain(err error) string {
+	var dns *net.DNSError
+	var unknown x509.UnknownAuthorityError
+	var host x509.HostnameError
+	var bad x509.CertificateInvalidError
+	switch {
+	case errors.As(err, &dns):
+		return "The name " + dns.Name + " could not be found."
+	case errors.As(err, &unknown), errors.As(err, &host), errors.As(err, &bad):
+		return "This site's security certificate isn't valid, so it might not be the real site. The page was not loaded. (" + err.Error() + ")"
+	}
+	return err.Error()
+}
+
+func frame(w *bufio.Writer, code int, kind, url string, body []byte) {
+	fmt.Fprintf(w, "%03d %d %s %s\n", code, len(body), kind, url)
+	w.Write(body)
+	w.Flush()
+}
+
+func browse() {
+	c := client()
+	in, out := bufio.NewScanner(os.Stdin), bufio.NewWriterSize(os.Stdout, 65536)
+	for in.Scan() {
+		url := strings.TrimSpace(in.Text())
+		if url == "" {
+			continue
+		}
+		fail := func(err error) {
+			frame(out, 0, "html", url, []byte("<title>Can't open page</title><h1>Can't open this page</h1><p>"+html.EscapeString(explain(err))+"<p><small>"+html.EscapeString(url)+"</small>"))
+		}
+		r, err := get(c, url, "text/html,text/plain;q=0.9,*/*;q=0.5")
+		if err != nil {
+			fail(err)
+			continue
+		}
+		body, err := io.ReadAll(io.LimitReader(r.Body, 3<<20))
+		r.Body.Close()
+		if err != nil && len(body) == 0 {
+			fail(err)
+			continue
+		}
+		ct := strings.ToLower(r.Header.Get("Content-Type"))
+		if ct == "" {
+			ct = http.DetectContentType(body)
+		}
+		kind := "text"
+		switch {
+		case strings.Contains(ct, "html"):
+			kind = "html"
+		case strings.HasPrefix(ct, "text/"), strings.Contains(ct, "json"), strings.Contains(ct, "xml"), strings.Contains(ct, "javascript"):
+		default:
+			kind = "html"
+			body = []byte(fmt.Sprintf("<h2>This isn't a text page</h2><p>It is %s, %d bytes. In the Terminal you can save it with:<pre>fetch -o %s %s</pre>", html.EscapeString(ct), len(body), html.EscapeString(path.Base(r.Request.URL.Path)), html.EscapeString(url)))
+		}
+		if strings.Contains(ct, "8859-1") || strings.Contains(ct, "windows-1252") {
+			u := make([]rune, len(body))
+			for i, b := range body {
+				u[i] = rune(b)
+			}
+			body = []byte(string(u))
+		}
+		frame(out, r.StatusCode, kind, r.Request.URL.String(), body)
+	}
+}
+
+func main() {
+	br := flag.Bool("browse", false, "used by the Web app")
+	head := flag.Bool("i", false, "show the answer's headers")
+	file := flag.String("o", "", "save to this file")
+	serve := flag.String("serve", "", "share a folder on this port instead, for example -serve 8080 Documents")
+	flag.Usage = func() {
+		fmt.Fprintln(os.Stderr, "usage: fetch [-i] [-o file] address\n       fetch -serve port [folder]")
+	}
+	flag.Parse()
+	if *br {
+		browse()
+		return
+	}
+	if *serve != "" {
+		dir := "."
+		if flag.NArg() > 0 {
+			dir = flag.Arg(0)
+		}
+		fmt.Printf("Sharing %s on port %s. Press Ctrl+C to stop.\n", dir, *serve)
+		h := http.FileServer(http.Dir(dir))
+		err := http.ListenAndServe(":"+*serve, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			host, _, _ := net.SplitHostPort(r.RemoteAddr)
+			fmt.Println(host, r.Method, r.URL.Path)
+			h.ServeHTTP(w, r)
+		}))
+		fmt.Fprintln(os.Stderr, "fetch:", err)
+		os.Exit(1)
+	}
+	if flag.NArg() != 1 {
+		flag.Usage()
+		os.Exit(2)
+	}
+	url := flag.Arg(0)
+	if !strings.Contains(url, "://") {
+		url = "https://" + url
+	}
+	r, err := get(client(), url, "*/*")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "fetch:", explain(err))
+		os.Exit(1)
+	}
+	defer r.Body.Close()
+	if *head {
+		fmt.Println(r.Proto, r.Status)
+		r.Header.Write(os.Stdout)
+		if r.TLS != nil {
+			fmt.Println("TLS:", tls.VersionName(r.TLS.Version), tls.CipherSuiteName(r.TLS.CipherSuite), "certificate:", r.TLS.PeerCertificates[0].Subject.CommonName)
+		}
+		fmt.Println()
+	}
+	var w io.Writer = os.Stdout
+	if *file != "" {
+		f, err := os.Create(*file)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "fetch:", err)
+			os.Exit(1)
+		}
+		defer f.Close()
+		w = f
+	}
+	t := time.Now()
+	n, err := io.Copy(w, r.Body)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "fetch:", err)
+		os.Exit(1)
+	}
+	if *file != "" {
+		fmt.Printf("saved %d bytes to %s in %v\n", n, *file, time.Since(t).Round(time.Millisecond))
+	}
+	if r.StatusCode >= 400 {
+		os.Exit(1)
+	}
+}

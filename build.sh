@@ -1,0 +1,89 @@
+#!/bin/bash
+# Build Tandem OS -> build/tandem.iso (needs clang, nasm, an ELF lld, and hdiutil or xorriso)
+set -euo pipefail
+cd "$(dirname "$0")"
+
+LLD="tools/lld.sh gnu"
+LLDLINK="tools/lld.sh link"
+
+CFLAGS="--target=i686-elf -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -fno-pic \
+ -mno-sse -mno-sse2 -mno-mmx -mno-80387 -O2 -std=gnu11 -Wall -Wextra -Wno-unused-parameter \
+ -Wno-sign-compare -Wno-missing-field-initializers -fno-asynchronous-unwind-tables -Ikernel"
+
+rm -rf build && mkdir -p build/obj build/iso/boot
+nasm -f elf32 kernel/entry.asm -o build/obj/0entry.o
+for f in kernel/*.c; do
+  case "$f" in kernel/wasm.c|kernel/apphost.c|kernel/net.c|kernel/netcmd.c|kernel/web.c|kernel/agentnet.c|kernel/png.c) continue ;; esac   # app runtime: UEFI builds only
+  clang $CFLAGS -c "$f" -o "build/obj/$(basename "${f%.c}").o"
+done
+$LLD -m elf_i386 -T kernel/link.ld --oformat binary -o build/kernel.bin build/obj/*.o
+
+KSIZE=$(stat -f%z build/kernel.bin 2>/dev/null || stat -c%s build/kernel.bin)
+if [ "$KSIZE" -gt 585000 ]; then echo "kernel too big for the real-mode loader: $KSIZE bytes"; exit 1; fi
+echo "kernel: $KSIZE bytes"
+
+nasm -f bin boot/boot.asm -o build/iso/boot/tandemboot.bin
+printf 'Tandem OS 1.0 "Clawd" - boot this disc on a BIOS/legacy PC or in QEMU.\n' > build/iso/README.TXT
+
+# UEFI-hosted Tandem kernel for x86_64 and ARM64 (runs on the firmware's drivers)
+build_efi_kernel() {  # $1 clang arch, $2 lld machine, $3 output
+  local o=build/efi/$1; mkdir -p $o
+  local pids=() extra=""; [ $1 = x86_64 ] && extra="-mno-red-zone"
+  for f in lib gfx proc ui apps agent main wasm apphost net netcmd web agentnet png; do
+    clang --target=$1-unknown-windows -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -fshort-wchar \
+      -O2 -std=gnu11 -fno-math-errno -Wall -Wno-unused-parameter -Wno-sign-compare -Wno-missing-field-initializers \
+      -Wno-logical-op-parentheses -mno-stack-arg-probe $extra -Ikernel -Ibuild/ccl -c kernel/$f.c -o $o/$f.o
+  done
+  clang --target=$1-unknown-windows -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -fshort-wchar \
+    -O2 -Wall -Wno-unused-parameter -mno-stack-arg-probe $extra -Ikernel -Ibuild/ccl -c kernel/efi/plat_efi.c -o $o/plat_efi.o
+  clang --target=$1-unknown-windows -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -fshort-wchar \
+    -O2 -std=gnu11 -Wall -Wno-unused-parameter -Wno-sign-compare -mno-stack-arg-probe $extra -Ikernel -c kernel/efi/disk.c -o $o/disk.o
+  for f in kernel/compat/*.c; do
+    clang --target=$1-unknown-windows -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -fshort-wchar \
+      -O2 -std=gnu11 -fno-math-errno -Wall -Wno-unused-parameter -Wno-sign-compare -Wno-missing-field-initializers -Wno-unused-function \
+      -Wno-logical-op-parentheses -Wno-tentative-definition-array -mno-stack-arg-probe $extra -Ikernel -c $f -o $o/c_$(basename ${f%.c}).o & pids+=($!)
+  done
+  for p in "${pids[@]}"; do wait $p; done
+  $LLDLINK -subsystem:efi_application -entry:efi_main -nodefaultlib -machine:$2 -out:$3 $o/*.o
+}
+
+# UEFI: CCL bootloader + FAT image with TK and (if built) the real XNU kernel
+if [ "${NO_CCL:-}" != 1 ]; then
+  ./ccl/build.sh
+  build_efi_kernel x86_64 x64 build/efi/TKX64.EFI
+  build_efi_kernel aarch64 arm64 build/efi/TKAA64.EFI
+  file build/efi/*.EFI
+  FILES="EFI/BOOT/BOOTX64.EFI=build/ccl/BOOTX64.EFI EFI/BOOT/BOOTAA64.EFI=build/ccl/BOOTAA64.EFI"
+  FILES="$FILES TANDEM/TKX64.EFI=build/efi/TKX64.EFI TANDEM/TKAA64.EFI=build/efi/TKAA64.EFI TANDEM/TK.BIN=build/kernel.bin"
+  [ -f xnu/out/kernel.release.x86_64 ] && FILES="$FILES TANDEM/KERNEL=xnu/out/kernel.release.x86_64"
+  # Tandem apps (.tap): every folder in apps/ is built with the SDK and put in TANDEM/APPS
+  for a in apps/*/; do
+    [ -f "$a/manifest" ] || continue
+    sdk/build-app.sh "$a" > /dev/null
+  done
+  for t in build/apps/*.TAP; do [ -f "$t" ] && FILES="$FILES TANDEM/APPS/$(basename "$t")=$t"; done
+  # Linux, Windows and Mac programs: our samples, plus anything you drop in programs/mine
+  programs/build.sh
+  FILES="$FILES TANDEM/PROGRAMS=build/programs"
+  mkdir -p programs/mine build/etc/ssl
+  # the public list of certificate authorities, for HTTPS
+  K=/System/Library/Keychains/SystemRootCertificates.keychain
+  if [ -f $K ]; then security find-certificate -a -p $K > build/etc/ssl/cert.pem
+  else for c in /etc/ssl/cert.pem /etc/ssl/certs/ca-certificates.crt; do [ -f $c ] && cp $c build/etc/ssl/cert.pem && break; done; fi
+  FILES="$FILES TANDEM/ETC=build/etc"
+  [ -n "${TANDEM_EXTRA:-}" ] && FILES="$FILES TANDEM/PROGRAMS=$TANDEM_EXTRA"
+  [ -n "$(ls programs/mine)" ] && FILES="$FILES TANDEM/PROGRAMS=programs/mine"
+  mkdir -p build/iso/EFI
+  python3 tools/mkfat.py build/iso/EFI/CCL.IMG $FILES
+  python3 tools/mkgpt.py build/iso/EFI/CCL.IMG build/tandem-usb.img
+  rm -f build/ccl-usb.img
+fi
+
+if command -v xorriso >/dev/null; then
+  xorriso -as mkisofs -V TANDEM -b boot/tandemboot.bin -no-emul-boot -boot-load-size 4 -o build/tandem.iso build/iso
+else
+  hdiutil makehybrid -quiet -iso -joliet -default-volume-name TANDEM \
+    -eltorito-boot build/iso/boot/tandemboot.bin -no-emul-boot -o build/tandem.iso build/iso
+fi
+[ -f build/iso/EFI/CCL.IMG ] && python3 tools/isoefi.py build/tandem.iso
+ls -l build/tandem.iso

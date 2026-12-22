@@ -1,0 +1,12 @@
+build/
+build.log
+__pycache__/
+.DS_Store
+xnu/build/
+xnu/out/
+xnu/src/
+# your own programs
+programs/mine/*
+!programs/mine/.gitkeep
+# the disk run.sh --disk installs on
+tandem-disk.img

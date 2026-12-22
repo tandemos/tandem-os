@@ -1,0 +1,63 @@
+/* Tandem OS - kernel entry and main loop */
+#include "os.h"
+
+void tandem_main(void) {
+    klog("Tandem OS kernel 1.0 \"Clawd\" on %s - %s", plat_name(), cpu_brand);
+    fs_init();
+    gui_register();
+    plat_load_apps();
+    web_register();
+    disk_load();
+
+    boot_menu();
+    char b[160];
+    boot_log("\x01" "1TandemBoot\x01" "0 handed over to the TK core");
+    fmt(b, sizeof b, "  cpu: %s (%s)", cpu_brand, cpu_vendor); boot_log(b);
+    fmt(b, sizeof b, "  memory: %u MiB usable, kernel heap %u MiB", mem_total >> 20, heap_total() >> 20); boot_log(b);
+    fmt(b, sizeof b, "  platform: %s, display %dx%d 32bpp", plat_name(), W, H); boot_log(b);
+    boot_log(starts(plat_name(), "PC") ? "  devices: IDT, 8259 PIC, PIT 100 Hz, PS/2 keyboard + mouse, COM1"
+                                       : "  devices: UEFI GOP display, USB keyboard + pointer, firmware timer, serial");
+    boot_log("  ramfs: / mounted, launchd plists and tinit units loaded");
+    init_boot(boot_log);
+    boot_log("\x01" "2[  OK  ]\x01" "0 Reached graphical desktop");
+    sleep_ticks(30);
+
+    ui_init();
+    disk_settings();
+    Win *t = win_open(0, 0);
+    win_open(4, 0);
+    if (t) win_focus(t);
+    toast("Agent bridge listening", "COM1 115200 - see Agent Bridge app");
+    {
+        char ev[200];
+        fmt(ev, sizeof ev, "{\"event\":\"ready\",\"os\":\"Tandem OS 1.0\",\"boot\":\"%s\",\"screen\":[%d,%d]}",
+            boot_mode == 0 ? "dual" : boot_mode == 1 ? "tk" : "mach", W, H);
+        agent_event(ev);
+    }
+
+    u32 lastf = 0;
+    int mbl = 0;
+    for (;;) {
+        int k;
+        while ((k = kb_get()) >= 0) ui_key(k);
+        int dx, dy, bt;
+        while (ms_get(&dx, &dy, &bt)) {
+            if (dx || dy) ui_move(mx + dx, my + dy);
+            if ((bt & 1) != mbl) { mbl = bt & 1; ui_button(mbl); }
+        }
+        net_poll();
+        netcmd_tick();
+        anet_tick();
+        disk_tick();
+        sched_run();
+        { static int was; char ip[16]; int on = net_online(ip) == 1; if (on && !was) toast("Online", ip); if (on != was) { was = on; redraw = 1; } }
+        if ((redraw && ticks - lastf >= 2) || ticks - lastf >= 25) {
+            u64 t0 = cycles();
+            redraw = 0;
+            ui_frame();
+            proc_charge("com.tandem.WindowServer", (u32)((cycles() - t0) >> 8));
+            lastf = ticks;
+        }
+        if (prog_busy()) plat_poll(); else plat_idle();
+    }
+}

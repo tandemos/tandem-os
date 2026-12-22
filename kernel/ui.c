@@ -1,0 +1,1067 @@
+/* Tandem OS - window manager, desktop shells (Tandem/GNOME/KDE/Mac/Windows), launcher,
+ * dock/panel/taskbar, notifications, Clawd companion, boot menu and boot log. */
+#include "os.h"
+
+int style, wallp, app_runtime = 1, launcher_open, clawd_on = 1, redraw = 1, mx, my;
+const char *style_names[] = {"Tandem", "GNOME", "KDE", "Mac", "Windows"};
+
+typedef struct {
+    int top; u32 topc; int topa; u32 toptx;
+    int dock, btnleft, rad;
+    u32 tact, tin, ttx, wbg, acc, frm;
+    int lfull, wall;
+} Sh;
+static const Sh shs[5] = {
+    {28, 0x17141C, 215, 0xF4EFE8, 1, 1, 10, 0xF6F1EA, 0xEAE4DC, 0x2A2522, 0xFFFFFF, 0xD97757, 0xB9AFA4, 1, 0},
+    {32, 0x000000, 255, 0xFFFFFF, 0, 0, 12, 0xEBEBEB, 0xF6F5F4, 0x2E3436, 0xFFFFFF, 0x3584E4, 0xBFBDBA, 1, 1},
+    {0, 0, 0, 0, 2, 0, 5, 0xDEE0E2, 0xEFF0F1, 0x232629, 0xFCFCFC, 0x3DAEE9, 0x9EA2A8, 0, 2},
+    {26, 0xF5F5F5, 200, 0x1D1D1F, 1, 1, 11, 0xE8E6E5, 0xF5F5F5, 0x3C3C3C, 0xFFFFFF, 0x007AFF, 0xB4B4B4, 1, 4},
+    {0, 0, 0, 0, 3, 0, 8, 0xF3F3F3, 0xFAFAFA, 0x1B1B1B, 0xFFFFFF, 0x0067C0, 0xA8A8A8, 0, 3},
+};
+#define S (shs[style])
+
+int top_h(void) { return S.top; }
+int bot_h(void) { return S.dock == 1 ? 80 : S.dock == 2 ? 44 : S.dock == 3 ? 48 : 0; }
+u32 accent(void) { return S.acc; }
+
+static const u32 tpal[8] = {0xE6E1D8, 0xD97757, 0x8BD17C, 0x7AA2F7, 0xE5C07B, 0xF07178, 0x8A8F98, 0xFFFFFF};
+static void textp(int x, int y, const char *s, u32 def) {
+    u32 c = def;
+    char one[2] = {0, 0};
+    for (; *s; s++) {
+        if (*s == 1 && s[1]) { s++; c = *s == '0' ? def : tpal[(*s - '0') & 7]; continue; }
+        one[0] = *s;
+        text(x, y, one, c);
+        x += 8;
+    }
+}
+
+/* ================================================================ windows */
+Win wins[MAXW];
+static int zo[MAXW], nz, nextid = 1, focus_id, opened;
+static int drag_id, drag_ox, drag_oy, rs_id, cap_id, mb_down, last_title_id;
+static u32 last_title_t, last_input;
+
+Win *win_get(int id) {
+    for (int i = 0; i < MAXW; i++) if (wins[i].used && wins[i].id == id) return &wins[i];
+    return 0;
+}
+Win *win_focused(void) { Win *w = win_get(focus_id); return w && !w->min ? w : 0; }
+static void z_remove(int id) {
+    int k = 0;
+    for (int i = 0; i < nz; i++) if (zo[i] != id) zo[k++] = zo[i];
+    nz = k;
+}
+void win_focus(Win *w) {
+    if (!w) return;
+    z_remove(w->id);
+    zo[nz++] = w->id;
+    focus_id = w->id;
+    w->min = 0;
+    redraw = 1;
+}
+static void focus_top(void) {
+    focus_id = 0;
+    for (int i = nz - 1; i >= 0; i--) {
+        Win *w = win_get(zo[i]);
+        if (w && !w->min) { focus_id = w->id; break; }
+    }
+}
+int app_find(const char *k) {
+    if (!k) return -1;
+    for (int a = 0; a < napps; a++) if (sieq(apps[a].key, k) || sieq(apps[a].name, k)) return a;
+    for (int a = 0; a < napps; a++) if (sistr(apps[a].name, k) == apps[a].name) return a;
+    return -1;
+}
+Win *win_open(int a, const char *arg) {
+    if (a < 0 || (a >= napps && a != APP_FOREIGN)) return 0;
+    if (apps[a].prog) return prog_open(apps[a].prog, a);
+    Win *w = 0;
+    for (int i = 0; i < MAXW; i++) if (!wins[i].used) { w = &wins[i]; break; }
+    if (!w) { toast("Too many windows", "Close one first"); return 0; }
+    memset(w, 0, sizeof *w);
+    w->used = 1;
+    w->id = nextid++;
+    w->app = a;
+    w->w = apps[a].w;
+    w->h = apps[a].h;
+    int wah = H - top_h() - bot_h();
+    if (w->w > W - 16) w->w = W - 16;
+    if (w->h > wah - 8) w->h = wah - 8;
+    int k = opened++ % 7;
+    w->x = (W - w->w) / 2 - 90 + k * 30;
+    w->y = top_h() + 18 + k * 26;
+    if (w->x < 112 && W - w->w > 116) w->x = 112;
+    if (w->x < 4) w->x = 4;
+    if (w->x + w->w > W) w->x = W - w->w;
+    if (w->y + w->h > H - bot_h()) w->y = H - bot_h() - w->h;
+    if (w->y < top_h()) w->y = top_h();
+    scpy(w->title, apps[a].name, sizeof w->title);
+    int pers = boot_mode == 1 ? PERS_TK : boot_mode == 2 ? PERS_MACH : (app_runtime ? PERS_MACH : PERS_TK);
+    char label[64];
+    if (pers == PERS_MACH) fmt(label, sizeof label, "com.tandem.app.%s", apps[a].key);
+    else fmt(label, sizeof label, "app-%s.unit", apps[a].key);
+    Proc *p = a == APP_FOREIGN ? 0 : proc_spawn(apps[a].name, label, pers, pers == PERS_MACH ? INIT_LAUNCHD : INIT_TINIT, 0);
+    if (p) { p->win = w->id; p->state = 0; w->pid = p->pid; }
+    if (apps[a].open) apps[a].open(w, arg);
+    zo[nz++] = w->id;
+    focus_id = w->id;
+    redraw = 1;
+    if (a != APP_FOREIGN && rnd() % 3 == 0) { char b[64]; fmt(b, sizeof b, "Ooh, %s!", apps[a].name); clawd_say(b, 3); }
+    return w;
+}
+void win_close(Win *w) {
+    if (!w || !w->used) return;
+    if (w->app == APP_FOREIGN && w->st && gui_askclose(w)) return;   /* the program decides: it may ask to save first */
+    int id = w->id;
+    w->used = 0;
+    if (apps[w->app].close) apps[w->app].close(w);
+    kfree(w->st);
+    w->st = 0;
+    z_remove(id);
+    if (drag_id == id) drag_id = 0;
+    if (rs_id == id) rs_id = 0;
+    if (cap_id == id) cap_id = 0;
+    if (proc_get(w->pid)) proc_exit(w->pid);
+    focus_top();
+    redraw = 1;
+}
+void win_close_id(int id) { win_close(win_get(id)); }
+static void toggle_max(Win *w) {
+    if (w->max) { w->x = w->sx; w->y = w->sy; w->w = w->sw; w->h = w->sh; w->max = 0; }
+    else {
+        w->sx = w->x; w->sy = w->y; w->sw = w->w; w->sh = w->h;
+        w->x = 0; w->y = top_h(); w->w = W; w->h = H - top_h() - bot_h();
+        w->max = 1;
+    }
+    redraw = 1;
+}
+static int app_running(int a) {
+    for (int i = 0; i < MAXW; i++) if (wins[i].used && (wins[i].own ? wins[i].own - 1 : wins[i].app) == a) return 1;
+    return 0;
+}
+
+void addhit(Win *w, int x, int y, int ww, int hh, int id) {
+    if (w->nhit >= 64) return;
+    Hit *h = &w->hit[w->nhit++];
+    h->x = x; h->y = y; h->w = ww; h->h = hh; h->id = id;
+}
+int hitat(Win *w, int x, int y) {
+    for (int i = w->nhit - 1; i >= 0; i--) {
+        Hit *h = &w->hit[i];
+        if (x >= h->x && x < h->x + h->w && y >= h->y && y < h->y + h->h) return h->id;
+    }
+    return -1;
+}
+void button(Win *w, int ox, int oy, int x, int y, int bw, const char *label, int id, int on) {
+    int bh = 28;
+    int hov = mx >= ox + x && mx < ox + x + bw && my >= oy + y && my < oy + y + bh;
+    u32 bg = on ? accent() : hov ? 0xDCD7D0 : 0xECE8E3;
+    rrect(ox + x, oy + y, bw, bh, 6, bg);
+    textc(ox + x + bw / 2, oy + y + 6, label, on ? 0xFFFFFF : 0x2A2522);
+    addhit(w, x, y, bw, bh, id);
+}
+
+/* ================================================================ drawings */
+void draw_logo(int x, int y, int sz, u32 c1, u32 c2) {
+    int s = sz * 2 / 3, r = sz / 6 + 1;
+    rrect(x, y, s, s, r, c1);
+    rrecta(x + sz / 3, y + sz / 3, s, s, r, c2, 225);
+}
+void draw_icon(int a, int x, int y, int sz) {
+    if (a >= 0 && a < napps && apps[a].icon) {           /* installed app: its own 48x48 icon, scaled */
+        const u32 *ic = apps[a].icon;
+        for (int j = 0; j < sz; j++)
+            for (int i = 0; i < sz; i++) {
+                u32 c = ic[(j * 48 / sz) * 48 + i * 48 / sz];
+                if (c != 0xFF00FF) px(x + i, y + j, c);
+            }
+        return;
+    }
+    u32 c = a >= 0 && a < napps ? apps[a].color : 0x888888;
+    int r = sz / 4, u = sz / 16, cx = x + sz / 2, cy = y + sz / 2;
+    if (u < 1) u = 1;
+    int sv[4];
+    clip_save(sv);
+    rrect(x, y, sz, sz, r, c);
+    clip(x, y, sz, sz / 2);
+    rrecta(x, y, sz, sz, r, 0xFFFFFF, 30);
+    clip_load(sv);
+    const char *k = a >= 0 && a < napps ? apps[a].key : "";
+    if (!scmp(k, "terminal")) {
+        rrect(x + 2 * u, y + 3 * u, 12 * u, 10 * u, u, 0x16161C);
+        int sc = sz >= 40 ? 2 : 1;
+        texts(cx - 8 * sc, cy - 8 * sc, ">_", 0x8BD17C, sc);
+    } else if (!scmp(k, "files")) {
+        rrect(x + 2 * u, y + 4 * u, 6 * u, 3 * u, u, 0xCFE4FF);
+        rrect(x + 2 * u, y + 5 * u + u / 2, 12 * u, 8 * u, u, 0xFFFFFF);
+        rect(x + 2 * u, y + 7 * u, 12 * u, u > 1 ? u / 2 : 1, 0xCFE4FF);
+    } else if (!scmp(k, "notes")) {
+        rrect(x + 4 * u, y + 2 * u, 8 * u, 12 * u, u, 0xFFFFFF);
+        for (int i = 0; i < 4; i++) rect(x + 5 * u, y + (5 + i * 2) * u, 6 * u, u > 1 ? u / 2 + 1 : 1, 0xB8A97A);
+    } else if (!scmp(k, "settings")) {
+        for (int i = 0; i < 8; i++)
+            circ(cx + isin(i * 32 + 64) * 5 * u / 1024, cy + isin(i * 32) * 5 * u / 1024, u + u / 2 + 1, 0xFFFFFF, 255);
+        circ(cx, cy, 4 * u + 1, 0xFFFFFF, 255);
+        circ(cx, cy, 2 * u, c, 255);
+    } else if (!scmp(k, "activity")) {
+        rrect(x + 2 * u, y + 3 * u, 12 * u, 10 * u, u, 0x101418);
+        static const int hs[] = {3, 6, 4, 8, 5};
+        for (int i = 0; i < 5; i++) rect(x + (3 + i * 2) * u, y + (12 - hs[i]) * u, u + u / 2 + 1, hs[i] * u, i == 3 ? 0xD97757 : 0x8BD17C);
+    } else if (!scmp(k, "agent")) {
+        rect(cx - u / 2, y + 2 * u, u + 1, 3 * u, 0xFFFFFF);
+        circ(cx, y + 2 * u, u + 1, 0xFFD27A, 255);
+        rrect(x + 3 * u, y + 5 * u, 10 * u, 8 * u, 2 * u, 0xFFFFFF);
+        circ(x + 6 * u, y + 9 * u, u + 1, 0x1E2A3A, 255);
+        circ(x + 10 * u, y + 9 * u, u + 1, 0x1E2A3A, 255);
+    } else if (!scmp(k, "install")) {
+        rect(cx - u, y + 2 * u, 2 * u, 5 * u, 0xFFFFFF);
+        for (int i = 0; i < 4 * u; i++) hline(cx - 4 * u + i, y + 6 * u + i, 8 * u - 2 * i, 0xFFFFFF);
+        rrect(x + 2 * u, y + 11 * u, 12 * u, 3 * u, u, 0xFFFFFF);
+        circ(x + 12 * u, y + 12 * u + u / 2, u / 2 + 1, c, 255);
+    } else if (!scmp(k, "sketch")) {
+        circ(cx, cy, 6 * u, 0xFFFFFF, 255);
+        circ(cx - 3 * u, cy - 2 * u, u + 1, 0xE5484D, 255);
+        circ(cx, cy - 3 * u, u + 1, 0xF5B83D, 255);
+        circ(cx + 3 * u, cy - 2 * u, u + 1, 0x30A46C, 255);
+        circ(cx + 3 * u, cy + 2 * u, u + 1, 0x3E63DD, 255);
+        circ(cx - 2 * u, cy + 3 * u, 2 * u, c, 255);
+    } else if (!scmp(k, "web")) {
+        circ(cx, cy, 6 * u, 0xFFFFFF, 255); circ(cx, cy, 5 * u + u / 2, c, 255);
+        for (int i = -1; i < 2; i++) { int hw = i ? 5 * u : 5 * u + u / 2; rect(cx - hw, cy + i * 3 * u, 2 * hw, u > 1 ? u / 2 + 1 : 1, 0xFFFFFF); }
+        for (int a = 0; a < 256; a += 4) { int px_ = isin(a) * 5 * u / 2048, py = isin(a + 64) * 11 * u / 2048; circ(cx + px_, cy + py, u / 2, 0xFFFFFF, 255); }
+        rect(cx - u / 4, cy - 5 * u - u / 2, u / 2 + 1, 11 * u, 0xFFFFFF);
+    } else if (!scmp(k, "paint")) {
+        circ(cx - u, cy + u, 5 * u, 0xFFF6E8, 255); circ(cx + 2 * u, cy + 2 * u, u + u / 2, c, 255);
+        circ(cx - 3 * u, cy, u, 0xE5484D, 255); circ(cx - u, cy - 2 * u, u, 0xF5B83D, 255); circ(cx - 3 * u, cy + 3 * u, u, 0x3E63DD, 255);
+        for (int i = 0; i < 2 * u + 1; i++) line(cx + 5 * u - i, cy - 5 * u, cx - i, cy + u, 0x7A4A2A);
+    } else if (!scmp(k, "bubbles")) {
+        circ(cx - 2 * u, cy + 2 * u, 4 * u, 0xBFE6FF, 210); circ(cx + 3 * u, cy - u, 3 * u, 0xFFC4E1, 220); circ(cx - u, cy - 4 * u, 2 * u, 0xD8FFB8, 220);
+        circ(cx - 3 * u, cy + u, u, 0xFFFFFF, 230); circ(cx + 2 * u, cy - 2 * u, u, 0xFFFFFF, 230);
+    } else if (!scmp(k, "life")) {
+        rrect(x + 2 * u, y + 2 * u, 12 * u, 12 * u, u, 0x101418);
+        static const char lf[6][7] = {".#....", "..#...", "###...", "....##", "...#.#", ".....#"};
+        for (int j = 0; j < 6; j++) for (int i = 0; i < 6; i++) if (lf[j][i] == '#') rect(x + (2 + i * 2) * u + 1, y + (2 + j * 2) * u + 1, 2 * u - 1, 2 * u - 1, 0x8BD17C);
+    } else if (!scmp(k, "about")) {
+        draw_logo(x + 3 * u, y + 3 * u, 10 * u, 0xFFFFFF, 0xF6C8B4);
+    } else {
+        char l[2] = {a >= 0 && (a < napps || a == APP_FOREIGN) ? apps[a].name[0] : '?', 0};
+        int sc = sz >= 32 ? 2 : 1;
+        texts(cx - 4 * sc, cy - 8 * sc, l, 0xFFFFFF, sc);
+    }
+}
+static void draw_doc_icon(int x, int y, int sz) {
+    int u = sz / 16;
+    rrect(x + 3 * u, y + u, 10 * u, 14 * u, u, 0xFFFFFF);
+    rect(x + 3 * u, y + u, 10 * u, 2 * u, 0xE6E1D8);
+    for (int i = 0; i < 4; i++) rect(x + 5 * u, y + (6 + i * 2) * u, 6 * u, u / 2 + 1, 0xA8A39C);
+}
+static void launcher_glyph(int x, int y, int sz) {
+    if (style == 4) {
+        int q = sz / 2 - 6;
+        u32 c = 0x0078D4;
+        rect(x + 4, y + 4, q, q, c); rect(x + 8 + q, y + 4, q, q, c);
+        rect(x + 4, y + 8 + q, q, q, c); rect(x + 8 + q, y + 8 + q, q, q, c);
+        return;
+    }
+    rrect(x, y, sz, sz, sz / 4, style == 2 ? 0x2E3238 : style == 3 ? 0x8E8E93 : 0x2A2433);
+    int d = sz / 5;
+    for (int i = 0; i < 3; i++)
+        for (int j = 0; j < 3; j++) circ(x + d + i * (sz - 2 * d) / 2, y + d + j * (sz - 2 * d) / 2, sz / 14 + 1, style == 2 ? 0x3DAEE9 : 0xFFFFFF, 255);
+}
+
+/* ---- Clawd sprite ---- */
+static const char *CB[7] = {"..########..", "..########..", "..#E####E#..", "###E####E###", "############", "..########..", "..########.."};
+static const char *CL[2] = {"..#.#..#.#..", "...#.#..#.#."};
+void draw_clawd(int x, int y, int sc, int legs, int blink, int sad) {
+    for (int r = 0; r < 7; r++)
+        for (int c = 0; c < 12; c++) {
+            char ch = CB[r][c];
+            if (ch == '.') continue;
+            u32 col = r >= 5 ? 0xC2654A : r == 0 ? 0xE38B6D : 0xD97757;
+            if (ch == 'E' && !((blink || sad) && r == 2)) col = 0x1F1E1D;
+            rect(x + c * sc, y + r * sc, sc, sc, col);
+        }
+    for (int r = 0; r < 2; r++)
+        for (int c = 0; c < 12; c++)
+            if (CL[legs & 1][c] == '#') rect(x + c * sc, y + (7 + r) * sc, sc, sc, 0xB55A40);
+}
+
+/* ================================================================ Clawd companion */
+static int cl_x = -1, cl_y = -1, cl_vy, cl_tx, cl_state, cl_timer, cl_legs, cl_drag, cl_moved, cl_offx, cl_offy;
+static u32 cl_last, cl_blink_until, cl_next_blink = 300, cl_say_until, cl_agent_said;
+static char cl_say[100];
+static struct { int x, y; u32 t; } hearts[6];
+static const char *tips[] = {
+    "Hi! I'm Clawd. Press the Super key for apps.",
+    "Two kernels, one desk. I live right in between.",
+    "Try 'launchctl list' and 'tinit list' in Terminal.",
+    "Agents can drive this whole OS over COM1!",
+    "Settings has GNOME, KDE, Mac and Windows styles.",
+    "Stop a daemon in Activity Monitor. Its init brings it back.",
+    "'neofetch' in Terminal looks extra cute.",
+    "Drag me around. I don't mind. Much.",
+    "Apps launch through launchd or tinit - your pick.",
+};
+static const char *petl[] = {"Hehe!", "\x03 \x03 \x03", "That tickles!", "Best day ever.", "More pets please."};
+#define CLW 48
+#define CLH 36
+static int clawd_ground(void) { return H - bot_h() - CLH - 2; }
+static int clawd_alive(void) { return clawd_on && proc_named("clawdd"); }
+int clawd_x(void) { return cl_x; }
+int clawd_y(void) { return cl_y; }
+const char *clawd_mood(void) {
+    if (!clawd_alive()) return "away";
+    static const char *m[] = {"idle", "walking", "sleeping", "happy"};
+    return cl_drag ? "carried" : m[cl_state & 3];
+}
+void clawd_say(const char *s, int secs) {
+    scpy(cl_say, s, sizeof cl_say);
+    cl_say_until = ticks + secs * 100;
+    redraw = 1;
+}
+void clawd_pet(void) {
+    cl_state = 3;
+    cl_timer = 24;
+    cl_vy = -9;
+    cl_y -= 1;
+    for (int i = 0; i < 6; i++) { hearts[i].x = cl_x + 6 + (int)(rnd() % 36); hearts[i].y = cl_y - (int)(rnd() % 10); hearts[i].t = ticks + 80 + i * 8; }
+    clawd_say(petl[rnd() % 5], 2);
+}
+void clawd_agent_ping(void) {
+    if (!cl_agent_said || ticks - cl_agent_said > 3000) { clawd_say("An agent is driving! beep boop", 4); cl_agent_said = ticks; }
+}
+void clawd_tick(Proc *p) {
+    (void)p;
+    if (!clawd_on || ticks - cl_last < 5) return;
+    cl_last = ticks;
+    redraw = 1;
+    int g = clawd_ground();
+    if (cl_y < 0) { cl_y = g; cl_x = W / 2 + 60; cl_timer = 40; clawd_say(tips[0], 6); }
+    if (cl_drag) return;
+    if (cl_y < g) { cl_vy += 2; cl_y += cl_vy; if (cl_y >= g) { cl_y = g; cl_vy = 0; } }
+    else if (cl_y > g) cl_y = g;
+    if (ticks >= cl_next_blink) { cl_blink_until = ticks + 12; cl_next_blink = ticks + 250 + rnd() % 300; }
+    if (ticks - last_input > 4500 && cl_state != 2) { cl_state = 2; clawd_say("z z z", 4); }
+    switch (cl_state) {
+    case 0:
+        if (--cl_timer <= 0) {
+            if (rnd() % 4 == 0) { clawd_say(tips[1 + rnd() % 8], 6); cl_timer = 60; }
+            else { cl_state = 1; cl_tx = 40 + (int)(rnd() % (u32)(W - 120)); }
+        }
+        break;
+    case 1: {
+        int d = cl_tx - cl_x;
+        if (d > 3) cl_x += 3;
+        else if (d < -3) cl_x -= 3;
+        else { cl_state = 0; cl_timer = 20 + rnd() % 50; }
+        cl_legs ^= 1;
+        break;
+    }
+    case 2:
+        if (ticks - last_input < 4500) { cl_state = 0; cl_timer = 10; clawd_say("Oh! You're back!", 3); }
+        else if (ticks > cl_say_until + 300) clawd_say("z z z", 3);
+        break;
+    case 3:
+        if (--cl_timer <= 0) { cl_state = 0; cl_timer = 20; }
+        break;
+    }
+}
+static void wrap_lines(const char *s, char out[4][34], int *n) {
+    *n = 0;
+    while (*s && *n < 4) {
+        int l = slen(s);
+        if (l <= 30) { scpy(out[(*n)++], s, 34); break; }
+        int cut = 30;
+        while (cut > 0 && s[cut] != ' ') cut--;
+        if (!cut) cut = 30;
+        int i = 0;
+        for (; i < cut; i++) out[*n][i] = s[i];
+        out[*n][i] = 0;
+        (*n)++;
+        s += cut;
+        while (*s == ' ') s++;
+    }
+}
+static void draw_clawd_layer(void) {
+    if (!clawd_alive() || cl_y < 0) return;
+    int g = clawd_ground();
+    int sh = cl_y < g ? 40 - (g - cl_y) / 4 : 70;
+    if (sh > 0) rrecta(cl_x + 4, g + CLH - 3, CLW - 8, 6, 3, 0x000000, sh);
+    int bob = cl_state == 1 ? (cl_legs ? 0 : 2) : 0;
+    int sleep = cl_state == 2;
+    draw_clawd(cl_x, cl_y + bob, 4, cl_legs, sleep || ticks < cl_blink_until, 0);
+    for (int i = 0; i < 6; i++)
+        if (hearts[i].t > ticks) {
+            int age = 80 - (int)(hearts[i].t - ticks);
+            if (age < 0) continue;
+            int a = 255 - age * 3;
+            if (a < 0) a = 0;
+            char hs[2] = {3, 0};
+            int sv[4]; clip_save(sv);
+            texts(hearts[i].x, hearts[i].y - age, hs, mix(0xE5484D, getpx(hearts[i].x, hearts[i].y - age), a), 1);
+            clip_load(sv);
+        }
+    if (cl_say_until > ticks && cl_say[0]) {
+        char ln[4][34];
+        int n;
+        wrap_lines(cl_say, ln, &n);
+        int bw = 0;
+        for (int i = 0; i < n; i++) if (textw(ln[i]) > bw) bw = textw(ln[i]);
+        bw += 20;
+        int bh = n * 16 + 12;
+        int bx = cl_x + CLW / 2 - bw / 2, by = cl_y - bh - 12;
+        if (bx < 6) bx = 6;
+        if (bx + bw > W - 6) bx = W - 6 - bw;
+        if (by < top_h() + 4) by = cl_y + CLH + 8;
+        rrecta(bx + 2, by + 3, bw, bh, 10, 0x000000, 50);
+        rrect(bx, by, bw, bh, 10, 0xFFFFFF);
+        if (by < cl_y) for (int i = 0; i < 6; i++) hline(cl_x + CLW / 2 - 6 + i, by + bh + i, 12 - 2 * i, 0xFFFFFF);
+        for (int i = 0; i < n; i++) text(bx + 10, by + 6 + i * 16, ln[i], 0x2A2522);
+    }
+}
+static int clawd_hit(int x, int y) {
+    return clawd_alive() && cl_y >= 0 && x >= cl_x && x < cl_x + CLW && y >= cl_y && y < cl_y + CLH;
+}
+
+/* ================================================================ chrome */
+static void clock_str(char *b, int n, int with_day) {
+    static const char *dn[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
+    static const char *mn[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+    int h, m, s, y, mo, d;
+    rtc_time(&h, &m, &s);
+    rtc_date(&y, &mo, &d);
+    if (mo < 1 || mo > 12) mo = 1;
+    if (with_day) fmt(b, n, "%s %s %d  %02d:%02d", dn[weekday(y, mo, d)], mn[mo - 1], d, h, m);
+    else fmt(b, n, "%02d:%02d", h, m);
+}
+static int draw_tray(int rx, int y, u32 tx, int dark) {
+    char ip[16];
+    int nst = net_online(ip);
+    struct { const char *t; int on; u32 c; } pills[4] = {
+        {nst == 1 ? "net" : nst ? "no net" : "net...", nst == 1, 0x5FC7B8},
+        {"XNU", has_pers(PERS_MACH), 0x7AA2F7},
+        {"TK", has_pers(PERS_TK), 0xD97757},
+        {"agent", agent_cmds && ticks - agent_last < 400, 0x8BD17C},
+    };
+    for (int i = 0; i < 4; i++) {
+        if (i == 3 && !pills[i].on) continue;
+        int w = textw(pills[i].t) + 22;
+        rx -= w;
+        rrecta(rx, y, w, 18, 9, dark ? 0xFFFFFF : 0x000000, 28);
+        circ(rx + 8, y + 9, 3, pills[i].on ? pills[i].c : 0x777777, 255);
+        text(rx + 15, y + 1, pills[i].t, pills[i].on ? tx : mix(tx, 0x808080, 110));
+        rx -= 6;
+    }
+    return rx;
+}
+static int tb_launch_x1;
+static void draw_topbar(void) {
+    if (!S.top) return;
+    int th = S.top, ty = (th - 16) / 2;
+    u32 tx = S.toptx;
+    recta(0, 0, W, th, S.topc, S.topa);
+    char clk[40];
+    clock_str(clk, sizeof clk, 1);
+    if (style == 1) {
+        if ((my < th && mx < 112) || launcher_open) rrecta(4, 4, 104, th - 8, (th - 8) / 2, 0xFFFFFF, 45);
+        textb(16, ty, "Activities", tx);
+        tb_launch_x1 = 112;
+    } else {
+        draw_logo(12, (th - 16) / 2, 18, accent(), mix(0xFFFFFF, accent(), 110));
+        tb_launch_x1 = 36;
+        Win *f = win_focused();
+        const char *an = !f ? "Desktop" : f->own ? apps[f->own - 1].name : f->app == APP_FOREIGN ? f->title : apps[f->app].name;
+        int x = 42;
+        textb(x, ty, an, tx);
+        x += textw(an) + 22;
+        static const char *menus[] = {"File", "Edit", "View", "Window", "Help"};
+        for (int i = 0; i < 5; i++) { text(x, ty, menus[i], tx); x += textw(menus[i]) + 18; }
+    }
+    int rx = W - 12;
+    if (style == 3) { rx -= textw(clk); text(rx, ty, clk, tx); rx -= 14; }
+    else textb(W / 2 - textw(clk) / 2, ty, clk, tx);
+    draw_tray(rx, (th - 18) / 2, tx, style != 3);
+}
+
+typedef struct { int kind, app, x, y, w, h; } DI;
+static DI di[MAXAPPS + 2];
+static int ndi, dkx, dky, dkw, dkh;
+static void dock_layout(void) {
+    ndi = 0;
+    if (S.dock == 1) {
+        int isz = 48, gap = 10, n = napps + 1;
+        dkw = n * isz + (n - 1) * gap + 24 + 14;
+        dkh = isz + 20;
+        dkx = (W - dkw) / 2;
+        dky = H - dkh - 8;
+        int x = dkx + 12;
+        di[ndi++] = (DI){0, -1, x, dky + 10, isz, isz};
+        x += isz + gap + 14;
+        for (int a = 0; a < napps; a++) { di[ndi++] = (DI){1, a, x, dky + 10, isz, isz}; x += isz + gap; }
+    } else if (S.dock == 2) {
+        dkx = 0; dky = H - 44; dkw = W; dkh = 44;
+        int x = 6;
+        di[ndi++] = (DI){0, -1, x, dky + 5, 34, 34};
+        x += 46;
+        for (int a = 0; a < napps; a++) { di[ndi++] = (DI){1, a, x, dky + 5, 34, 34}; x += 42; }
+    } else if (S.dock == 3) {
+        dkx = 0; dky = H - 48; dkw = W; dkh = 48;
+        int n = napps + 1, isz = 36, gap = 10, tw = n * isz + (n - 1) * gap;
+        int x = (W - tw) / 2;
+        di[ndi++] = (DI){0, -1, x, dky + 6, isz, isz};
+        x += isz + gap;
+        for (int a = 0; a < napps; a++) { di[ndi++] = (DI){1, a, x, dky + 6, isz, isz}; x += isz + gap; }
+    }
+}
+static void draw_dock(void) {
+    if (!S.dock) return;
+    dock_layout();
+    int dark = style != 3 && style != 4;
+    if (S.dock == 1) {
+        rrecta(dkx, dky, dkw, dkh, 18, dark ? 0x1E1A22 : 0xF7F7F7, dark ? 175 : 165);
+        int sx = di[0].x + di[0].w + 11;
+        rect(sx, dky + 14, 1, dkh - 28, dark ? 0x55505C : 0xBBBBBB);
+    } else if (S.dock == 2) {
+        recta(0, dky, W, dkh, 0x1F2329, 240);
+        hline(0, dky, W, 0x3B4048);
+    } else {
+        recta(0, dky, W, dkh, 0xEEEEEE, 230);
+        hline(0, dky, W, 0xD0D0D0);
+    }
+    int hov_i = -1;
+    for (int i = 0; i < ndi; i++) {
+        DI *d = &di[i];
+        int hov = mx >= d->x && mx < d->x + d->w && my >= d->y && my < d->y + d->h;
+        if (hov) { hov_i = i; rrecta(d->x - 3, d->y - 3, d->w + 6, d->h + 6, 9, dark ? 0xFFFFFF : 0x000000, 30); }
+        if (d->kind == 0) launcher_glyph(d->x, d->y, d->w);
+        else {
+            draw_icon(d->app, d->x, d->y, d->w);
+            if (app_running(d->app)) {
+                if (S.dock == 1) circ(d->x + d->w / 2, d->y + d->h + 5, 2, dark ? 0xFFFFFF : 0x333333, 255);
+                else if (S.dock == 2) rect(d->x + 4, dky + 1, d->w - 8, 3, 0x3DAEE9);
+                else rrect(d->x + d->w / 2 - 6, d->y + d->h + 2, 12, 3, 1, 0x0067C0);
+            }
+        }
+    }
+    if (hov_i >= 0 && S.dock == 1) {
+        const char *lb = di[hov_i].kind == 0 ? "Launcher" : apps[di[hov_i].app].name;
+        int w = textw(lb) + 18, x = di[hov_i].x + di[hov_i].w / 2 - w / 2, y = dky - 30;
+        rrecta(x, y, w, 24, 7, dark ? 0x1E1A22 : 0xFFFFFF, 235);
+        text(x + 9, y + 4, lb, dark ? 0xFFFFFF : 0x1D1D1F);
+    }
+    if (S.dock >= 2) {
+        u32 tx = S.dock == 2 ? 0xEFF0F1 : 0x1B1B1B;
+        char clk[16], dt[40];
+        clock_str(clk, sizeof clk, 0);
+        int rx = W - 12;
+        if (S.dock == 3) {
+            int y, mo, d; rtc_date(&y, &mo, &d);
+            fmt(dt, sizeof dt, "%d/%d/%d", mo, d, y);
+            int w = textw(dt);
+            text(rx - w, dky + 7, clk, tx);
+            text(rx - w, dky + 24, dt, tx);
+            rx -= w + 14;
+        } else { rx -= textw(clk); text(rx, dky + 14, clk, tx); rx -= 14; }
+        draw_tray(rx, dky + (dkh - 18) / 2, tx, S.dock == 2);
+    }
+}
+static int dock_click(void) {
+    dock_layout();
+    for (int i = 0; i < ndi; i++) {
+        DI *d = &di[i];
+        if (mx >= d->x - 3 && mx < d->x + d->w + 3 && my >= d->y - 3 && my < d->y + d->h + 3) {
+            if (d->kind == 0) { launcher_set(!launcher_open); return 1; }
+            Win *best = 0;
+            for (int k = nz - 1; k >= 0; k--) { Win *w = win_get(zo[k]); if (w && (w->own ? w->own - 1 : w->app) == d->app) { best = w; break; } }
+            if (!best) win_open(d->app, 0);
+            else if (best->id == focus_id && !best->min) { best->min = 1; focus_top(); }
+            else win_focus(best);
+            redraw = 1;
+            return 1;
+        }
+    }
+    return mx >= dkx && mx < dkx + dkw && my >= dky;
+}
+
+/* ---- launcher ---- */
+static char lq[32];
+static int lql, lres[16], nres;
+typedef struct { int x, y, w, h, id; } LR;
+static LR lr[24];
+static int nlr, lp_x, lp_y, lp_w, lp_h;
+void launcher_set(int open) { launcher_open = open; lql = 0; lq[0] = 0; redraw = 1; }
+static void lfilter(void) {
+    nres = 0;
+    for (int a = 0; a < napps && nres < 16; a++)
+        if (!lql || sistr(apps[a].name, lq) || sistr(apps[a].key, lq)) lres[nres++] = a;
+}
+static void lr_add(int x, int y, int w, int h, int id) { if (nlr < 24) lr[nlr++] = (LR){x, y, w, h, id}; }
+static int lhov(int x, int y, int w, int h) { return mx >= x && mx < x + w && my >= y && my < y + h; }
+static void draw_launcher(void) {
+    if (!launcher_open) return;
+    lfilter();
+    nlr = 0;
+    const char *via = boot_mode == 1 ? "TK native (tinit)" : boot_mode == 2 ? "Mach/XNU (launchd)" : app_runtime ? "Mach/XNU via launchd" : "TK native via tinit";
+    char vb[80];
+    fmt(vb, sizeof vb, "Apps launch on %s", via);
+    if (S.lfull) {
+        recta(0, 0, W, H, 0x0C0A10, 205);
+        lp_x = 0; lp_y = 0; lp_w = W; lp_h = H;
+        int sw = 400, sx = (W - sw) / 2, sy = top_h() + 34;
+        rrecta(sx, sy, sw, 38, 19, 0xFFFFFF, 238);
+        text(sx + 20, sy + 11, lql ? lq : "Type to search apps", lql ? 0x1D1D1F : 0x8A8A8A);
+        if (lql && (ticks / 50) % 2) rect(sx + 20 + textw(lq) + 1, sy + 10, 2, 18, accent());
+        int cell = 130, cols = (W - 80) / cell;
+        if (cols > 6) cols = 6;
+        int gx = (W - cols * cell) / 2, gy = sy + 76;
+        for (int i = 0; i < nres; i++) {
+            int cx = gx + (i % cols) * cell, cy = gy + (i / cols) * 122;
+            if (lhov(cx + 15, cy - 8, 100, 112)) rrecta(cx + 15, cy - 8, 100, 112, 16, 0xFFFFFF, 34);
+            draw_icon(lres[i], cx + 33, cy, 64);
+            textc(cx + 65, cy + 74, apps[lres[i]].name, 0xFFFFFF);
+            lr_add(cx + 15, cy - 8, 100, 112, lres[i]);
+        }
+        if (!nres) textc(W / 2, gy + 20, "No apps match. Try 'term' or 'set'.", 0xCCCCCC);
+        textc(W / 2, H - bot_h() - 70, vb, 0xBFB8C8);
+        int by = H - bot_h() - 44;
+        static const char *pw[2] = {"Restart", "Shut down"};
+        for (int i = 0; i < 2; i++) {
+            int bx = W / 2 - 118 + i * 124;
+            rrecta(bx, by, 112, 30, 15, 0xFFFFFF, lhov(bx, by, 112, 30) ? 70 : 36);
+            textc(bx + 56, by + 7, pw[i], 0xFFFFFF);
+            lr_add(bx, by, 112, 30, -2 - i);
+        }
+    } else {
+        int dark = style == 2;
+        lp_w = 480; lp_h = 470;
+        lp_x = style == 2 ? 6 : (W - lp_w) / 2;
+        lp_y = H - bot_h() - lp_h - 8;
+        u32 bg = dark ? 0x232629 : 0xF3F3F3, fg = dark ? 0xEFF0F1 : 0x1B1B1B;
+        rrecta(lp_x + 3, lp_y + 5, lp_w, lp_h, 10, 0, 60);
+        rrecta(lp_x, lp_y, lp_w, lp_h, 10, bg, 248);
+        rrect(lp_x + 20, lp_y + 18, lp_w - 40, 34, 17, dark ? 0x31363B : 0xFFFFFF);
+        text(lp_x + 38, lp_y + 27, lql ? lq : "Search apps", lql ? fg : 0x8A8A8A);
+        textb(lp_x + 24, lp_y + 66, style == 2 ? "Applications" : "Pinned", fg);
+        for (int i = 0; i < nres; i++) {
+            int cx = lp_x + 24 + (i % 4) * 108, cy = lp_y + 94 + (i / 4) * 98;
+            if (lhov(cx, cy, 100, 90)) rrecta(cx, cy, 100, 90, 8, dark ? 0xFFFFFF : 0x000000, 24);
+            draw_icon(lres[i], cx + 26, cy + 8, 48);
+            const char *nm = apps[lres[i]].name;
+            char sn[16];
+            if (textw(nm) > 98) { int k = 0; while (nm[k] && nm[k] != ' ' && k < 15) { sn[k] = nm[k]; k++; } sn[k] = 0; nm = sn; }
+            textc(cx + 50, cy + 64, nm, fg);
+            lr_add(cx, cy, 100, 90, lres[i]);
+        }
+        int fy = lp_y + lp_h - 56;
+        hline(lp_x, fy, lp_w, dark ? 0x3A3F45 : 0xDDDDDD);
+        draw_clawd(lp_x + 22, fy + 14, 2, 0, 0, 0);
+        text(lp_x + 54, fy + 12, "clawd", fg);
+        text(lp_x + 54, fy + 28, boot_mode == 1 || (!boot_mode && !app_runtime) ? "apps via tinit" : "apps via launchd", 0x8A8A8A);
+        static const char *pw[2] = {"Restart", "Power"};
+        for (int i = 0; i < 2; i++) {
+            int bx = lp_x + lp_w - 160 + i * 76;
+            rrect(bx, fy + 14, 68, 28, 6, lhov(bx, fy + 14, 68, 28) ? (dark ? 0x3A3F45 : 0xE2E2E2) : (dark ? 0x2E3238 : 0xEAEAEA));
+            textc(bx + 34, fy + 20, pw[i], fg);
+            lr_add(bx, fy + 14, 68, 28, -2 - i);
+        }
+    }
+}
+static void launcher_click(void) {
+    for (int i = 0; i < nlr; i++)
+        if (lhov(lr[i].x, lr[i].y, lr[i].w, lr[i].h)) {
+            int id = lr[i].id;
+            launcher_set(0);
+            if (id >= 0) win_open(id, 0);
+            else if (id == -2) reboot();
+            else poweroff();
+            return;
+        }
+    if (!S.lfull && lhov(lp_x, lp_y, lp_w, lp_h)) return;
+    if (S.dock && my >= dky && dock_click()) return;
+    launcher_set(0);
+}
+
+/* ---- desktop icons ---- */
+typedef struct { const char *label, *app, *arg; } DIc;
+static const DIc dicons[] = {
+    {"Home", "files", "/Users/clawd"},
+    {"Welcome.txt", "notes", "/Users/clawd/Desktop/Welcome.txt"},
+    {"Terminal", "terminal", 0},
+    {"Agent Bridge", "agent", 0},
+    {"agents.txt", "notes", "/Users/clawd/Documents/agents.txt"},
+    {"Install", "install", 0},          /* last: only there when running from a stick or disc */
+};
+#define NDI ((int)(sizeof dicons / sizeof dicons[0]) - (!disk_live() || app_find("install") < 0))
+static void draw_desk_icons(void) {
+    for (int i = 0; i < NDI; i++) {
+        int x = 16, y = top_h() + 16 + i * 96;
+        if (y + 84 > H - bot_h()) break;
+        if (mx >= x && mx < x + 84 && my >= y && my < y + 84) rrecta(x, y - 4, 84, 88, 10, 0xFFFFFF, 40);
+        if (dicons[i].arg && !scmp(dicons[i].app, "notes")) draw_doc_icon(x + 18, y + 2, 48);
+        else draw_icon(app_find(dicons[i].app), x + 18, y + 2, 48);
+        int tw = textw(dicons[i].label);
+        text(x + 42 - tw / 2 + 1, y + 59, dicons[i].label, 0x000000);
+        text(x + 42 - tw / 2, y + 58, dicons[i].label, 0xFFFFFF);
+    }
+}
+static int desk_icon_click(void) {
+    for (int i = 0; i < NDI; i++) {
+        int x = 16, y = top_h() + 16 + i * 96;
+        if (mx >= x && mx < x + 84 && my >= y && my < y + 84) { win_open(app_find(dicons[i].app), dicons[i].arg); return 1; }
+    }
+    return 0;
+}
+
+/* ---- notifications ---- */
+typedef struct { char t[40], b[96]; u32 until; } Toast;
+static Toast toasts[3];
+void toast(const char *t, const char *b) {
+    toasts[2] = toasts[1];
+    toasts[1] = toasts[0];
+    scpy(toasts[0].t, t, sizeof toasts[0].t);
+    scpy(toasts[0].b, b, sizeof toasts[0].b);
+    toasts[0].until = ticks + 450;
+    klog("notify: %s - %s", t, b);
+    redraw = 1;
+}
+static void draw_toasts(void) {
+    int k = 0;
+    for (int i = 0; i < 3; i++) {
+        if (toasts[i].until <= ticks) continue;
+        int x = W - 344, y = top_h() + 12 + k * 74;
+        shadow(x, y, 330, 64, 12, 40);
+        rrect(x, y, 330, 64, 12, 0x24212B);
+        draw_logo(x + 14, y + 18, 26, accent(), 0xF6C8B4);
+        textb(x + 52, y + 13, toasts[i].t, 0xFFFFFF);
+        textn(x + 52, y + 33, toasts[i].b, 33, 0xC9C2D2);
+        k++;
+    }
+}
+
+/* ---- windows ---- */
+static int tb_hit(Win *w, int x, int y) {
+    if (y < w->y || y >= w->y + 30) return 0;
+    if (S.btnleft) {
+        for (int i = 0; i < 3; i++) {
+            int dx = x - (w->x + 18 + i * 20), dy = y - (w->y + 15);
+            if (dx * dx + dy * dy <= 64) return i + 1;
+        }
+        return 0;
+    }
+    if (style == 1) {
+        int dx = x - (w->x + w->w - 20), dy = y - (w->y + 15);
+        return dx * dx + dy * dy <= 144 ? 1 : 0;
+    }
+    int r = w->x + w->w - 1;
+    if (x >= r - 46) return 1;
+    if (x >= r - 92) return 3;
+    if (x >= r - 138) return 2;
+    return 0;
+}
+static u32 csave[2][16 * 16];
+static void corners(Win *w, int r, int restore) {
+    for (int side = 0; side < 2; side++)
+        for (int k = 0; k < r; k++) {
+            int yy = w->y + w->h - r + k;
+            int in = rinset(r, r - 1 - k);
+            for (int c = 0; c < r; c++) {
+                int xx = side ? w->x + w->w - r + c : w->x + c;
+                if (xx < 0 || xx >= W || yy < 0 || yy >= H) continue;
+                int outside = side ? c >= r - in : c < in;
+                if (!restore) csave[side][k * 16 + c] = bb[yy * W + xx];
+                else if (outside) bb[yy * W + xx] = csave[side][k * 16 + c];
+            }
+        }
+}
+static void draw_win(Win *w, int act) {
+    int r = w->max ? 0 : S.rad, x = w->x, y = w->y, ww = w->w, hh = w->h;
+    if (r > 16) r = 16;
+    shadow(x, y, ww, hh, r, act ? 46 : 26);
+    corners(w, r, 0);
+    rrect(x, y, ww, hh, r, act ? mix(0, S.frm, 30) : S.frm);
+    u32 tc = act ? S.tact : S.tin;
+    int sv[4];
+    clip_save(sv);
+    clip(x + 1, y + 1, ww - 2, 29);
+    rrect(x + 1, y + 1, ww - 2, hh - 2, r ? r - 1 : 0, tc);
+    clip_load(sv);
+    hline(x + 1, y + 30, ww - 2, mix(0, tc, 22));
+    u32 ttx = act ? S.ttx : mix(S.ttx, 0xFFFFFF, 140);
+    int hovbar = mx >= x && mx < x + ww && my >= y && my < y + 30;
+    if (S.btnleft) {
+        static const u32 tl[3] = {0xFF5F57, 0xFEBC2E, 0x28C840};
+        int hovl = hovbar && mx < x + 70;
+        for (int i = 0; i < 3; i++) {
+            circ(x + 18 + i * 20, y + 15, 6, act || hovl ? tl[i] : 0xCFCAC4, 255);
+            if (hovl) {
+                u32 g = mix(0, tl[i], 120);
+                if (i == 0) { line(x + 15, y + 12, x + 21, y + 18, g); line(x + 21, y + 12, x + 15, y + 18, g); }
+                else if (i == 1) hline(x + 34, y + 15, 7, g);
+                else { hline(x + 55, y + 15, 7, g); rect(x + 58, y + 12, 1, 7, g); }
+            }
+        }
+        textb(x + ww / 2 - textw(w->title) / 2, y + 7, w->title, ttx);
+    } else if (style == 1) {
+        int hv = tb_hit(w, mx, my) == 1;
+        circ(x + ww - 20, y + 15, 11, hv ? 0xCFCDC9 : 0xDEDDDA, 255);
+        line(x + ww - 24, y + 11, x + ww - 16, y + 19, 0x2E3436);
+        line(x + ww - 16, y + 11, x + ww - 24, y + 19, 0x2E3436);
+        textb(x + ww / 2 - textw(w->title) / 2, y + 7, w->title, ttx);
+    } else {
+        draw_icon(w->app, x + 10, y + 7, 16);
+        text(x + 34, y + 7, w->title, ttx);
+        int rx = x + ww - 1, b = hovbar ? tb_hit(w, mx, my) : 0;
+        if (b == 1) rect(rx - 46, y + 1, 45, 29, 0xE81123);
+        else if (b == 3) rect(rx - 92, y + 1, 46, 29, mix(0, tc, 25));
+        else if (b == 2) rect(rx - 138, y + 1, 46, 29, mix(0, tc, 25));
+        u32 cc = b == 1 ? 0xFFFFFF : ttx;
+        line(rx - 28, y + 10, rx - 18, y + 20, cc); line(rx - 18, y + 10, rx - 28, y + 20, cc);
+        frame(rx - 74, y + 10, 10, 10, ttx);
+        hline(rx - 120, y + 15, 10, ttx);
+    }
+    clip(x + 1, y + 31, ww - 2, hh - 32);
+    rect(x + 1, y + 31, ww - 2, hh - 32, S.wbg);
+    w->nhit = 0;
+    if (apps[w->app].draw) apps[w->app].draw(w, x + 1, y + 31, ww - 2, hh - 32);
+    clip_load(sv);
+    if (!w->max) for (int i = 0; i < 3; i++) line(x + ww - 4 - i * 4, y + hh - 3, x + ww - 3, y + hh - 4 - i * 4, 0xB0AAA2);
+    corners(w, r, 1);
+}
+
+/* ================================================================ input */
+static void wake(void) { last_input = ticks; redraw = 1; }
+void ui_key(int k) {
+    wake();
+    if (k == K_SUPER) { launcher_set(!launcher_open); return; }
+    if (launcher_open) {
+        if (k == 27) launcher_set(0);
+        else if (k == 8) { if (lql) lq[--lql] = 0; }
+        else if (k == '\n') { lfilter(); if (nres) { int a = lres[0]; launcher_set(0); win_open(a, 0); } }
+        else if (k >= 32 && k < 127 && lql < 30) { lq[lql++] = (char)k; lq[lql] = 0; }
+        return;
+    }
+    Win *f = win_focused();
+    if (f && apps[f->app].onkey) apps[f->app].onkey(f, k);
+}
+void ui_move(int x, int y) {
+    if (x < 0) x = 0;
+    if (y < 0) y = 0;
+    if (x >= W) x = W - 1;
+    if (y >= H) y = H - 1;
+    if (x == mx && y == my) return;
+    mx = x; my = y;
+    redraw = 1;
+    if (!mb_down) gui_hover();
+    if (cl_drag) { cl_x = mx - cl_offx; cl_y = my - cl_offy; cl_moved = 1; cl_vy = 0; return; }
+    Win *w;
+    if (drag_id && (w = win_get(drag_id))) {
+        w->x = mx - drag_ox;
+        w->y = my - drag_oy;
+        if (w->y < top_h()) w->y = top_h();
+        if (w->y > H - 40) w->y = H - 40;
+        if (w->x > W - 60) w->x = W - 60;
+        if (w->x + w->w < 60) w->x = 60 - w->w;
+    } else if (rs_id && (w = win_get(rs_id))) {
+        w->w = mx - w->x; w->h = my - w->y;
+        if (w->w < 280) w->w = 280;
+        if (w->h < 180) w->h = 180;
+    } else if (cap_id && mb_down && (w = win_get(cap_id)) && apps[w->app].drag)
+        apps[w->app].drag(w, mx - (w->x + 1), my - (w->y + 31));
+}
+void ui_button(int down) {
+    wake();
+    if (!down) {
+        mb_down = 0;
+        gui_release();
+        if (cl_drag) { cl_drag = 0; if (!cl_moved) clawd_pet(); }
+        drag_id = rs_id = cap_id = 0;
+        return;
+    }
+    if (anet_click(mx, my, !agent_input)) return;
+    mb_down = 1;
+    if (launcher_open) { launcher_click(); return; }
+    if (clawd_hit(mx, my)) { cl_drag = 1; cl_moved = 0; cl_offx = mx - cl_x; cl_offy = my - cl_y; return; }
+    if (my < top_h()) { if (mx < tb_launch_x1) launcher_set(1); return; }
+    if (S.dock && my >= H - bot_h() && dock_click()) return;
+    for (int i = nz - 1; i >= 0; i--) {
+        Win *w = win_get(zo[i]);
+        if (!w || w->min) continue;
+        if (mx < w->x || mx >= w->x + w->w || my < w->y || my >= w->y + w->h) continue;
+        win_focus(w);
+        int b = tb_hit(w, mx, my);
+        if (b == 1) { win_close(w); return; }
+        if (b == 2) { w->min = 1; focus_top(); return; }
+        if (b == 3) { toggle_max(w); return; }
+        if (my < w->y + 30) {
+            if (last_title_id == w->id && ticks - last_title_t < 40) { toggle_max(w); last_title_id = 0; return; }
+            last_title_id = w->id;
+            last_title_t = ticks;
+            if (!w->max) { drag_id = w->id; drag_ox = mx - w->x; drag_oy = my - w->y; }
+            return;
+        }
+        if (!w->max && mx >= w->x + w->w - 14 && my >= w->y + w->h - 14) { rs_id = w->id; return; }
+        cap_id = w->id;
+        if (apps[w->app].click) apps[w->app].click(w, mx - (w->x + 1), my - (w->y + 31));
+        return;
+    }
+    desk_icon_click();
+}
+
+/* ================================================================ frame */
+static const char *CUR[] = {
+    "X...........", "XX..........", "XOX.........", "XOOX........", "XOOOX.......", "XOOOOX......",
+    "XOOOOOX.....", "XOOOOOOX....", "XOOOOOOOX...", "XOOOOOOOOX..", "XOOOOOXXXXX.", "XOOXOOX.....",
+    "XOX.XOOX....", "XX..XOOX....", "X....XOOX...", ".....XOOX...", "......XX....",
+};
+static void draw_cursor(void) {
+    for (int r = 0; r < 17; r++)
+        for (int c = 0; c < 12; c++) {
+            char ch = CUR[r][c];
+            if (ch == 'X') px(mx + c, my + r, 0x000000);
+            else if (ch == 'O') px(mx + c, my + r, 0xFFFFFF);
+        }
+    if (agent_cmds && ticks - agent_last < 400) {
+        rrect(mx + 12, my + 14, 50, 16, 8, 0x8BD17C);
+        text(mx + 17, my + 14, "agent", 0x12301A);
+    }
+}
+void set_wall(int n) { wallp = ((n % 5) + 5) % 5; wall_render(wallp); redraw = 1; }
+void set_style(int s) {
+    style = ((s % 5) + 5) % 5;
+    set_wall(S.wall);
+    for (int i = 0; i < MAXW; i++) if (wins[i].used && wins[i].max) { wins[i].max = 0; toggle_max(&wins[i]); }
+    char b[64];
+    fmt(b, sizeof b, "Ta-da! %s style.", style_names[style]);
+    clawd_say(b, 3);
+}
+void ui_init(void) {
+    mx = W / 2; my = H / 2;
+    set_style(0);
+    last_input = ticks;
+}
+void ui_frame(void) {
+    unclip();
+    wall_blit();
+    net_pump();
+    draw_desk_icons();
+    for (int i = 0; i < nz; i++) {
+        Win *w = win_get(zo[i]);
+        if (w && !w->min) draw_win(w, w->id == focus_id);
+        net_pump();
+    }
+    unclip();
+    draw_topbar();
+    draw_dock();
+    if (port_lookup("com.tandem.WindowServer") < 0) {
+        const char *m = has_pers(PERS_MACH) ? "WindowServer exited - launchd is restarting it" : "compositor exited - tinit is restarting it";
+        int w = textw(m) + 40;
+        rrect(W / 2 - w / 2, top_h() + 10, w, 30, 15, 0xE5484D);
+        textc(W / 2, top_h() + 17, m, 0xFFFFFF);
+    }
+    draw_clawd_layer();
+    draw_launcher();
+    draw_toasts();
+    anet_draw();
+    draw_cursor();
+    flip();
+}
+
+/* ================================================================ boot */
+static void bg_boot(void) { grad(0, 0, W, H, 0x0D0B12, 0x1F1828); }
+void boot_menu(void) {
+    static const char *ent[3] = {"Tandem OS  -  dual kernel", "Tandem OS  -  TK native kernel only", "Tandem OS  -  Mach/XNU personality only"};
+    static const char *sub[3] = {
+        "TK native + Mach/XNU personalities side by side, tinit and launchd both run",
+        "The native TK kernel personality, tinit as init",
+        "XNU-style Mach personality (tasks, ports, BSD layer), launchd as init"};
+    int sel = 0, autob = 1, go = 0, sll = 0;
+    char sl[64];
+    u32 deadline = ticks + 600;
+    mx = W / 2; my = H - 60;
+    ser_puts("TandemBoot: choose with 'boot 1' (dual), 'boot 2' (TK) or 'boot 3' (Mach/XNU). Default 1 in 6 s.\n");
+    int bx = W / 2 - 330, by0 = H / 2 - 40;
+    while (!go) {
+        int k;
+        while ((k = kb_get()) >= 0) {
+            autob = 0;
+            if (k == K_UP && sel > 0) sel--;
+            else if (k == K_DOWN && sel < 2) sel++;
+            else if (k == '\n') go = 1;
+            else if (k >= '1' && k <= '3') { sel = k - '1'; go = 1; }
+        }
+        int dx, dy, b;
+        while (ms_get(&dx, &dy, &b)) {
+            mx += dx; my += dy;
+            if (mx < 0) mx = 0;
+            if (my < 0) my = 0;
+            if (mx >= W) mx = W - 1;
+            if (my >= H) my = H - 1;
+            for (int i = 0; i < 3; i++)
+                if (mx >= bx && mx < bx + 660 && my >= by0 + i * 76 && my < by0 + i * 76 + 66) {
+                    if (sel != i) autob = 0;
+                    sel = i;
+                    if (b & 1) go = 1;
+                }
+        }
+        int c;
+        while ((c = ser_getc()) >= 0) {
+            if (c == '\r') continue;
+            if (c == '\n') {
+                sl[sll] = 0;
+                if (starts(sl, "boot ")) { int n = katoi(sl + 5); if (n >= 1 && n <= 3) { sel = n - 1; go = 1; } }
+                sll = 0;
+            } else if (sll < 62) sl[sll++] = (char)c;
+        }
+        if (autob && (int)(ticks - deadline) >= 0) go = 1;
+        unclip();
+        bg_boot();
+        draw_clawd(W / 2 - 36, by0 - 210, 6, (ticks / 40) & 1, (ticks % 300) < 12, 0);
+        texts(W / 2 - 5 * 24, by0 - 140, "TandemBoot", 0xFFFFFF, 3);
+        textc(W / 2, by0 - 82, "Choose a kernel to start", 0xB8AFC4);
+        for (int i = 0; i < 3; i++) {
+            int y = by0 + i * 76;
+            rrect(bx, y, 660, 66, 12, i == sel ? 0xD97757 : 0x2A2433);
+            textb(bx + 24, y + 14, ent[i], 0xFFFFFF);
+            text(bx + 24, y + 36, sub[i], i == sel ? 0xFFE9DF : 0xA79FB3);
+        }
+        char tip[120];
+        if (autob) fmt(tip, sizeof tip, "Up/Down and Enter to choose  \xFA  booting the highlighted kernel in %d s", (int)(deadline - ticks) / 100 + 1);
+        else fmt(tip, sizeof tip, "Up/Down and Enter to choose  \xFA  agents: send 'boot N' on COM1");
+        textc(W / 2, by0 + 250, tip, 0x8E86A0);
+        draw_cursor();
+        flip();
+        plat_idle();
+    }
+    boot_mode = sel;
+    klog("TandemBoot: booting entry %d (%s)", sel + 1, ent[sel]);
+}
+
+static char blines[40][110];
+static int nbl;
+void boot_log(const char *s) {
+    klog("%s", s);
+    if (nbl == 40) { memmove(blines[0], blines[1], sizeof blines[0] * 39); nbl = 39; }
+    scpy(blines[nbl++], s, 110);
+    unclip();
+    rect(0, 0, W, H, 0x0B0A0F);
+    draw_clawd(W / 2 - 36, 36, 6, 0, 0, 0);
+    textc(W / 2, 108, "Tandem OS", 0xFFFFFF);
+    int maxl = (H - 160) / 18;
+    int st = nbl > maxl ? nbl - maxl : 0;
+    for (int i = st; i < nbl; i++) textp(48, 146 + (i - st) * 18, blines[i], 0xC9C2D2);
+    flip();
+    sleep_ticks(4);
+}
+void panic_screen(const char *what, u32 eip, u32 err) {
+    if (!bb) return;
+    unclip();
+    rect(0, 0, W, H, 0x2B0F14);
+    draw_clawd(W / 2 - 48, H / 2 - 170, 8, 0, 1, 1);
+    texts(W / 2 - 19 * 12, H / 2 - 70, "Tandem kernel panic", 0xFFFFFF, 3);
+    char b[120];
+    fmt(b, sizeof b, "%s  (eip %x, error %x)", what, eip, err);
+    textc(W / 2, H / 2, b, 0xFFC9C9);
+    textc(W / 2, H / 2 + 30, "The system has halted. Restart the computer or QEMU.", 0xE0B0B0);
+    flip();
+}

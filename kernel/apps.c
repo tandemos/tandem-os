@@ -1,0 +1,981 @@
+/* Tandem OS - built-in apps: Terminal, Files, Notes, Settings, Activity Monitor,
+ * Agent Bridge, Sketch, About */
+#include "os.h"
+
+enum { A_TERM, A_FILES, A_NOTES, A_SET, A_ACT, A_AGENT, A_SKETCH, A_ABOUT };
+static const u32 tcol[8] = {0xE6E1D8, 0xD97757, 0x8BD17C, 0x7AA2F7, 0xE5C07B, 0xF07178, 0x8A8F98, 0xFFFFFF};
+
+/* ================================================================ Terminal */
+#define TL 220
+#define TC 100
+#define TWRAP 92
+typedef struct {
+    char l[TL][TC];
+    u8 c[TL][TC];
+    int n, x, col, cwd, pers;
+    char in[TC];
+    int il;
+    char hist[8][TC];
+    int nh, hp;
+    int net;                                     /* running ping or nslookup */
+    int run, up, esc, ep[8], nep, u8c, u8n;      /* running program; cursor lines above the last; escape and UTF-8 state */
+} Term;
+
+static Term *ot;
+static Sb *osb;
+static int cap_cwd = -1;
+
+static void tnl(Term *t) {
+    if (t->n == TL) {
+        memmove(t->l[0], t->l[1], sizeof t->l[0] * (TL - 1));
+        memmove(t->c[0], t->c[1], sizeof t->c[0] * (TL - 1));
+        t->n--;
+    }
+    memset(t->l[t->n], 0, TC);
+    t->n++;
+    t->x = 0;
+}
+static void tput(Term *t, const char *s) {
+    for (; *s; s++) {
+        if (*s == 1 && s[1]) { s++; t->col = (*s - '0') & 7; continue; }
+        if (*s == '\n') { tnl(t); continue; }
+        if (*s == '\t') { do { if (t->x >= TWRAP) break; t->l[t->n - 1][t->x] = ' '; t->x++; } while (t->x % 8); continue; }
+        if (t->x >= TWRAP) tnl(t);
+        t->l[t->n - 1][t->x] = *s;
+        t->c[t->n - 1][t->x] = (u8)t->col;
+        t->x++;
+    }
+}
+/* output of Linux, Windows and Mac programs: UTF-8 text with ANSI escapes */
+int cp437(int c) {
+    static const u16 m[][2] = {{0x2588, 219}, {0x2584, 220}, {0x2580, 223}, {0x2591, 176}, {0x2592, 177}, {0x2593, 178}, {0x2500, 196}, {0x2502, 179}, {0x250C, 218}, {0x2510, 191}, {0x2514, 192}, {0x2518, 217}, {0x251C, 195}, {0x2524, 180}, {0x252C, 194}, {0x2534, 193}, {0x253C, 197}, {0x2550, 205}, {0x2551, 186}, {0x2554, 201}, {0x2557, 187}, {0x255A, 200}, {0x255D, 188}, {0x2022, 249}, {0x25CF, 219}, {0x2013, '-'}, {0x2014, '-'}, {0x2018, 39}, {0x2019, 39}, {0x201C, '"'}, {0x201D, '"'}, {0x2026, '.'}, {0x2713, 251}, {0x2192, 26}, {0x2190, 27}, {0xB0, 248}, {0xE9, 130}, {0xE8, 138}, {0xE1, 160}, {0xF3, 162}, {0xFC, 129}, {0xF6, 148}, {0xE4, 132}, {0xA0, ' '}};
+    for (u32 i = 0; i < sizeof m / sizeof *m; i++) if (m[i][0] == c) return m[i][1];
+    return '?';
+}
+static void gcell(Term *t, int c) {
+    if (t->x >= TC - 1) { if (t->up) { t->up--; t->x = 0; } else tnl(t); }
+    char *l = t->l[t->n - 1 - t->up];
+    for (int i = slen(l); i < t->x; i++) { l[i] = ' '; l[i + 1] = 0; }
+    int e = !l[t->x];
+    l[t->x] = (char)c;
+    if (e) l[t->x + 1] = 0;
+    t->c[t->n - 1 - t->up][t->x++] = (u8)t->col;
+}
+static int trows = 27;
+static void gesc(Term *t, int c) {
+    static const u8 ac[8] = {6, 5, 2, 4, 3, 1, 3, 0};
+    int a = t->ep[0], n = a ? a : 1, top = t->n > trows ? t->n - trows : 0, cur = t->n - 1 - t->up;
+    if (c == 'm') for (int i = 0; i <= t->nep; i++) { int v = t->ep[i]; if (v == 0 || v == 39) t->col = 0; else if (v == 1 && !t->nep) t->col = 7; else if (v >= 30 && v < 38) t->col = ac[v - 30]; else if (v >= 90 && v < 98) t->col = v == 97 ? 7 : ac[v - 90]; else if (v == 38 || v == 48) break; }
+    else if (c == 'A') cur -= n; else if (c == 'B') cur += n;
+    else if (c == 'C') t->x += n; else if (c == 'D') t->x -= n; else if (c == 'G') t->x = n - 1;
+    else if (c == 'H' || c == 'f') { cur = top + n - 1; t->x = t->nep && t->ep[1] ? t->ep[1] - 1 : 0; while (cur > t->n - 1 && t->n < top + trows && t->n < TL) { int x = t->x; tnl(t); t->x = x; t->up = 0; } }
+    else if (c == 'K') { char *l = t->l[cur]; if (a == 2) l[0] = 0; else if (!a && t->x < slen(l)) l[t->x] = 0; }
+    else if (c == 'J') { if (a >= 2) { for (int i = top; i < t->n; i++) t->l[i][0] = 0; } else { if (t->x < slen(t->l[cur])) t->l[cur][t->x] = 0; for (int i = cur + 1; i < t->n; i++) t->l[i][0] = 0; } }
+    if (cur < top) cur = top;
+    if (cur > t->n - 1) cur = t->n - 1;
+    t->up = t->n - 1 - cur;
+    if (t->x < 0) t->x = 0;
+    if (t->x > TC - 2) t->x = TC - 2;
+}
+static void prog_out(void *ctx, const char *s, int n) {
+    Term *t = ctx;
+    for (int i = 0; i < n; i++) {
+        u8 c = (u8)s[i];
+        if (t->esc == 1) { t->esc = c == '[' ? 2 : c == ']' ? 3 : 0; t->nep = 0; memset(t->ep, 0, sizeof t->ep); continue; }
+        if (t->esc == 3) { if (c == 7 || c == '\\') t->esc = 0; continue; }
+        if (t->esc == 2) {
+            if (c >= '0' && c <= '9') { if (t->ep[t->nep] < 9999) t->ep[t->nep] = t->ep[t->nep] * 10 + c - '0'; }
+            else if (c == ';') { if (t->nep < 7) t->nep++; }
+            else if (c >= 0x40) { t->esc = 0; gesc(t, c); }
+            continue;
+        }
+        if (c == 27) t->esc = 1;
+        else if (c == '\n') { if (t->up) { t->up--; t->x = 0; } else tnl(t); }
+        else if (c == '\r') t->x = 0;
+        else if (c == 8) { if (t->x) t->x--; }
+        else if (c == 9) do gcell(t, ' '); while (t->x % 8 && t->x < TC - 1);
+        else if (c >= 0xC0) { t->u8n = c >= 0xF0 ? 3 : c >= 0xE0 ? 2 : 1; t->u8c = c & (0x3F >> t->u8n); }
+        else if (c >= 0x80) { t->u8c = t->u8c << 6 | (c & 63); if (t->u8n && !--t->u8n) gcell(t, cp437(t->u8c)); }
+        else if (c >= 32 && c < 127) gcell(t, c);
+    }
+    redraw = 1;
+}
+static void prompt(Term *t);
+static void prog_done(void *ctx, int code, const char *err) {
+    Term *t = ctx;
+    t->run = t->net = 0; t->esc = 0; t->up = 0; t->col = 0;
+    if (t->x) tnl(t);
+    if (err) { t->col = 5; tput(t, err); t->col = 0; tnl(t); }
+    else if (code) { char b[40]; fmt(b, sizeof b, "\x01" "6[exit code %d]\x01" "0\n", code); tput(t, b); }
+    prompt(t);
+    redraw = 1;
+}
+static void out(const char *s) {
+    if (osb) sb_add(osb, s);
+    else if (ot) tput(ot, s);
+}
+static void outf(const char *f, ...) {
+    char b[700];
+    va_list a; va_start(a, f);
+    vfmt(b, sizeof b, f, a);
+    va_end(a);
+    out(b);
+}
+static int cur_pers(void) {
+    if (ot) return ot->pers;
+    return boot_mode == 1 ? PERS_TK : PERS_MACH;
+}
+static int *cur_cwd(void) {
+    if (ot) return &ot->cwd;
+    if (cap_cwd < 0) cap_cwd = fs_resolve("/Users/clawd", 0);
+    return &cap_cwd;
+}
+
+static void cmd_uname(int all) {
+    int p = cur_pers();
+    if (!all) { out(p == PERS_TK ? "TK\n" : "Tandem-Mach\n"); return; }
+    if (p == PERS_TK) out("TK tandem 1.0.0 TK native kernel (tinit) " TANDEM_ARCH "\n");
+    else out("Tandem-Mach tandem 1.0.0 Mach/XNU personality: Mach IPC + BSD layer (launchd) " TANDEM_ARCH "\n");
+    if (has_pers(!p)) outf("  sibling personality also running: %s\n", pers_name(!p));
+}
+static void cmd_ps(void) {
+    out("\x01" "6  PID  NS-PID  PERSONALITY  INIT      STATE     CPU  NAME\x01" "0\n");
+    for (int i = 0; i < MAXP; i++) {
+        Proc *p = &procs[i];
+        if (!p->used) continue;
+        outf("%5d  %6d  %-11s  %-8s  %-8s %2u.%u%%  %s\n", p->pid, p->nspid, pers_name(p->pers), init_name(p->init),
+             p->state == 0 ? "running" : p->state == 1 ? "sleeping" : "stopped", p->pct / 10, p->pct % 10, p->name);
+    }
+}
+static void cmd_launchctl(char **av, int ac) {
+    if (!has_pers(PERS_MACH)) { out("launchctl: launchd isn't running (this boot is TK-only)\n"); return; }
+    if (ac < 2 || !scmp(av[1], "list")) {
+        out("PID\tStatus\tLabel\n");
+        for (int j = 0; j < MAXJ; j++)
+            if (jobs[j].used && jobs[j].init == INIT_LAUNCHD && !(jobs[j].solo && has_pers(PERS_TK))) {
+                if (jobs[j].pid) outf("%d\t0\t%s\n", jobs[j].pid, jobs[j].label);
+                else outf("-\t0\t%s\n", jobs[j].label);
+            }
+        for (int i = 0; i < MAXP; i++)
+            if (procs[i].used && procs[i].init == INIT_LAUNCHD && procs[i].job < 0) outf("%d\t0\t%s\n", procs[i].pid, procs[i].label);
+        return;
+    }
+    if (ac < 3) { out("usage: launchctl list | start|stop|print|unload|load <label>\n"); return; }
+    int j = job_find(av[2], INIT_LAUNCHD);
+    if (j < 0) { outf("launchctl: no such service '%s'\n", av[2]); return; }
+    Job *jb = &jobs[j];
+    if (!scmp(av[1], "start")) outf("started %s (pid %d)\n", jb->label, job_start(j));
+    else if (!scmp(av[1], "stop")) { job_stop(j, 0); outf("stopped %s%s\n", jb->label, jb->keep ? " - KeepAlive: launchd will restart it" : ""); }
+    else if (!scmp(av[1], "unload")) { job_stop(j, 1); outf("unloaded %s\n", jb->label); }
+    else if (!scmp(av[1], "load")) { jb->keep = jb->keep0; outf("loaded %s (pid %d)\n", jb->label, job_start(j)); }
+    else if (!scmp(av[1], "print"))
+        outf("%s = {\n\tpath = %s\n\tprogram = %s\n\tdescription = %s\n\tstate = %s\n\tpid = %d\n\tkeepalive = %s\n\trestarts = %u\n}\n",
+             jb->label, jb->file, jb->exec, jb->desc, jb->pid ? "running" : "not running", jb->pid, jb->keep ? "true" : "false", jb->restarts);
+    else out("launchctl: unknown subcommand\n");
+}
+static void cmd_tinit(char **av, int ac) {
+    if (!has_pers(PERS_TK)) { out("tinit: not running (this boot is Mach/XNU-only)\n"); return; }
+    if (ac < 2 || !scmp(av[1], "list")) {
+        out("\x01" "6UNIT          STATE     PID  RESTART  DESCRIPTION\x01" "0\n");
+        for (int j = 0; j < MAXJ; j++)
+            if (jobs[j].used && jobs[j].init == INIT_TINIT)
+                outf("%-13s %s%-8s\x01" "0 %4d  %-7s  %s\n", jobs[j].label, jobs[j].pid ? "\x01" "2" : "\x01" "6",
+                     jobs[j].pid ? "active" : jobs[j].solo && !jobs[j].keep ? "skipped" : "inactive", jobs[j].pid, jobs[j].keep ? "always" : "no", jobs[j].desc);
+        return;
+    }
+    if (ac < 3) { out("usage: tinit list | start|stop|status|disable|enable <unit>\n"); return; }
+    int j = job_find(av[2], INIT_TINIT);
+    if (j < 0) { outf("tinit: unit '%s' not found\n", av[2]); return; }
+    Job *jb = &jobs[j];
+    if (!scmp(av[1], "start")) outf("started %s (pid %d)\n", jb->label, job_start(j));
+    else if (!scmp(av[1], "stop")) { job_stop(j, 0); outf("stopped %s%s\n", jb->label, jb->keep ? " - restart=always: tinit will start it again" : ""); }
+    else if (!scmp(av[1], "disable")) { job_stop(j, 1); outf("disabled %s\n", jb->label); }
+    else if (!scmp(av[1], "enable")) { jb->keep = jb->keep0; outf("enabled %s (pid %d)\n", jb->label, job_start(j)); }
+    else if (!scmp(av[1], "status"))
+        outf("%s.unit - %s\n  Loaded: %s\n  Active: %s (pid %d)\n  Restart: %s, %u restarts\n", jb->label, jb->desc, jb->file,
+             jb->pid ? "active (running)" : "inactive", jb->pid, jb->keep ? "always" : "no", jb->restarts);
+    else out("tinit: unknown subcommand\n");
+}
+static void cmd_neofetch(void) {
+    static const char *art[] = {
+        "  \xDB\xDB\xDB\xDB\xDB\xDB\xDB\xDB  ", "  \xDB\xDB\xDB\xDB\xDB\xDB\xDB\xDB  ", "  \xDB \xDB\xDB\xDB\xDB \xDB  ",
+        "\xDB\xDB\xDB \xDB\xDB\xDB\xDB \xDB\xDB\xDB", "\xDB\xDB\xDB\xDB\xDB\xDB\xDB\xDB\xDB\xDB\xDB\xDB", "  \xDB\xDB\xDB\xDB\xDB\xDB\xDB\xDB  ",
+        "  \xDB\xDB\xDB\xDB\xDB\xDB\xDB\xDB  ", "  \xDB \xDB  \xDB \xDB  ", "              ", "              "};
+    char info[10][90];
+    int h, m, s;
+    rtc_time(&h, &m, &s);
+    u32 up = ticks / 100;
+    fmt(info[0], 90, "\x01" "1clawd\x01" "0@\x01" "1tandem");
+    fmt(info[1], 90, "\x01" "6--------------");
+    fmt(info[2], 90, "\x01" "1OS\x01" "0: Tandem OS 1.0 \"Clawd\" " TANDEM_ARCH);
+    fmt(info[3], 90, "\x01" "1Kernels\x01" "0: %s%s%s", has_pers(PERS_TK) ? "TK native" : "", boot_mode == 0 ? " + " : "", has_pers(PERS_MACH) ? "Mach/XNU personality" : "");
+    fmt(info[4], 90, "\x01" "1Init\x01" "0: %s%s%s", has_pers(PERS_TK) ? "tinit" : "", boot_mode == 0 ? " + " : "", has_pers(PERS_MACH) ? "launchd" : "");
+    fmt(info[5], 90, "\x01" "1Uptime\x01" "0: %u min %u s", up / 60, up % 60);
+    fmt(info[6], 90, "\x01" "1Desktop\x01" "0: %s style, %dx%d", style_names[style], W, H);
+    fmt(info[7], 90, "\x01" "1CPU\x01" "0: %s", cpu_brand);
+    fmt(info[8], 90, "\x01" "1Memory\x01" "0: %u MiB used / %u MiB", (heap_used() >> 20) + 16, mem_total >> 20);
+    fmt(info[9], 90, "\x01" "1Processes\x01" "0: %d   \x01" "1Agent port\x01" "0: COM1", proc_count());
+    for (int i = 0; i < 10; i++) { outf("\x01" "1%s\x01" "0  %s\n", art[i], info[i]); }
+}
+static void cmd_ls(const char *path) {
+    int *cwd = cur_cwd();
+    int d = path ? fs_resolve(path, *cwd) : *cwd;
+    if (d < 0) { outf("ls: %s: No such file or directory\n", path); return; }
+    if (!fs[d].dir) { outf("%s\n", fs[d].name); return; }
+    int col = 0;
+    for (int i = 1; i < MAXF; i++)
+        if (fs[i].used && fs[i].parent == d) {
+            outf(fs[i].dir ? "\x01" "3%-22s\x01" "0" : "%-22s", fs[i].name);
+            if (++col == 4) { out("\n"); col = 0; }
+        }
+    if (col) out("\n");
+}
+static void cmd_run(const char *name, const char *args, int cwd) {
+    int f = prog_find(name, cwd);
+    if (f <= 0) {
+        int n = fs_resolve(name, cwd);
+        if (n > 0 && prog_kind(n) < 0) outf("%s is a %s. Tandem runs 64-bit Intel/AMD programs.\n", name, prog_kindname(n));
+        else outf("run: no program called '%s'. Try 'ls /Programs'.\n", name);
+        return;
+    }
+    if (!ot) { if (osb) prog_capture(f, args, cwd, osb); return; }
+    int id = prog_start(f, args, cwd, prog_out, ot, prog_done, -1);
+    if (id) ot->run = id; else outf("\x01" "5%s\x01" "0\n", prog_error());
+}
+static void capnet(void *o, const char *s, int n) { sb_addn(o, s, n); }
+static void capend(void *o, int code, const char *e) { (void)code; if (e) { sb_add(o, e); sb_add(o, "\n"); } }
+static void cmd_net(int kind, const char *name, int count) {
+    if (ot) { ot->net = netcmd(kind, name, count, prog_out, ot, prog_done); if (!ot->net) out("Networking isn't available.\n"); return; }
+    if (!osb) return;
+    int id = netcmd(kind, name, count ? count : 4, capnet, osb, capend);
+    if (!id) { out("Networking isn't available.\n"); return; }
+    for (u32 end = ticks + 1200; netcmd_alive(id) && (int)(end - ticks) > 0;) { net_poll(); netcmd_tick(); plat_idle(); }
+    netcmd_stop(id, 1);
+}
+static void run_line(char *line);
+static void cmd_help(void) {
+    out("\x01" "1Tandem shell\x01" "0 - commands:\n"
+        "  \x01" "4system\x01" "0   uname [-a]  ps  kill <pid>  kernel  ports  mem  uptime  date\n"
+        "  \x01" "4init\x01" "0     launchctl list|start|stop|print|unload|load <label>\n"
+        "           tinit list|start|stop|status|disable|enable <unit>\n"
+        "  \x01" "4programs\x01" "0 run <file> [args], ./<file>, or a name from /Programs (Linux, Windows, Mac)\n"
+        "  \x01" "4network\x01" "0  ifconfig  netstat  ping [-c n] <host>  nslookup <name>  fetch <address>  web <address>\n"
+        "           serve <port> [folder]  broadcast on|off\n"
+        "  \x01" "4files\x01" "0    ls  cd  pwd  cat  echo [text > file]  mkdir  touch  rm  disks  sync\n"
+        "  \x01" "4desktop\x01" "0  open <app> [file]  apps  style <name>  wallpaper <0-4>  notify <text>\n"
+        "  \x01" "4clawd\x01" "0    clawd say <text> | clawd pet | clawd hide | clawd show\n"
+        "  \x01" "4other\x01" "0    neofetch  agent  whoami  hostname  clear  exit  reboot  shutdown\n");
+}
+static int newpath(const char *path, int cwd, int dir, const char *data) {     /* a new file or folder; the folder it goes in must exist */
+    char p[128];
+    scpy(p, path, sizeof p);
+    int n = slen(p), d = cwd;
+    while (n > 1 && p[n - 1] == '/') p[--n] = 0;
+    char *b = p;
+    for (char *q = p; *q; q++) if (*q == '/') b = q + 1;
+    if (b > p) { char k = *b; *b = 0; d = fs_resolve(p, cwd); *b = k; }
+    return d < 0 || !fs[d].dir || !*b ? -1 : fs_new(d, b, dir, data);
+}
+static void run_line(char *line) {
+    while (*line == ' ') line++;
+    if (!*line) return;
+    char *redir = (char *)sstr(line, " > ");
+    char *rfile = 0;
+    if (redir) { *redir = 0; rfile = redir + 3; while (*rfile == ' ') rfile++; }
+    char *rest = line;
+    while (*rest && *rest != ' ') rest++;
+    char *argrest = *rest ? rest + 1 : rest;
+    char buf[TC + 4];
+    scpy(buf, line, sizeof buf);
+    char *av[12];
+    int ac = 0;
+    char *p = buf;
+    while (*p && ac < 12) {
+        while (*p == ' ') *p++ = 0;
+        if (!*p) break;
+        av[ac++] = p;
+        while (*p && *p != ' ') p++;
+    }
+    if (!ac) return;
+    const char *c = av[0];
+    int *cwd = cur_cwd();
+    if (!scmp(c, "help")) cmd_help();
+    else if (!scmp(c, "clear")) { if (ot) { ot->n = 0; tnl(ot); } }
+    else if (!scmp(c, "uname")) cmd_uname(ac > 1 && !scmp(av[1], "-a"));
+    else if (!scmp(c, "whoami")) out("clawd\n");
+    else if (!scmp(c, "hostname")) out("tandem\n");
+    else if (!scmp(c, "date")) {
+        int h, m, s, y, mo, d;
+        rtc_time(&h, &m, &s); rtc_date(&y, &mo, &d);
+        outf("%04d-%02d-%02d %02d:%02d:%02d UTC\n", y, mo, d, h, m, s);
+    } else if (!scmp(c, "uptime")) outf("up %u:%02u, %d processes, %d kernel personalit%s\n", ticks / 6000, ticks / 100 % 60, proc_count(), boot_mode ? 1 : 2, boot_mode ? "y" : "ies");
+    else if (!scmp(c, "ps") || !scmp(c, "top")) cmd_ps();
+    else if (!scmp(c, "neofetch")) cmd_neofetch();
+    else if (!scmp(c, "kill")) {
+        int pid = ac > 1 ? katoi(av[1]) : -1;
+        Proc *pr = proc_get(pid);
+        if (!pr) outf("kill: no such process %d\n", pid);
+        else if (pr->init == INIT_KERNEL) outf("kill: %s (pid %d) is protected\n", pr->name, pid);
+        else { outf("killed %d (%s)\n", pid, pr->name); proc_exit(pid); }
+    } else if (!scmp(c, "launchctl")) cmd_launchctl(av, ac);
+    else if (!scmp(c, "tinit") || !scmp(c, "tinitctl")) cmd_tinit(av, ac);
+    else if (!scmp(c, "kernel")) {
+        outf("boot entry: %s\n", boot_mode == 0 ? "dual kernel" : boot_mode == 1 ? "TK native only" : "Mach/XNU personality only");
+        outf("  TK native        %s  init: tinit\n", has_pers(PERS_TK) ? "\x01" "2running\x01" "0" : "\x01" "6off\x01" "0");
+        outf("  Mach/XNU         %s  init: launchd, IPC: Mach ports, bootstrap: com.tandem.bootstrap\n", has_pers(PERS_MACH) ? "\x01" "2running\x01" "0" : "\x01" "6off\x01" "0");
+        outf("  this shell runs on: %s\n", pers_name(cur_pers()));
+    } else if (!scmp(c, "ports") || !scmp(c, "lsmp")) {
+        out("\x01" "6PORT  OWNER  QUEUED  SENT  NAME\x01" "0\n");
+        for (int i = 0; i < MAXPORT; i++)
+            if (ports[i].used) outf("%4d  %5d  %6d  %4u  %s\n", i, ports[i].owner, ports[i].n, ports[i].sent, ports[i].name);
+    } else if (!scmp(c, "mem")) outf("physical %u MiB, kernel heap %u KiB used of %u MiB\n", mem_total >> 20, heap_used() >> 10, heap_total() >> 20);
+    else if (!scmp(c, "ls")) cmd_ls(ac > 1 ? av[1] : 0);
+    else if (!scmp(c, "pwd")) { char b[128]; fs_path(*cwd, b, sizeof b); outf("%s\n", b); }
+    else if (!scmp(c, "cd")) {
+        int d = fs_resolve(ac > 1 ? av[1] : "/Users/clawd", *cwd);
+        if (d < 0 || !fs[d].dir) outf("cd: %s: not a directory\n", ac > 1 ? av[1] : "~");
+        else *cwd = d;
+    } else if (!scmp(c, "cat")) {
+        int f = ac > 1 ? fs_resolve(av[1], *cwd) : -1;
+        if (f < 0 || fs[f].dir) outf("cat: %s: no such file\n", ac > 1 ? av[1] : "");
+        else { out(fs[f].data ? fs[f].data : ""); if (fs[f].len && fs[f].data[fs[f].len - 1] != '\n') out("\n"); }
+    } else if (!scmp(c, "echo")) {
+        if (rfile) {
+            char b[TC + 2];
+            fmt(b, sizeof b, "%s\n", argrest);
+            int f = fs_resolve(rfile, *cwd);
+            if (f < 0) f = newpath(rfile, *cwd, 0, b); else if (f > 0 && !fs[f].dir) fs_set(f, b, slen(b)); else f = -1;
+            outf(f > 0 ? "wrote %s\n" : "%s: no such folder, or it is one\n", rfile);
+        } else outf("%s\n", argrest);
+    } else if (!scmp(c, "mkdir") && ac > 1) { if (fs_resolve(av[1], *cwd) >= 0) outf("mkdir: %s: already exists\n", av[1]); else if (newpath(av[1], *cwd, 1, 0) < 0) outf("mkdir: %s: no such folder\n", av[1]); }
+    else if (!scmp(c, "touch") && ac > 1) { if (fs_resolve(av[1], *cwd) < 0 && newpath(av[1], *cwd, 0, "") < 0) outf("touch: %s: no such folder\n", av[1]); }
+    else if (!scmp(c, "rm") && ac > 1) {
+        int f = fs_resolve(av[1], *cwd);
+        if (f <= 0) outf("rm: %s: not found\n", av[1]); else fs_del(f);
+    } else if (!scmp(c, "open")) {
+        if (ac > 1 && (starts(av[1], "http://") || starts(av[1], "https://"))) { Win *w = win_open(app_find("web"), argrest); outf(w ? "opened in Web\n" : "Web isn't available here\n"); return; }
+        int a = ac > 1 ? app_find(av[1]) : -1;
+        char path[128] = "";
+        if (a < 0 && ac > 1) {
+            int f = fs_resolve(av[1], *cwd);
+            int l = f > 0 ? slen(fs[f].name) : 0;
+            if (f > 0 && (prog_kind(f) > 0 || (fs[f].dir && l > 4 && !scmp(fs[f].name + l - 4, ".app")))) { Win *w = prog_open(f, -1); outf(w ? "started %s\n" : "could not start %s\n", fs[f].name); return; }
+            if (f > 0) { a = fs[f].dir ? A_FILES : A_NOTES; fs_path(f, path, sizeof path); }
+        } else if (ac > 2) {
+            int f = fs_resolve(av[2], *cwd);
+            if (f > 0) fs_path(f, path, sizeof path);
+        }
+        if (a < 0) outf("open: no app or file named '%s'. Try 'apps'.\n", ac > 1 ? av[1] : "");
+        else { Win *w = win_open(a, path[0] ? path : 0); outf("opened %s (window %d)\n", apps[a].name, w ? w->id : 0); }
+    } else if (!scmp(c, "apps")) { for (int a = 0; a < napps; a++) outf("  %-10s %s\n", apps[a].key, apps[a].name); }
+    else if (!scmp(c, "style")) {
+        int s = -1;
+        for (int i = 0; i < 5; i++) if (ac > 1 && (sieq(av[1], style_names[i]) || katoi(av[1]) == i && av[1][0] >= '0' && av[1][0] <= '9')) s = i;
+        if (s < 0) out("style: Tandem, GNOME, KDE, Mac or Windows\n"); else { set_style(s); outf("desktop style: %s\n", style_names[s]); }
+    } else if (!scmp(c, "wallpaper")) { set_wall(ac > 1 ? katoi(av[1]) : wallp + 1); outf("wallpaper %d\n", wallp); }
+    else if (!scmp(c, "notify")) { toast("Terminal", argrest); out("sent\n"); }
+    else if (!scmp(c, "clawd")) {
+        if (ac > 1 && !scmp(av[1], "say")) { clawd_say(argrest + 4, 5); out("Clawd says it.\n"); }
+        else if (ac > 1 && !scmp(av[1], "pet")) { clawd_pet(); out("\x03\n"); }
+        else if (ac > 1 && !scmp(av[1], "hide")) { clawd_on = 0; out("Clawd is taking a nap off-screen.\n"); }
+        else if (ac > 1 && !scmp(av[1], "show")) { clawd_on = 1; out("Clawd is back!\n"); }
+        else outf("Clawd is %s at %d,%d\n", clawd_mood(), clawd_x(), clawd_y());
+    } else if (!scmp(c, "agent")) {
+        int f = fs_resolve("/Users/clawd/Documents/agents.txt", 0);
+        if (f > 0) out(fs[f].data);
+        outf("commands received so far: %u\n", agent_cmds);
+    } else if (!scmp(c, "exit")) { if (ot) for (int i = 0; i < MAXW; i++) if (wins[i].used && wins[i].st == ot) { win_close(&wins[i]); ot = 0; return; } }
+    else if (!scmp(c, "reboot")) reboot();
+    else if (!scmp(c, "disks")) { Sb s = {0}; disk_describe(&s); if (s.b) out(s.b); kfree(s.b); }
+    else if (!scmp(c, "sync")) out(disk_sync() ? "saved\n" : disk_live() ? "Running live: nothing is kept. Open Install Tandem to install it.\n" : "Could not save.\n");
+    else if (!scmp(c, "shutdown") || !scmp(c, "poweroff")) poweroff();
+    else if (!scmp(c, "ifconfig") || !scmp(c, "ip")) {
+        char e[120];
+        if (ac > 1 && scmp(av[1], "a") && scmp(av[1], "addr")) { if (net_config(argrest, e, sizeof e)) out("done\n"); else outf("%s\n", e); }
+        else { Sb s = {0}; net_describe(&s); out(s.b); kfree(s.b); }
+    } else if (!scmp(c, "broadcast")) {
+        char u[80], b[100];
+        if (ac > 1) anet_set(scmp(av[1], "off") != 0);
+        int st = anet_state(u, sizeof u);
+        out(st == 1 ? "Agents on this network can find Tandem at " : st == 3 ? "Virtual machine: from the computer running it, connect to " : st == 2 ? "On, waiting for a network.\n" : st ? "Broadcasting needs a network card.\n" : "Off. Turn it on with: broadcast on\n");
+        if (st == 1 || st == 3) { out(u); out("\n"); }
+        for (int i = 0; i < 8; i++) if (anet_peer(i, b, sizeof b)) outf("connected: %s\n", b);
+    } else if (!scmp(c, "netstat")) { Sb s = {0}; net_stat(&s); out(s.b); kfree(s.b); }
+    else if (!scmp(c, "ping")) {
+        int n = ac > 3 && !scmp(av[1], "-c") ? katoi(av[2]) : 0;
+        const char *h = n ? av[3] : ac > 1 ? av[1] : 0;
+        if (h) cmd_net(1, h, n); else out("usage: ping [-c count] <host>\n");
+    } else if (!scmp(c, "nslookup") || !scmp(c, "host") || !scmp(c, "dig")) { if (ac > 1) cmd_net(2, av[1], 1); else out("usage: nslookup <name>\n"); }
+    else if (!scmp(c, "web")) { Win *w = win_open(app_find("web"), argrest); outf("opened Web (window %d)\n", w ? w->id : 0); }
+    else if (!scmp(c, "serve")) { char b[TC + 20]; fmt(b, sizeof b, "-serve %s", ac > 1 ? argrest : "8080"); cmd_run("fetch", b, *cwd); }
+    else if (!scmp(c, "curl") || !scmp(c, "wget")) cmd_run("fetch", argrest, *cwd);
+    else if (!scmp(c, "run") && ac > 1) {
+        const char *s = argrest;
+        char nm[TC];
+        int k = 0, q = 0;
+        while (*s == ' ') s++;
+        if (*s == '"') { q = 1; s++; }
+        while (*s && (q ? *s != '"' : *s != ' ') && k < TC - 1) nm[k++] = *s++;
+        nm[k] = 0;
+        if (*s == '"') s++;
+        while (*s == ' ') s++;
+        cmd_run(nm, s, *cwd);
+    } else if (sstr(c, "/") || prog_find(c, *cwd) > 0) cmd_run(c, argrest, *cwd);
+    else outf("tsh: command not found: %s (try 'help')\n", c);
+}
+void term_capture(const char *cmd, Sb *o) {
+    char line[TC];
+    scpy(line, cmd, sizeof line);
+    Term *so = ot;
+    Sb *ss = osb;
+    ot = 0;
+    osb = o;
+    run_line(line);
+    ot = so;
+    osb = ss;
+}
+static void prompt(Term *t) {
+    char p[128];
+    fs_path(t->cwd, p, sizeof p);
+    const char *home = "/Users/clawd";
+    char shown[130];
+    if (starts(p, home)) fmt(shown, sizeof shown, "~%s", p + slen(home)); else scpy(shown, p, sizeof shown);
+    t->col = 0;
+    char b[200];
+    fmt(b, sizeof b, "\x01" "%cclawd@tandem\x01" "0:\x01" "3%s\x01" "0 %s ", t->pers == PERS_TK ? '1' : '3', shown, t->pers == PERS_TK ? "%" : "$");
+    tput(t, b);
+}
+static void term_open(Win *w, const char *arg) {
+    Term *t = kmalloc(sizeof(Term));
+    memset(t, 0, sizeof *t);
+    w->st = t;
+    Proc *p = proc_get(w->pid);
+    t->pers = p ? p->pers : PERS_TK;
+    t->cwd = fs_resolve("/Users/clawd", 0);
+    tnl(t);
+    fmt(w->title, sizeof w->title, "Terminal - %s", t->pers == PERS_TK ? "TK native" : "Mach/XNU");
+    ot = t;
+    if (!arg) {
+        cmd_neofetch();
+        out("\n");
+        outf("Shell on the %s personality. Type \x01" "4help\x01" "0 for commands.\n", pers_name(t->pers));
+    }
+    prompt(t);
+    if (arg) { char l[TC]; scpy(l, arg, sizeof l); tput(t, l); tnl(t); run_line(l); if (ot && !ot->run && !ot->net) prompt(ot); }
+    ot = 0;
+}
+static void term_draw(Win *w, int ox, int oy, int cw, int ch) {
+    Term *t = w->st;
+    rect(ox, oy, cw, ch, 0x16141B);
+    int rows = (ch - 10) / 16;
+    int st = t->n > rows ? t->n - rows : 0;
+    trows = rows;
+    if (t->run) prog_size(t->run, (cw - 16) / 8 < TC - 1 ? (cw - 16) / 8 : TC - 1, rows);
+    char one[2] = {0, 0};
+    for (int i = st; i < t->n; i++) {
+        int y = oy + 5 + (i - st) * 16;
+        for (int k = 0; k < TC && t->l[i][k]; k++) {
+            one[0] = t->l[i][k];
+            text(ox + 8 + k * 8, y, one, tcol[t->c[i][k] & 7]);
+        }
+    }
+    int cy = oy + 5 + (t->n - 1 - t->up - st) * 16;
+    char inl[TC + 1];
+    scpy(inl, t->in, sizeof inl);
+    text(ox + 8 + t->x * 8, cy, inl, 0xFFFFFF);
+    if ((ticks / 50) % 2 || w != win_focused()) rect(ox + 8 + (t->x + t->il) * 8, cy + 2, 8, 13, w == win_focused() ? 0xD97757 : 0x55505C);
+}
+static void term_key(Win *w, int k) {
+    Term *t = w->st;
+    if (t->run) { prog_input(t->run, k); return; }
+    if (t->net) { if (k == (K_CTRL | 'c')) { tput(t, "^C"); tnl(t); netcmd_stop(t->net, 0); } return; }
+    if (k == '\n') {
+        t->in[t->il] = 0;
+        tput(t, t->in);
+        tnl(t);
+        if (t->il) { scpy(t->hist[t->nh % 8], t->in, TC); t->nh++; }
+        t->hp = t->nh;
+        char line[TC];
+        scpy(line, t->in, sizeof line);
+        t->il = 0;
+        t->in[0] = 0;
+        ot = t;
+        run_line(line);
+        if (ot && !ot->run && !ot->net) prompt(ot);
+        ot = 0;
+    } else if (k == 8) { if (t->il) t->in[--t->il] = 0; }
+    else if (k == K_UP && t->hp > 0 && t->nh - t->hp < 7) { t->hp--; scpy(t->in, t->hist[t->hp % 8], TC); t->il = slen(t->in); }
+    else if (k == K_DOWN && t->hp < t->nh) { t->hp++; if (t->hp == t->nh) t->in[0] = 0; else scpy(t->in, t->hist[t->hp % 8], TC); t->il = slen(t->in); }
+    else if (k == (K_CTRL | 'l')) { t->n = 0; tnl(t); prompt(t); }
+    else if (k == (K_CTRL | 'c')) { tput(t, t->in); tput(t, "^C"); tnl(t); t->il = 0; t->in[0] = 0; prompt(t); }
+    else if (k >= 32 && k < 127 && t->il < TWRAP - t->x - 1) { t->in[t->il++] = (char)k; t->in[t->il] = 0; }
+}
+
+static void term_close(Win *w) { Term *t = w->st; if (t && t->run) { int r = t->run; t->run = 0; prog_kill(r); } if (t && t->net) netcmd_stop(t->net, 1); }
+
+/* ================================================================ Files */
+typedef struct { int dir, scroll; } Fl;
+static const char *places[][2] = {{"Home", "/Users/clawd"}, {"Desktop", "/Users/clawd/Desktop"}, {"Documents", "/Users/clawd/Documents"},
+                                  {"Applications", "/Applications"}, {"Programs", "/Programs"}, {"LaunchDaemons", "/System/Library/LaunchDaemons"}, {"tinit units", "/etc/tinit"}, {"Root", "/"}};
+#define NPLACES 8
+static void files_open(Win *w, const char *arg) {
+    Fl *f = kmalloc(sizeof(Fl));
+    memset(f, 0, sizeof *f);
+    w->st = f;
+    f->dir = fs_resolve(arg ? arg : "/Users/clawd", 0);
+    if (f->dir < 0) f->dir = 0;
+}
+static void files_draw(Win *w, int ox, int oy, int cw, int ch) {
+    Fl *f = w->st;
+    rect(ox, oy, 168, ch, 0xF1EEEA);
+    textb(ox + 14, oy + 12, "Places", 0x8A8178);
+    for (int i = 0; i < NPLACES; i++) {
+        int y = oy + 36 + i * 30, d = fs_resolve(places[i][1], 0);
+        if (d == f->dir) rrect(ox + 8, y, 152, 26, 6, mix(accent(), 0xFFFFFF, 60));
+        text(ox + 20, y + 5, places[i][0], 0x2A2522);
+        addhit(w, 8, 36 + i * 30, 152, 26, 100 + i);
+    }
+    button(w, ox, oy, 180, 8, 34, "<", 1, 0);
+    char p[128];
+    fs_path(f->dir, p, sizeof p);
+    textb(ox + 226, oy + 14, p, 0x2A2522);
+    hline(ox + 168, oy + 44, cw - 168, 0xE6E1DA);
+    int y = oy + 52, row = 0;
+    for (int i = 1; i < MAXF; i++) {
+        if (!fs[i].used || fs[i].parent != f->dir) continue;
+        if (y + 26 > oy + ch) break;
+        int hov = mx >= ox + 176 && mx < ox + cw - 8 && my >= y && my < y + 26;
+        if (hov) rrect(ox + 176, y, cw - 184, 26, 6, 0xF3EFEA);
+        if (fs[i].dir) { rrect(ox + 184, y + 7, 18, 13, 2, 0x3D8BFD); rect(ox + 184, y + 5, 8, 4, 0x3D8BFD); }
+        else if (prog_kind(i) > 0) { static const u32 kc[4] = {0, 0xE8A33D, 0x0078D4, 0x8E8E93}; int k = prog_kind(i); rrect(ox + 184, y + 4, 18, 18, 4, kc[k & 3]); text(ox + 189, y + 5, k == 1 ? "L" : k == 2 ? "W" : "M", 0xFFFFFF); }
+        else { rect(ox + 186, y + 4, 14, 18, 0xFFFFFF); frame(ox + 186, y + 4, 14, 18, 0xB8B0A6); }
+        text(ox + 212, y + 5, fs[i].name, 0x2A2522);
+        char sz[24];
+        if (fs[i].dir) scpy(sz, "folder", sizeof sz); else fmt(sz, sizeof sz, "%d bytes", fs[i].len);
+        text(ox + cw - 110, y + 5, sz, 0x8A8178);
+        addhit(w, 176, y - oy, cw - 184, 26, 1000 + i);
+        y += 28;
+        row++;
+    }
+    if (!row) text(ox + 190, oy + 60, "This folder is empty.", 0x8A8178);
+}
+static void files_click(Win *w, int x, int y) {
+    Fl *f = w->st;
+    int id = hitat(w, x, y);
+    if (id == 1) f->dir = fs[f->dir].parent;
+    else if (id >= 100 && id < 100 + NPLACES && fs_resolve(places[id - 100][1], 0) >= 0) f->dir = fs_resolve(places[id - 100][1], 0);
+    else if (id >= 1000) {
+        int n = id - 1000;
+        int l = slen(fs[n].name), app = fs[n].dir && l > 4 && !scmp(fs[n].name + l - 4, ".app"), k = prog_kind(n);
+        if (k > 0 || app) prog_open(n, -1);
+        else if (k < 0) { char b[120]; fmt(b, sizeof b, "This is a %s", prog_kindname(n)); toast("Tandem can't run this one", b); }
+        else if (fs[n].dir) f->dir = n;
+        else { char p[128]; fs_path(n, p, sizeof p); win_open(A_NOTES, p); }
+    }
+    redraw = 1;
+}
+
+/* ================================================================ Notes */
+typedef struct { char path[128]; char *buf; int len, cap, dirty; } Nt;
+static void notes_open(Win *w, const char *arg) {
+    Nt *n = kmalloc(sizeof(Nt));
+    memset(n, 0, sizeof *n);
+    w->st = n;
+    n->cap = 8192;
+    n->buf = kmalloc(n->cap);
+    n->buf[0] = 0;
+    if (arg) {
+        int f = fs_resolve(arg, 0);
+        if (f > 0 && fs[f].data) {
+            int l = fs[f].len < n->cap - 1 ? fs[f].len : n->cap - 1;
+            memcpy(n->buf, fs[f].data, l);
+            n->buf[l] = 0;
+            n->len = l;
+        }
+        scpy(n->path, arg, sizeof n->path);
+        const char *b = arg;
+        for (const char *s = arg; *s; s++) if (*s == '/') b = s + 1;
+        fmt(w->title, sizeof w->title, "%s - Notes", b);
+    } else scpy(w->title, "Untitled - Notes", sizeof w->title);
+}
+static void notes_close(Win *w) { Nt *n = w->st; if (n) kfree(n->buf); }
+static void notes_save(Win *w) {
+    Nt *n = w->st;
+    if (!n->path[0]) {
+        int d = fs_resolve("/Users/clawd/Documents", 0);
+        for (int i = 1; i < 100; i++) {
+            char nm[32];
+            fmt(nm, sizeof nm, "Note %d.txt", i);
+            if (fs_child(d, nm) < 0) { fs_new(d, nm, 0, ""); fmt(n->path, sizeof n->path, "/Users/clawd/Documents/%s", nm); fmt(w->title, sizeof w->title, "%s - Notes", nm); break; }
+        }
+    }
+    int f = fs_resolve(n->path, 0);
+    if (f > 0) fs_set(f, n->buf, n->len);
+    n->dirty = 0;
+    toast("Saved", n->path);
+}
+static void notes_draw(Win *w, int ox, int oy, int cw, int ch) {
+    Nt *n = w->st;
+    rect(ox, oy, cw, 40, 0xFBF7EF);
+    hline(ox, oy + 40, cw, 0xEDE5D6);
+    button(w, ox, oy, 10, 6, 70, "Save", 1, n->dirty);
+    text(ox + 92, oy + 12, n->path[0] ? n->path : "not saved yet", 0x8A8178);
+    if (n->dirty) text(ox + cw - 80, oy + 12, "edited", accent());
+    rect(ox, oy + 41, cw, ch - 41, 0xFFFDF8);
+    int cols = (cw - 28) / 8, x = 0, y = 0, maxy = (ch - 56) / 16;
+    char one[2] = {0, 0};
+    int lines = 0;
+    for (int i = 0; i < n->len; i++) if (n->buf[i] == '\n') lines++;
+    int skip = lines > maxy ? lines - maxy + 1 : 0;
+    int ln = 0;
+    for (int i = 0; i <= n->len; i++) {
+        if (i == n->len) {
+            if (ln >= skip && ((ticks / 50) % 2) && w == win_focused()) rect(ox + 14 + x * 8, oy + 50 + (y - skip) * 16, 2, 15, accent());
+            break;
+        }
+        char c = n->buf[i];
+        if (c == '\n' || x >= cols) { y++; x = 0; ln++; if (c == '\n') continue; }
+        if (y >= skip) { one[0] = c; text(ox + 14 + x * 8, oy + 50 + (y - skip) * 16, one, 0x2A2522); }
+        x++;
+    }
+}
+static void notes_click(Win *w, int x, int y) { if (hitat(w, x, y) == 1) notes_save(w); }
+static void notes_key(Win *w, int k) {
+    Nt *n = w->st;
+    if (k == (K_CTRL | 's')) { notes_save(w); return; }
+    if (k == 8) { if (n->len) n->buf[--n->len] = 0; n->dirty = 1; return; }
+    if ((k == '\n' || k == '\t' || (k >= 32 && k < 127)) && n->len < n->cap - 2) {
+        n->buf[n->len++] = k == '\t' ? ' ' : (char)k;
+        n->buf[n->len] = 0;
+        n->dirty = 1;
+    }
+}
+
+/* ================================================================ Settings */
+static void settings_draw(Win *w, int ox, int oy, int cw, int ch) {
+    (void)ch;
+    rect(ox, oy, cw, 52, 0xF7F3EE);
+    texts(ox + 20, oy + 12, "Settings", 0x2A2522, 2);
+    int y = oy + 66;
+    textb(ox + 20, y, "Desktop style", 0x2A2522);
+    y += 24;
+    for (int i = 0; i < 5; i++) {
+        int x = ox + 20 + i * 112, sel = style == i;
+        rrect(x, y, 102, 70, 8, sel ? accent() : 0xE6E1DA);
+        rrect(x + 3, y + 3, 96, 64, 6, 0x6C7A8C);
+        if (i == 0) { rect(x + 3, y + 3, 96, 6, 0x17141C); rrect(x + 26, y + 56, 50, 8, 3, 0x2A2433); }
+        if (i == 1) rect(x + 3, y + 3, 96, 7, 0x000000);
+        if (i == 2) rect(x + 3, y + 58, 96, 9, 0x1F2329);
+        if (i == 3) { rect(x + 3, y + 3, 96, 6, 0xF5F5F5); rrect(x + 26, y + 56, 50, 8, 3, 0xDDDDDD); }
+        if (i == 4) { rect(x + 3, y + 58, 96, 9, 0xEEEEEE); rect(x + 44, y + 60, 14, 5, 0x0067C0); }
+        rrect(x + 22, y + 18, 54, 30, 3, 0xFFFFFF);
+        textc(x + 51, y + 76, style_names[i], 0x2A2522);
+        addhit(w, x - ox, y - oy, 102, 92, 10 + i);
+    }
+    y += 104;
+    textb(ox + 20, y, "Wallpaper", 0x2A2522);
+    y += 24;
+    static const u32 wc[5][2] = {{0x0F1A33, 0xE8875F}, {0x0B3D91, 0x62A0EA}, {0x12141A, 0x3DAEE9}, {0x1E5FC8, 0x4E9A2F}, {0x23262E, 0x8A94A6}};
+    static const char *wn[5] = {"Dusk", "Lagoon", "Prism", "Meadow", "Slate"};
+    for (int i = 0; i < 5; i++) {
+        int x = ox + 20 + i * 112;
+        if (wallp == i) rrect(x - 3, y - 3, 108, 62, 9, accent());
+        int sv[4]; clip_save(sv);
+        clip(x, y, 102, 56);
+        grad(x, y, 102, 56, wc[i][0], wc[i][1]);
+        clip_load(sv);
+        textc(x + 51, y + 62, wn[i], 0x2A2522);
+        addhit(w, x - ox, y - oy, 102, 78, 20 + i);
+    }
+    y += 92;
+    textb(ox + 20, y, "Apps run on", 0x2A2522);
+    if (boot_mode) {
+        text(ox + 140, y, boot_mode == 1 ? "TK native via tinit (single-kernel boot)" : "Mach/XNU via launchd (single-kernel boot)", 0x8A8178);
+    } else {
+        button(w, ox, oy, 140, y - 6 - oy, 200, "Mach/XNU via launchd", 30, app_runtime == 1);
+        button(w, ox, oy, 350, y - 6 - oy, 180, "TK native via tinit", 31, app_runtime == 0);
+    }
+    y += 40;
+    textb(ox + 20, y, "Clawd", 0x2A2522);
+    button(w, ox, oy, 140, y - 6 - oy, 90, clawd_on ? "Shown" : "Hidden", 40, clawd_on);
+    button(w, ox, oy, 240, y - 6 - oy, 100, "Pet Clawd", 41, 0);
+    y += 40;
+    textb(ox + 20, y, "Agent control", 0x2A2522);
+    char b[120];
+    fmt(b, sizeof b, "COM1 serial, 115200 8N1  \xFA  %u commands received", agent_cmds);
+    text(ox + 140, y, b, 0x5C544C);
+    y += 34;
+    textb(ox + 20, y, "Network", 0x2A2522);
+    char ip[16];
+    int on = net_online(ip);
+    fmt(b, sizeof b, on == 1 ? "online as %s" : on ? "no network card or cable" : "connecting...", ip);
+    text(ox + 140, y, b, 0x5C544C);
+    if (on >= 0) button(w, ox, oy, 420, y - 6 - oy, 100, "Reconnect", 50, 0);
+}
+static void settings_click(Win *w, int x, int y) {
+    int id = hitat(w, x, y);
+    if (id >= 10 && id < 15) set_style(id - 10);
+    else if (id >= 20 && id < 25) set_wall(id - 20);
+    else if (id == 30 || id == 31) {
+        app_runtime = id == 30;
+        toast("Apps run on", app_runtime ? "Mach/XNU personality via launchd" : "TK native personality via tinit");
+    } else if (id == 50) { char e[80]; net_config("dhcp", e, sizeof e); }
+    else if (id == 40) clawd_on = !clawd_on;
+    else if (id == 41) clawd_pet();
+    redraw = 1;
+}
+
+/* ================================================================ Activity Monitor */
+typedef struct { int sel; } Am;
+static void act_open(Win *w, const char *a) { (void)a; w->st = kmalloc(sizeof(Am)); ((Am *)w->st)->sel = -1; }
+static void act_draw(Win *w, int ox, int oy, int cw, int ch) {
+    Am *am = w->st;
+    rect(ox, oy, cw, 50, 0xF7F3EE);
+    int x = ox + 16;
+    for (int p = 0; p < 2; p++) {
+        int on = has_pers(p);
+        char b[48];
+        fmt(b, sizeof b, "%s %s", pers_name(p), on ? "running" : "off");
+        int bw = textw(b) + 30;
+        rrect(x, oy + 12, bw, 26, 13, on ? (p ? 0xDCE6FB : 0xF8E0D6) : 0xE6E1DA);
+        circ(x + 13, oy + 25, 4, on ? (p ? 0x3E63DD : 0xD97757) : 0x999999, 255);
+        text(x + 23, oy + 17, b, 0x2A2522);
+        x += bw + 8;
+    }
+    char s[96];
+    fmt(s, sizeof s, "%d processes  \xFA  heap %u KiB  \xFA  up %u s", proc_count(), heap_used() >> 10, ticks / 100);
+    text(x + 6, oy + 17, s, 0x5C544C);
+    int y = oy + 58;
+    static const char *hd[] = {"PID", "NS", "Personality", "Init", "State", "CPU", "Name"};
+    static const int hx[] = {12, 60, 104, 210, 290, 370, 432};
+    rect(ox, y - 4, cw, 24, 0xEFEAE4);
+    for (int i = 0; i < 7; i++) textb(ox + hx[i], y, hd[i], 0x5C544C);
+    y += 24;
+    for (int i = 0; i < MAXP; i++) {
+        Proc *p = &procs[i];
+        if (!p->used) continue;
+        if (y + 20 > oy + ch - 44) break;
+        if (am->sel == p->pid) rect(ox, y - 2, cw, 20, mix(accent(), 0xFFFFFF, 70));
+        char c[16];
+        fmt(c, sizeof c, "%u", p->pid); text(ox + hx[0], y, c, 0x2A2522);
+        fmt(c, sizeof c, "%u", p->nspid); text(ox + hx[1], y, c, 0x8A8178);
+        circ(ox + hx[2] + 4, y + 8, 3, p->pers == PERS_TK ? 0xD97757 : p->pers == PERS_MACH ? 0x3E63DD : 0x777777, 255);
+        text(ox + hx[2] + 12, y, pers_name(p->pers), 0x2A2522);
+        text(ox + hx[3], y, init_name(p->init), 0x2A2522);
+        text(ox + hx[4], y, p->state == 0 ? "running" : "sleeping", 0x5C544C);
+        fmt(c, sizeof c, "%u.%u%%", p->pct / 10, p->pct % 10); text(ox + hx[5], y, c, 0x2A2522);
+        textn(ox + hx[6], y, p->name, (cw - hx[6] - 8) / 8, 0x2A2522);
+        addhit(w, 0, y - 2 - oy, cw, 20, 1000 + p->pid);
+        y += 20;
+    }
+    button(w, ox, oy, 12, ch - 38, 150, "Stop process", 1, 0);
+    button(w, ox, oy, 172, ch - 38, 170, "Restart via init", 2, 0);
+    if (am->sel >= 0) {
+        Proc *p = proc_get(am->sel);
+        if (p) { fmt(s, sizeof s, "%s  \xFA  %s", p->label, init_name(p->init)); textn(ox + 356, oy + ch - 32, s, (cw - 364) / 8, 0x5C544C); }
+    }
+}
+static void act_click(Win *w, int x, int y) {
+    Am *am = w->st;
+    int id = hitat(w, x, y);
+    if (id >= 1000) am->sel = id - 1000;
+    Proc *p = proc_get(am->sel);
+    char b[96];
+    if ((id == 1 || id == 2) && p) {
+        if (p->init == INIT_KERNEL) { toast("Protected", "kernel_task, tinit and launchd can't be stopped"); return; }
+        int j = p->job;
+        fmt(b, sizeof b, "%s (pid %d)", p->name, p->pid);
+        proc_exit(p->pid);
+        if (id == 2 && j >= 0) { job_start(j); toast("Restarted", b); }
+        else toast("Stopped", b);
+        am->sel = -1;
+    }
+    redraw = 1;
+}
+
+/* ================================================================ Agent Bridge */
+static void agent_draw(Win *w, int ox, int oy, int cw, int ch) {
+    rect(ox, oy, cw, ch, 0x14161C);
+    draw_icon(A_AGENT, ox + 18, oy + 16, 44);
+    texts(ox + 74, oy + 16, "Agent Bridge", 0xFFFFFF, 2);
+    int live = agent_cmds && ticks - agent_last < 1000;
+    rrect(ox + 74, oy + 50, live ? 150 : 170, 20, 10, live ? 0x2E7D32 : 0x3A3F4B);
+    text(ox + 84, oy + 52, live ? "agent connected" : "waiting for agents", 0xFFFFFF);
+    Proc *ad = proc_named("agentd");
+    char b[160];
+    char url[80];
+    int st_ = anet_state(url, sizeof url), y = oy + 84, np = 0;
+    textb(ox + 18, y, "Broadcast to agents on your network", 0xFFFFFF);
+    if (st_ >= 0) button(w, ox, oy, cw - 108, y - oy - 5, 90, st_ ? "On" : "Off", 3, st_ != 0);
+    y += 20;
+    text(ox + 18, y, st_ & 1 && st_ > 0 ? url : st_ == 2 ? "Waiting for a network" : st_ ? "This computer has no network card Tandem can use" : "Nobody on the network can see Tandem", st_ == 1 || st_ == 3 ? 0x8BD17C : 0x8A93A6);
+    y += 18;
+    if (st_ == 1 || st_ == 3) { text(ox + 18, y, st_ == 1 ? "New agents have to be allowed here on the screen first." : "Virtual machine: only the computer running it can connect (with run.sh).", 0x8A93A6); y += 22; }
+    for (int i = 0; i < 8; i++) if (anet_peer(i, b, sizeof b)) {
+        if (np++ == 3) { text(ox + 18, y, "...and more", 0x8A93A6); y += 18; break; }
+        circ(ox + 24, y + 12, 4, 0x8BD17C, 255);
+        textn(ox + 36, y + 4, b, (cw - 170) / 8, 0xFFFFFF);
+        button(w, ox, oy, cw - 118, y - oy - 2, 100, "Disconnect", 10 + i, 0);
+        y += 32;
+    }
+    y += 4;
+    fmt(b, sizeof b, "Also on COM1 serial, 115200 8N1  \xFA  agentd pid %d on %s  \xFA  %u commands", ad ? ad->pid : 0, ad ? pers_name(ad->pers) : "-", agent_cmds);
+    text(ox + 18, y, b, 0x8A93A6);
+    y += 24;
+    textb(ox + 18, y, "Live log", 0xFFFFFF);
+    y += 22;
+    int rows = (oy + ch - 60 - y) / 16;
+    if (rows < 1) rows = 1;
+    int n = alog_n < 16 ? alog_n : 16, st = n > rows ? n - rows : 0;
+    if (!n) text(ox + 18, y, "Nothing yet. Run: python3 tools/agentctl.py state", 0x8A93A6);
+    for (int i = st; i < n; i++) {
+        ALog *l = &alog[(alog_n - n + i) % 16];
+        text(ox + 18, y, l->dir == '>' ? ">" : "<", l->dir == '>' ? 0x8BD17C : 0x7AA2F7);
+        textn(ox + 34, y, l->s, (cw - 50) / 8, l->dir == '>' ? 0xFFFFFF : 0xAEB6C6);
+        y += 16;
+    }
+    int fy = oy + ch - 54;
+    text(ox + 18, fy, "open  close  type  key  click  drag  exec  read  state  style  say  pet", 0x8A93A6);
+    button(w, ox, oy, 18, ch - 32 - 0, 170, "Send test 'ping'", 1, 1);
+    button(w, ox, oy, 198, ch - 32, 150, "Show protocol", 2, 0);
+}
+static void agent_click(Win *w, int x, int y) {
+    int id = hitat(w, x, y);
+    if (id == 1) {
+        Sb sb = {0};
+        agent_exec("ping", &sb);
+        ALog *l = &alog[alog_n % 16]; l->dir = '>'; scpy(l->s, "ping (local test)", sizeof l->s); alog_n++;
+        l = &alog[alog_n % 16]; l->dir = '<'; scpy(l->s, sb.b ? sb.b : "", sizeof l->s); alog_n++;
+        kfree(sb.b);
+    } else if (id == 2) win_open(A_NOTES, "/Users/clawd/Documents/agents.txt");
+    else if (id == 3) { char u[80]; anet_set(!anet_state(u, sizeof u)); }
+    else if (id >= 10 && id < 18) anet_drop(id - 10);
+    redraw = 1;
+}
+
+/* ================================================================ Sketch */
+#define SKW 340
+#define SKH 210
+typedef struct { u8 px[SKH][SKW]; int col, lx, ly; } Sk;
+static const u32 skpal[8] = {0x1F1E1D, 0xD97757, 0xE5484D, 0xF5B83D, 0x30A46C, 0x3E63DD, 0x8E4EC6, 0xFFFFFF};
+static void sk_open(Win *w, const char *a) {
+    (void)a;
+    Sk *s = kmalloc(sizeof(Sk));
+    memset(s, 7, sizeof s->px);
+    s->col = 1; s->lx = -1;
+    w->st = s;
+    for (int i = 0; i < 12; i++)
+        for (int j = 0; j < 7; j++) {
+            static const char *cb[7] = {"..########..", "..########..", "..#E####E#..", "###E####E###", "############", "..########..", "..########.."};
+            if (cb[j][i] != '.') for (int a2 = 0; a2 < 6; a2++) for (int b2 = 0; b2 < 6; b2++) s->px[80 + j * 6 + b2][134 + i * 6 + a2] = cb[j][i] == 'E' ? 0 : 1;
+        }
+}
+static void sk_draw(Win *w, int ox, int oy, int cw, int ch) {
+    Sk *s = w->st;
+    (void)ch;
+    rect(ox, oy, cw, 44, 0xF7F3EE);
+    for (int i = 0; i < 8; i++) {
+        int x = ox + 12 + i * 34;
+        if (s->col == i) circ(x + 13, oy + 22, 15, accent(), 255);
+        circ(x + 13, oy + 22, 12, skpal[i], 255);
+        if (i == 7) ring(x + 13, oy + 22, 12, 1, 0xC8C0B6);
+        addhit(w, x - ox, 6, 28, 32, 10 + i);
+    }
+    button(w, ox, oy, cw - 80, 8, 68, "Clear", 1, 0);
+    int cx = ox + (cw - SKW) / 2, cy = oy + 52;
+    rect(cx - 1, cy - 1, SKW + 2, SKH + 2, 0xD6CFC6);
+    for (int y = 0; y < SKH; y++) {
+        u8 *r = s->px[y];
+        int x = 0;
+        while (x < SKW) {
+            int x0 = x;
+            u8 c = r[x];
+            while (x < SKW && r[x] == c) x++;
+            hline(cx + x0, cy + y, x - x0, skpal[c & 7]);
+        }
+    }
+    addhit(w, cx - ox, 52, SKW, SKH, 2);
+}
+static void sk_dot(Sk *s, int x, int y) {
+    for (int dy = -2; dy <= 2; dy++)
+        for (int dx = -2; dx <= 2; dx++)
+            if (x + dx >= 0 && x + dx < SKW && y + dy >= 0 && y + dy < SKH && dx * dx + dy * dy <= 5) s->px[y + dy][x + dx] = (u8)s->col;
+}
+static void sk_paint(Win *w, int x, int y) {
+    Sk *s = w->st;
+    int cx = (w->w - 2 - SKW) / 2, cy = 52;
+    int px2 = x - cx, py = y - cy;
+    if (s->lx < 0) { s->lx = px2; s->ly = py; }
+    int steps = (px2 - s->lx) * (px2 - s->lx) + (py - s->ly) * (py - s->ly);
+    steps = isqrt(steps) + 1;
+    for (int i = 0; i <= steps; i++) sk_dot(s, s->lx + (px2 - s->lx) * i / steps, s->ly + (py - s->ly) * i / steps);
+    s->lx = px2; s->ly = py;
+    redraw = 1;
+}
+static void sk_click(Win *w, int x, int y) {
+    Sk *s = w->st;
+    int id = hitat(w, x, y);
+    s->lx = -1;
+    if (id >= 10) s->col = id - 10;
+    else if (id == 1) memset(s->px, 7, sizeof s->px);
+    else if (id == 2) sk_paint(w, x, y);
+    redraw = 1;
+}
+static void sk_drag(Win *w, int x, int y) { if (hitat(w, x, y) == 2) sk_paint(w, x, y); else ((Sk *)w->st)->lx = -1; }
+
+/* ================================================================ About */
+static void about_draw(Win *w, int ox, int oy, int cw, int ch) {
+    (void)w; (void)ch;
+    grad(ox, oy, cw, 150, 0x2A1F33, 0xD97757);
+    draw_logo(ox + cw / 2 - 40, oy + 22, 80, 0xFFFFFF, 0xF6C8B4);
+    draw_clawd(ox + cw - 76, oy + 104, 4, (ticks / 30) & 1, 0, 0);
+    texts(ox + cw / 2 - 9 * 12, oy + 166, "Tandem OS", 0x2A2522, 3);
+    textc(ox + cw / 2, oy + 218, "Version 1.0 \"Clawd\"  \xFA  independent, not based on Linux", 0x8A8178);
+    char b[8][96];
+    fmt(b[0], 96, "Kernels      %s", boot_mode == 0 ? "TK native + Mach/XNU personality" : boot_mode == 1 ? "TK native" : "Mach/XNU personality");
+    fmt(b[1], 96, "Init         %s", boot_mode == 0 ? "tinit (TK) + launchd (Mach)" : boot_mode == 1 ? "tinit" : "launchd");
+    fmt(b[2], 96, "Platform     %s, %dx%d", plat_name(), W, H);
+    fmt(b[3], 96, "Processor    %s", cpu_brand);
+    fmt(b[4], 96, "Memory       %u MiB", mem_total >> 20);
+    fmt(b[5], 96, "Desktop      %s style", style_names[style]);
+    fmt(b[6], 96, "Agents       COM1 JSON protocol, MCP server in tools/");
+    fmt(b[7], 96, "Companion    Clawd (%s)", clawd_mood());
+    for (int i = 0; i < 8; i++) text(ox + 40, oy + 252 + i * 20, b[i], 0x2A2522);
+}
+
+/* ================================================================ text dump for agents */
+void app_text(Win *w, Sb *o) {
+    if (w->app == A_TERM) {
+        Term *t = w->st;
+        int st = t->n > 40 ? t->n - 40 : 0;
+        for (int i = st; i < t->n; i++) { sb_add(o, t->l[i]); if (i == t->n - 1) sb_add(o, t->in); sb_add(o, "\n"); }
+    } else if (w->app == A_NOTES) {
+        Nt *n = w->st;
+        sb_add(o, n->buf);
+    } else if (w->app == A_FILES) {
+        Fl *f = w->st;
+        char p[128];
+        fs_path(f->dir, p, sizeof p);
+        sb_fmt(o, "%s\n", p);
+        for (int i = 1; i < MAXF; i++) if (fs[i].used && fs[i].parent == f->dir) sb_fmt(o, "%s%s\n", fs[i].name, fs[i].dir ? "/" : "");
+    } else if (!scmp(apps[w->app].key, "web")) {
+        web_text(w, o);
+    } else if (w->app == A_ACT || w->app == A_ABOUT) {
+        term_capture(w->app == A_ACT ? "ps" : "neofetch", o);
+    } else {
+        sb_fmt(o, "%s window, %dx%d\n", apps[w->app].name, w->w, w->h);
+        for (int i = 0; i < w->nhit; i++) sb_fmt(o, "control %d at %d,%d size %dx%d\n", w->hit[i].id, w->x + 1 + w->hit[i].x, w->y + 31 + w->hit[i].y, w->hit[i].w, w->hit[i].h);
+    }
+}
+
+App apps[MAXAPPS] = {
+    {"terminal", "Terminal", 0x2B2D3A, 780, 470, term_open, term_draw, 0, 0, term_key, term_close},
+    {"files", "Files", 0x3D8BFD, 700, 440, files_open, files_draw, files_click, 0, 0, 0},
+    {"notes", "Notes", 0xF5B83D, 620, 460, notes_open, notes_draw, notes_click, 0, notes_key, notes_close},
+    {"settings", "Settings", 0x7A7F8C, 600, 552, 0, settings_draw, settings_click, 0, 0, 0},
+    {"activity", "Activity Monitor", 0x30A46C, 720, 480, act_open, act_draw, act_click, 0, 0, 0},
+    {"agent", "Agent Bridge", 0x3E63DD, 660, 500, 0, agent_draw, agent_click, 0, 0, 0},
+    {"sketch", "Sketch", 0xD97757, 380, 310, sk_open, sk_draw, sk_click, sk_drag, 0, 0},
+    {"about", "About Tandem", 0x2A1F33, 520, 430, 0, about_draw, 0, 0, 0, 0},
+};
+int napps = 8;

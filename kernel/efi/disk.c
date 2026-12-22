@@ -1,0 +1,756 @@
+/* Tandem OS - installing to a disk, and keeping files on it (UEFI builds).
+ *
+ * The installer adds two partitions: an EFI System Partition that is a copy of the volume Tandem started from, and
+ * "Tandem files". They go on a fresh GPT that takes over the whole disk, or into unused space on a disk that has other
+ * systems. In the second case nothing that is there is moved, resized or written to; only the partition table changes,
+ * last, and its backup copy before the main one, so there is a good table on the disk at every moment. Disks are reached through the firmware's Block I/O, so whatever the
+ * firmware can boot from works. Only a person can start it: clicks and keys made by agents don't count.
+ *
+ * Files still live in memory. When Tandem starts from an installed disk, everything outside the system folders is
+ * written to the files partition a few seconds after it changes. There are two slots, used in turn, each with
+ * checksums, so losing power in the middle of a save leaves the save before it intact. */
+#include "../os.h"
+#include "../../ccl/efi.h"
+#include "../net.h"
+
+typedef struct { u32 MediaId; u8 Removable, Present, Logical, ReadOnly, WriteCaching; u32 BlockSize, IoAlign; u64 LastBlock; } Media;
+typedef struct Bio {
+    u64 Revision;
+    Media *m;
+    void *Reset;
+    EFI_STATUS (*Read)(struct Bio *, u32 id, u64 lba, UINTN n, void *);
+    EFI_STATUS (*Write)(struct Bio *, u32 id, u64 lba, UINTN n, void *);
+    EFI_STATUS (*Flush)(struct Bio *);
+} Bio;
+static EFI_GUID gbio = {0x964e5b21, 0x6459, 0x11d2, {0x8e, 0x39, 0x00, 0xa0, 0xc9, 0x69, 0x72, 0x3b}};
+static EFI_GUID gdp = {0x09576e91, 0x6d3f, 0x11d2, {0x8e, 0x39, 0x00, 0xa0, 0xc9, 0x69, 0x72, 0x3b}};
+static EFI_GUID gpci = {0x4cf5b200, 0x68b8, 0x4ca5, {0x9e, 0xec, 0xb2, 0x3e, 0x3f, 0x50, 0x02, 0x9a}};
+static const u8 T_ESP[16] = {0x28, 0x73, 0x2A, 0xC1, 0x1F, 0xF8, 0xD2, 0x11, 0xBA, 0x4B, 0x00, 0xA0, 0xC9, 0x3E, 0xC9, 0x3B};
+static const u8 T_FILES[16] = {0x54, 0x41, 0x4E, 0x44, 0x45, 0x4D, 0x4F, 0x53, 0x8F, 0x11, 0x46, 0x49, 0x4C, 0x45, 0x53, 0x01};
+
+/* sizes in bytes; positions on a disk are in its own blocks, of 512 or 4096 bytes */
+#define MIB 1048576ull
+#define ESPN (256 * MIB)                /* room for later versions */
+#define SLOT (64 * MIB)                 /* two of them */
+#define NEED (ESPN + 2 * SLOT)
+#define CH (1u << 20)
+
+u64 plat_ns(void);
+static EFI_BOOT_SERVICES *BS;
+static EFI_RUNTIME_SERVICES *RS;
+static u8 *buf, *chk;                   /* 1 MiB each, page aligned: some drivers need aligned memory */
+static Bio *src;                        /* the volume Tandem started from */
+static u8 bootdp[1024];                 /* device path of the disk that volume is on */
+static int bootn;
+static EFI_HANDLE bootdev;
+
+static u32 crc(const void *p, u64 n) { u32 c = 0; if (n) BS->CalculateCrc32((void *)p, n, &c); return c; }
+static u32 rd32(const u8 *p) { return p[0] | p[1] << 8 | p[2] << 16 | (u32)p[3] << 24; }
+static u64 rd64(const u8 *p) { return rd32(p) | (u64)rd32(p + 4) << 32; }
+static void wr32(u8 *p, u32 v) { for (int i = 0; i < 4; i++) p[i] = (u8)(v >> i * 8); }
+static void wr64(u8 *p, u64 v) { wr32(p, (u32)v); wr32(p + 4, (u32)(v >> 32)); }
+
+/* n bytes (whole blocks) at a block number, through the aligned buffer; 1 if it worked */
+static int rd(Bio *b, u32 id, u64 lba, void *d, u64 n) {
+    for (u64 at = 0; at < n; at += CH) {
+        u64 k = n - at < CH ? n - at : CH;
+        if (b->Read(b, id, lba + at / b->m->BlockSize, k, buf)) return 0;
+        memcpy((u8 *)d + at, buf, k);
+    }
+    return 1;
+}
+static int wr(Bio *b, u32 id, u64 lba, const void *s, u64 n) {               /* writes, then reads back and compares */
+    for (u64 at = 0; at < n; at += CH) {
+        u64 k = n - at < CH ? n - at : CH;
+        memcpy(buf, (const u8 *)s + at, k);
+        if (b->Write(b, id, lba + at / b->m->BlockSize, k, buf)) return 0;
+        if (b->Read(b, id, lba + at / b->m->BlockSize, k, chk) || memcmp(buf, chk, k)) return 0;
+    }
+    return 1;
+}
+
+/* ---------------------------------------------------------------- which disks are there */
+typedef struct { EFI_HANDLE h; Bio *io; u32 id, bs; u64 blocks, esp, fil, gap, gapn; int boot, tandem, gptok; char name[64], has[64], why[72]; } Disk;
+#define MAXD 8
+static Disk dk[MAXD];
+static int ndk;
+
+static int dplen(const u8 *p) {                                              /* bytes before the end node; 0 if it makes no sense */
+    int n = 0;
+    while (p[n] != 0x7F) { int l = p[n + 2] | p[n + 3] << 8; if (l < 4 || n + l > 1000) return 0; n += l; }
+    return n;
+}
+static void sizestr(char *o, int n, u64 bytes) {
+    u32 t = (u32)(bytes / 100000000ull);
+    if (t >= 10) fmt(o, n, "%u.%u GB", t / 10, t % 10); else fmt(o, n, "%u MB", (u32)(bytes / 1000000));
+}
+/* a valid GPT (the main one, or the backup): returns its partition entries in a heap block (free it), or 0 */
+static u8 *gptat(Bio *b, u32 id, u64 lba, u32 *cnt, u8 *hdr) {
+    static u8 t[4096];
+    u8 h[92];
+    if (b->m->BlockSize > sizeof t || !rd(b, id, lba, t, b->m->BlockSize) || memcmp(t, "EFI PART", 8)) return 0;
+    memcpy(h, t, 92);
+    u32 want = rd32(h + 16), n = rd32(h + 80), sz = rd32(h + 84);
+    if (rd32(h + 12) != 92 || sz != 128 || !n || n > 128 || rd64(h + 24) != lba) return 0;
+    wr32(h + 16, 0);
+    if (crc(h, 92) != want) return 0;
+    u8 *e = kmalloc(128 * 128);
+    if (!e) return 0;
+    if (!rd(b, id, rd64(h + 72), e, 128 * 128) || crc(e, (u64)n * 128) != rd32(h + 88)) { kfree(e); return 0; }
+    *cnt = n;
+    if (hdr) memcpy(hdr, h, 92);
+    return e;
+}
+static u8 *gpt(Bio *b, u32 id, u32 *cnt) { u8 *e = gptat(b, id, 1, cnt, 0); return e ? e : gptat(b, id, b->m->LastBlock, cnt, 0); }
+/* where Tandem is on this disk: a files partition with an EFI partition right before it */
+static int ours(const u8 *e, u32 n, u32 bs, u64 *esp, u64 *fil) {
+    for (u32 i = 0; i < n; i++) {
+        const u8 *f = e + i * 128;
+        u64 at = rd64(f + 32);
+        if (memcmp(f, T_FILES, 16) || rd64(f + 40) != at + 2 * SLOT / bs - 1) continue;
+        for (u32 k = 0; k < n; k++) if (!memcmp(e + k * 128, T_ESP, 16) && rd64(e + k * 128 + 40) == at - 1 && rd64(e + k * 128 + 32) == at - ESPN / bs) { *fil = at; *esp = at - ESPN / bs; return 1; }
+    }
+    return 0;
+}
+/* The largest unused stretch, aligned to 1 MiB. 0 if both copies of the table aren't there and equal, or anything about them is odd: then we keep off. */
+static int freespace(Bio *b, u32 id, u64 *at, u64 *len) {
+    u32 n = 0, m = 0, bs = b->m->BlockSize, slots = 0;
+    u64 tot = b->m->LastBlock + 1, al = MIB / bs;
+    u8 h[92], g[92], *e = gptat(b, id, 1, &n, h), *f = gptat(b, id, tot - 1, &m, g);
+    int ok = e && f && n == m && !memcmp(e, f, (size_t)n * 128) && rd64(h + 32) == tot - 1 && rd64(g + 32) == 1 && rd64(h + 72) == 2 && rd64(g + 72) == tot - 1 - 16384 / bs;
+    u64 lo = rd64(h + 40), hi = rd64(h + 48);
+    if (ok && (lo < 2 + 16384 / bs || hi >= tot - 1 - 16384 / bs || lo > hi || lo != rd64(g + 40) || hi != rd64(g + 48))) ok = 0;
+    *at = *len = 0;
+    for (u32 i = 0; ok && i < n; i++) {
+        const u8 *p = e + i * 128;
+        static const u8 z[16];
+        if (!memcmp(p, z, 16)) { slots++; continue; }
+        u64 s = rd64(p + 32), t = rd64(p + 40);
+        if (s < lo || t > hi || s > t) ok = 0;
+        for (u32 k = 0; k < i; k++) if (memcmp(e + k * 128, z, 16) && s <= rd64(e + k * 128 + 40) && rd64(e + k * 128 + 32) <= t) ok = 0;      /* overlapping */
+    }
+    for (u32 i = 0; ok && slots >= 2 && i <= n; i++) {                       /* a gap starts at the front or behind a partition */
+        static const u8 z[16];
+        if (i < n && !memcmp(e + i * 128, z, 16)) continue;
+        u64 s = i < n ? rd64(e + i * 128 + 40) + 1 : lo, t = hi + 1;
+        s = (s + al - 1) / al * al;
+        int in = 0;
+        for (u32 k = 0; k < n; k++) {
+            const u8 *p = e + k * 128;
+            if (!memcmp(p, z, 16)) continue;
+            u64 a = rd64(p + 32);
+            if (a <= s && rd64(p + 40) >= s) in = 1;
+            if (a > s && a < t) t = a;
+        }
+        if (!in && t > s && t - s > *len) { *at = s; *len = t - s; }
+    }
+    kfree(e); kfree(f);
+    return ok;
+}
+static void look(Disk *d) {                                                  /* what's on it, so nobody erases the wrong one */
+    static const struct { u32 t; const char *n; } K[] = {{0x7C3457EF, "macOS"}, {0x48465300, "Mac files"}, {0xEBD0A0A2, "Windows or data"}, {0xDE94BBA4, "Windows"}, {0x0FC63DAF, "Linux"}, {0x4F68BCE3, "Linux"}, {0x44479540, "Linux"}, {0xE6D6D379, "Linux"}};
+    u32 n;
+    static u8 s[4096];
+    u8 *e = gpt(d->io, d->id, &n);
+    if (e) {
+        int parts = 0, seen = 0, l;
+        d->tandem = ours(e, n, d->bs, &d->esp, &d->fil);
+        d->gptok = freespace(d->io, d->id, &d->gap, &d->gapn);
+        fmt(d->has, sizeof d->has, "has ");
+        for (u32 i = 0; i < n; i++) {
+            const u8 *p = e + i * 128;
+            if (!rd32(p)) continue;
+            parts++;
+            for (int k = 0; k < (int)(sizeof K / sizeof K[0]); k++)
+                if (K[k].t == rd32(p) && !sstr(d->has, K[k].n)) { l = slen(d->has); fmt(d->has + l, (int)sizeof d->has - l, "%s%s", seen++ ? ", " : "", K[k].n); }
+        }
+        if (d->tandem) { l = slen(d->has); fmt(d->has + l, (int)sizeof d->has - l, "%sTandem", seen++ ? ", " : ""); }
+        if (!seen) fmt(d->has, sizeof d->has, parts ? "has %d partition(s)" : "no partitions on it", parts);
+        kfree(e);
+    } else if (!rd(d->io, d->id, 0, s, d->bs)) { scpy(d->has, "can't be read", sizeof d->has); scpy(d->why, "The disk can't be read", sizeof d->why); }
+    else if (s[510] == 0x55 && s[511] == 0xAA) {
+        if (!memcmp(s + 82, "FAT", 3) || !memcmp(s + 54, "FAT", 3) || !memcmp(s + 3, "EXFAT", 5) || !memcmp(s + 3, "NTFS", 4)) {
+            char v[12] = "";
+            if (!memcmp(s + 82, "FAT32", 5)) memcpy(v, s + 71, 11); else if (!memcmp(s + 54, "FAT", 3)) memcpy(v, s + 43, 11);
+            v[11] = 0;
+            for (int i = 10; i >= 0 && v[i] == ' '; i--) v[i] = 0;
+            for (int i = 0; v[i]; i++) if (v[i] < 32 || v[i] > 126) v[i] = '?';
+            fmt(d->has, sizeof d->has, v[0] ? "a drive called %s" : "a drive for files", v);
+        } else scpy(d->has, "has partitions or files", sizeof d->has);
+    } else {                                                                 /* only call it empty if it is: this may be an encrypted disk, say */
+        int any = 0;
+        for (u32 o = 0; o < CH && !any; o += 65536) {
+            if (d->io->Read(d->io, d->id, o / d->bs, 65536, buf)) { any = 1; break; }
+            for (u32 i = 0; i < 65536 && !any; i++) any = buf[i] != 0;
+        }
+        scpy(d->has, any ? "has something on it that Tandem doesn't recognise" : "looks empty", sizeof d->has);
+    }
+}
+static void scan(void) {
+    static int once;
+    UINTN n = 0;
+    EFI_HANDLE *hs = 0;
+    if (!once++ && !BS->LocateHandleBuffer(2, &gpci, 0, &n, &hs) && hs) {    /* fast-booting firmware skips disks it didn't boot from */
+        for (UINTN i = 0; i < n; i++) {
+            void **io; u32 cls = 0;
+            if (BS->HandleProtocol(hs[i], &gpci, (void **)&io)) continue;
+            EFI_STATUS (*rdcfg)(void *, u32, u32, UINTN, void *) = (EFI_STATUS (*)(void *, u32, u32, UINTN, void *))io[6];
+            if (!rdcfg(io, 2, 8, 1, &cls) && cls >> 24 == 1) BS->ConnectController(hs[i], 0, 0, 1);
+        }
+        BS->FreePool(hs);
+    }
+    n = 0; hs = 0; ndk = 0;
+    if (BS->LocateHandleBuffer(2, &gbio, 0, &n, &hs) || !hs) return;
+    for (UINTN i = 0; i < n && ndk < MAXD; i++) {
+        Bio *b;
+        u8 *p = 0;
+        if (BS->HandleProtocol(hs[i], &gbio, (void **)&b) || !b->m || b->m->Logical || !b->m->Present || b->m->LastBlock < 2048) continue;
+        int pn = BS->HandleProtocol(hs[i], &gdp, (void **)&p) || !p ? 0 : dplen(p), boot = bootn && pn == bootn && !memcmp(p, bootdp, (size_t)bootn);
+        if ((b->m->ReadOnly || b->m->BlockSize == 2048) && !boot) continue;  /* discs */
+        Disk *d = &dk[ndk++];
+        memset(d, 0, sizeof *d);
+        d->h = hs[i]; d->io = b; d->id = b->m->MediaId; d->bs = b->m->BlockSize; d->blocks = b->m->LastBlock + 1; d->boot = boot;
+        const char *bus = b->m->Removable ? "Removable disk" : "Disk";
+        for (int k = 0; k < pn; k += p[k + 2] | p[k + 3] << 8) if (p[k] == 3) {
+            int t = p[k + 1];
+            if (t == 5 || t == 15 || t == 16) bus = "USB drive"; else if (t == 23) bus = "NVMe SSD"; else if (t == 18 || t == 1) bus = "SATA disk"; else if (t == 26 || t == 29) bus = "Memory card";
+        }
+        char z[24];
+        sizestr(z, sizeof z, d->blocks * b->m->BlockSize);
+        fmt(d->name, sizeof d->name, "%s, %s", bus, z);
+        if (d->bs != 512 && d->bs != 4096) { scpy(d->has, "", 2); fmt(d->why, sizeof d->why, "Its %u-byte sectors aren't supported yet", b->m->BlockSize); }
+        else look(d);
+        if (boot) scpy(d->why, "Tandem is running from this one", sizeof d->why);
+        else if (!d->why[0] && d->blocks * d->bs < NEED + 4 * MIB) scpy(d->why, "Too small: Tandem needs 400 MB", sizeof d->why);
+    }
+    BS->FreePool(hs);
+}
+static Bio *bootdisk(u32 *id) {
+    UINTN n = 0;
+    EFI_HANDLE *hs = 0;
+    Bio *r = 0;
+    if (!bootn || BS->LocateHandleBuffer(2, &gbio, 0, &n, &hs) || !hs) return 0;
+    for (UINTN i = 0; i < n && !r; i++) {
+        Bio *b; u8 *p;
+        if (BS->HandleProtocol(hs[i], &gbio, (void **)&b) || !b->m || b->m->Logical || !b->m->Present || BS->HandleProtocol(hs[i], &gdp, (void **)&p)) continue;
+        if (dplen(p) == bootn && !memcmp(p, bootdp, (size_t)bootn)) { r = b; *id = b->m->MediaId; }
+    }
+    BS->FreePool(hs);
+    return r;
+}
+
+/* ---------------------------------------------------------------- installing */
+static int st;                          /* 0 idle, 1 writing, 2 finished, 3 failed */
+static int how;                         /* 0 the whole disk, 1 updating (files are kept), 2 into free space */
+static u64 pesp, pfil;                  /* where the two partitions are, or will be */
+static u8 *otab;                        /* free space: the partition table as it was when we looked */
+static int entry;                       /* 1 if the firmware's boot menu now lists Tandem */
+static int apple;
+static Disk sel, tg;                   /* own copies: the list is rebuilt whenever anyone looks at the disks */
+static u64 fatn, at;
+static char msg[110];
+
+static int fail(const char *m) { st = 3; scpy(msg, m, sizeof msg); klog("install: failed: %s", m); redraw = 1; return 0; }
+static u64 srcsize(void) {                                                   /* size of the volume we started from, from its own boot sector */
+    static u8 s[4096];
+    if (!src || !src->m->Present || src->m->BlockSize > 4096 || !rd(src, src->m->MediaId, 0, s, src->m->BlockSize)) return 0;
+    if (memcmp(s + 3, "TANDEMCC", 8) || s[510] != 0x55 || s[511] != 0xAA) return 0;
+    u64 n = (u64)(s[19] | s[20] << 8 ? (u32)(s[19] | s[20] << 8) : rd32(s + 32)) * (s[11] | s[12] << 8);
+    return n && n <= (src->m->LastBlock + 1) * src->m->BlockSize ? n : 0;
+}
+static int blocksize(u8 *s, u32 bs) {                                        /* the volume's first sector, for a disk with other blocks. tools/mkfat.py lays everything out on 4096-byte borders */
+    u32 o = s[11] | s[12] << 8, tot = s[19] | s[20] << 8 ? (u32)(s[19] | s[20] << 8) : rd32(s + 32);
+    u32 spc = s[13] * o, rsv = (s[14] | s[15] << 8) * o, f = (s[22] | s[23] << 8) * o, root = (u32)(s[17] | s[18] << 8) * 32;
+    u64 n = (u64)tot * o;
+    if (o == bs) return 1;
+    if (!o || spc % bs || rsv % bs || f % bs || root % bs || n % bs || !(spc / bs)) return 0;
+    s[11] = (u8)bs; s[12] = (u8)(bs >> 8); s[13] = (u8)(spc / bs); s[14] = (u8)(rsv / bs); s[15] = (u8)(rsv / bs >> 8);
+    s[22] = (u8)(f / bs); s[23] = (u8)(f / bs >> 8);
+    n /= bs;
+    s[19] = s[20] = 0; wr32(s + 32, 0);
+    if (n < 65536) { s[19] = (u8)n; s[20] = (u8)(n >> 8); } else wr32(s + 32, (u32)n);
+    return 1;
+}
+static int same(const Disk *d) {                                             /* is it still the disk that was chosen? */
+    UINTN n = 0;
+    EFI_HANDLE *hs = 0;
+    int ok = 0;
+    if (BS->LocateHandleBuffer(2, &gbio, 0, &n, &hs) || !hs) return 0;
+    for (UINTN i = 0; i < n; i++) {
+        Bio *b;
+        if (hs[i] == d->h && !BS->HandleProtocol(hs[i], &gbio, (void **)&b) && b == d->io)
+            ok = b->m->Present && !b->m->Logical && b->m->MediaId == d->id && b->m->LastBlock + 1 == d->blocks && b->m->BlockSize == d->bs;
+    }
+    BS->FreePool(hs);
+    return ok;
+}
+static int begin(const Disk *d, int mode) {
+    static u8 z[8 * 4096];
+    if (st == 1) return 0;
+    how = mode; at = 0; tg = *d; msg[0] = 0; entry = 0;
+    u32 n, bs = tg.bs;
+    fatn = srcsize();
+    if (!bootn || !fatn || fatn > ESPN) return fail("Tandem couldn't read the drive it started from. Nothing was changed.");
+    if (d->why[0] || d->boot || !same(&tg)) return fail("That disk was changed or unplugged. Nothing was changed.");
+    if (tg.io->m->ReadOnly) return fail("That disk is write-protected. Nothing was changed.");
+    if (mode == 1) { u8 *e = gpt(tg.io, tg.id, &n); int ok = e && ours(e, n, bs, &pesp, &pfil); kfree(e); if (!ok) return fail("Tandem isn't on that disk any more. Nothing was changed."); }
+    else if (mode == 2) {
+        u64 g, gn;
+        if (!freespace(tg.io, tg.id, &g, &gn) || g != tg.gap || gn != tg.gapn || gn < NEED / bs || tg.tandem) return fail("The free space on that disk changed. Nothing was changed.");
+        kfree(otab);
+        if (!(otab = gpt(tg.io, tg.id, &n))) return fail("The partition table can't be read. Nothing was changed.");
+        pesp = g; pfil = g + ESPN / bs;
+    } else {
+        u32 k = 32768 / bs;                                                  /* first make the old contents unbootable, so a half-finished install can't be mistaken for a working disk */
+        pesp = MIB / bs; pfil = pesp + ESPN / bs;
+        if (!wr(tg.io, tg.id, 0, z, 32768) || !wr(tg.io, tg.id, tg.blocks - k, z, 32768)) return fail("The disk refused to be written. It may be worn out or write-protected.");
+    }
+    if (mode != 1 && (!wr(tg.io, tg.id, pfil, z, 4096) || !wr(tg.io, tg.id, pfil + SLOT / bs, z, 4096))) return fail("The disk refused to be written. It may be worn out or write-protected.");
+    klog("install: %s on %s, %u-byte blocks, at block %u", mode == 1 ? "updating" : mode ? "installing in free space" : "installing", tg.name, bs, (u32)pesp);
+    st = 1; redraw = 1;
+    return 1;
+}
+static void guid(u8 *g) {
+    if (!plat_entropy(g, 16)) for (int i = 0; i < 16; i += 4) wr32(g + i, rnd() ^ (u32)cycles());
+    g[7] = (g[7] & 15) | 64; g[8] = (g[8] & 63) | 128;
+}
+static void addparts(u8 *a, u8 *b) {
+    static const char *nm[2] = {"Tandem OS", "Tandem files"};
+    u8 *p[2] = {a, b};
+    memset(a, 0, 128); memset(b, 0, 128);
+    memcpy(a, T_ESP, 16); wr64(a + 32, pesp); wr64(a + 40, pfil - 1);
+    memcpy(b, T_FILES, 16); wr64(b + 32, pfil); wr64(b + 40, pfil + 2 * SLOT / tg.bs - 1);
+    for (int i = 0; i < 2; i++) { guid(p[i] + 16); for (int k = 0; nm[i][k]; k++) p[i][56 + k * 2] = (u8)nm[i][k]; }
+}
+static int finish(void) {                                                    /* the partition table goes last: before this the disk doesn't boot */
+    static u8 e[128 * 128], h[4096], mbr[4096];
+    u32 bs = tg.bs, en = 16384 / bs;
+    u64 tot = tg.blocks;
+    memset(e, 0, sizeof e);
+    addparts(e, e + 128);
+    u8 dg[16];
+    guid(dg);
+    for (int bk = 1; bk >= 0; bk--) {                                        /* backup first */
+        u64 my = bk ? tot - 1 : 1, el = bk ? tot - 1 - en : 2;
+        memset(h, 0, sizeof h);
+        memcpy(h, "EFI PART", 8); wr32(h + 8, 0x10000); wr32(h + 12, 92);
+        wr64(h + 24, my); wr64(h + 32, bk ? 1 : tot - 1); wr64(h + 40, 2 + en); wr64(h + 48, tot - 2 - en);
+        memcpy(h + 56, dg, 16); wr64(h + 72, el); wr32(h + 80, 128); wr32(h + 84, 128); wr32(h + 88, crc(e, sizeof e));
+        wr32(h + 16, crc(h, 92));
+        if (!wr(tg.io, tg.id, el, e, sizeof e) || !wr(tg.io, tg.id, my, h, bs)) return 0;
+    }
+    memset(mbr, 0, sizeof mbr);
+    mbr[446 + 2] = 2; mbr[446 + 4] = 0xEE; mbr[446 + 5] = mbr[446 + 6] = mbr[446 + 7] = 0xFF;
+    wr32(mbr + 454, 1); wr32(mbr + 458, tot - 1 > 0xFFFFFFFFull ? 0xFFFFFFFFu : (u32)(tot - 1));
+    mbr[510] = 0x55; mbr[511] = 0xAA;
+    return wr(tg.io, tg.id, 0, mbr, bs);
+}
+static u8 espguid[16];
+static int addto(void) {                                                     /* add our two partitions to a table that has others */
+    static u8 e[128 * 128], h[4096];
+    u32 n, bs = tg.bs;
+    u64 g, gn;
+    if (!freespace(tg.io, tg.id, &g, &gn) || g != tg.gap || gn != tg.gapn) return 0;
+    u8 *now = gpt(tg.io, tg.id, &n);
+    int ok = now && !memcmp(now, otab, sizeof e), a = -1, b = -1;             /* still exactly the table we planned with */
+    if (ok) memcpy(e, now, sizeof e);
+    kfree(now);
+    static const u8 z[16];
+    for (u32 i = 0; ok && i < n; i++) if (!memcmp(e + i * 128, z, 16)) { if (a < 0) a = (int)i; else if (b < 0) b = (int)i; }
+    if (!ok || b < 0) return 0;
+    addparts(e + a * 128, e + b * 128);
+    memcpy(espguid, e + a * 128 + 16, 16);
+    for (int bk = 1; bk >= 0; bk--) {                                        /* the backup first. Whenever this is cut off, one of the two is whole */
+        u64 my = bk ? tg.blocks - 1 : 1;
+        if (!rd(tg.io, tg.id, my, h, bs)) return 0;
+        wr32(h + 88, crc(e, (u64)n * 128)); wr32(h + 16, 0); wr32(h + 16, crc(h, 92));
+        if (!wr(tg.io, tg.id, rd64(h + 72), e, sizeof e) || !wr(tg.io, tg.id, my, h, bs) || tg.io->Flush(tg.io)) return 0;
+    }
+    return 1;
+}
+/* PCs start the first system they find on a disk, so give the firmware's boot menu a "Tandem OS" line. It goes at the
+ * end of the order: what starts by itself stays the same. Macs don't need it, they look for systems themselves. */
+static void bootentry(void) {
+    static EFI_GUID gv = {0x8BE4DF61, 0x93CA, 0x11D2, {0xAA, 0x0D, 0x00, 0xE0, 0x98, 0x03, 0x2B, 0x8C}};
+    EFI_STATUS (*get)(const CHAR16 *, EFI_GUID *, u32 *, UINTN *, void *) = (EFI_STATUS (*)(const CHAR16 *, EFI_GUID *, u32 *, UINTN *, void *))RS->GetVariable;
+    EFI_STATUS (*set)(const CHAR16 *, EFI_GUID *, u32, UINTN, const void *) = (EFI_STATUS (*)(const CHAR16 *, EFI_GUID *, u32, UINTN, const void *))RS->SetVariable;
+#if defined(__aarch64__)
+    static const CHAR16 file[] = L"\\EFI\\BOOT\\BOOTAA64.EFI";
+#else
+    static const CHAR16 file[] = L"\\EFI\\BOOT\\BOOTX64.EFI";
+#endif
+    static const CHAR16 desc[] = L"Tandem OS";
+    static u16 ord_[256];
+    static u8 o[256], tmp[1024];
+    UINTN on = sizeof ord_ - 2;
+    u32 at_;
+    if (apple) return;
+    EFI_STATUS r = get(L"BootOrder", &gv, &at_, &on, ord_);
+    if (r) { if (r != 0x800000000000000Eull) return; on = 0; }               /* not found is fine; anything else: hands off */
+    CHAR16 nm[9] = L"Boot0000";
+    int num = -1;
+    for (int i = 0; i < 0x200 && num < 0; i++) {
+        for (int k = 0; k < 4; k++) nm[4 + k] = (CHAR16)"0123456789ABCDEF"[i >> (12 - 4 * k) & 15];
+        UINTN l = sizeof tmp;
+        if (get(nm, &gv, &at_, &l, tmp) == 0x800000000000000Eull) num = i;
+    }
+    if (num < 0) return;
+    u32 n = 6, fl = 4 + sizeof file;
+    wr32(o, 1); o[4] = (u8)(42 + fl + 4); o[5] = 0;
+    memcpy(o + n, desc, sizeof desc); n += sizeof desc;
+    u8 *d = o + n;                                                           /* which partition, then which file on it */
+    d[0] = 4; d[1] = 1; d[2] = 42; d[3] = 0; wr32(d + 4, 1); wr64(d + 8, pesp); wr64(d + 16, ESPN / tg.bs); memcpy(d + 24, espguid, 16); d[40] = 2; d[41] = 2;
+    d[42] = 4; d[43] = 4; d[44] = (u8)fl; d[45] = 0; memcpy(d + 46, file, sizeof file);
+    d[42 + fl] = 0x7F; d[43 + fl] = 0xFF; d[44 + fl] = 4; d[45 + fl] = 0;
+    n += 46 + fl;
+    { u32 pn; u8 *e = gpt(tg.io, tg.id, &pn); for (u32 i = 0; e && i < pn; i++) if (!memcmp(e + i * 128 + 16, espguid, 16)) wr32(d + 4, i + 1); kfree(e); }
+    if (set(nm, &gv, 7, n, o)) return;
+    ord_[on / 2] = (u16)num;
+    if (set(L"BootOrder", &gv, 7, on + 2, ord_)) { set(nm, &gv, 7, 0, 0); return; }
+    entry = 1;
+    klog("install: added Boot%x to the end of the firmware's boot menu", (u32)num);
+}
+static void step(void) {
+    static u8 *c;
+    if (!c && !(c = kmalloc(CH))) { fail("Not enough memory."); return; }
+    if (!same(&tg)) { fail("The disk was unplugged. Start again."); return; }
+    if (at < fatn) {
+      u64 t0 = plat_ns();
+      while (at < fatn && plat_ns() - t0 < 60000000ull) {                      /* short turns, so the desktop stays alive on slow drives */
+        u64 k = fatn - at < 65536 ? fatn - at : 65536, bs = src->m->BlockSize, r = (k + bs - 1) / bs * bs, w = (k + tg.bs - 1) / tg.bs * tg.bs;
+        if (!rd(src, src->m->MediaId, at / bs, c, r)) { fail("Tandem couldn't read the drive it started from. Start again."); return; }
+        if (!at && !blocksize(c, tg.bs)) { fail("This version of Tandem can't be put on that kind of disk."); return; }
+        if (!wr(tg.io, tg.id, pesp + at / tg.bs, c, w)) { fail("The disk didn't keep what was written. It may be worn out."); return; }
+        at += k;
+      }
+    } else {
+        if (tg.io->Flush(tg.io) || (!how && !finish()) || tg.io->Flush(tg.io)) { fail("The disk stopped working near the end. Start again."); return; }
+        if (how == 2) { if (!addto()) { fail("The partition table couldn't be changed, so Tandem isn't installed."); return; } bootentry(); }
+        st = 2;
+        klog("install: finished, %u KiB copied and checked", (u32)(fatn >> 10));
+        toast(how == 1 ? "Tandem is updated" : "Tandem is installed", "Take the stick out and restart");
+    }
+    redraw = 1;
+}
+
+/* ---------------------------------------------------------------- keeping files */
+typedef struct { char magic[8]; u32 ver, seq, len, pcrc, style, wall, clawd, runtime, hcrc; } SHdr;
+static Bio *sv;                         /* the installed disk we run from, or 0: files are not kept */
+static u64 svat;                        /* where the files partition starts */
+static u32 svid, seq, loadedset[4];
+static int haveset, svbad;
+static u64 savedh, prevh;
+static u32 savet, lastsave;
+static short rec[MAXF], ord[MAXF];
+
+static int sysdir(const char *n) {
+    static const char *S[] = {"System", "Applications", "Programs", "etc", "var", "dev", "tmp"};
+    for (int i = 0; i < 7; i++) if (!scmp(n, S[i])) return 1;
+    return 0;
+}
+static int walk(int dir, int n, int depth) {                                 /* everything that is kept, parents first */
+    for (int i = 1; i < MAXF && n < MAXF; i++) {
+        if (!fs[i].used || fs[i].parent != dir || rec[i] >= 0 || (!dir && sysdir(fs[i].name))) continue;
+        rec[i] = (short)n; ord[n++] = (short)i;
+        if (fs[i].dir && depth < 60) n = walk(i, n, depth + 1);
+    }
+    return n;
+}
+static int collect(void) { for (int i = 0; i < MAXF; i++) rec[i] = -1; return walk(0, 0, 0); }
+static u64 mixh(u64 h, const void *p, u32 n) {
+    const u8 *d = p;
+    u64 v;
+    for (; n >= 8; n -= 8, d += 8) { memcpy(&v, d, 8); h = (h ^ v) * 0x9E3779B97F4A7C15ull; h ^= h >> 29; }
+    v = n;
+    for (u32 i = 0; i < n; i++) v = v << 8 | d[i];
+    h = (h ^ v) * 0x9E3779B97F4A7C15ull;
+    return h ^ h >> 32;
+}
+static u64 state(int n) {
+    u32 s[4] = {(u32)style, (u32)wallp, (u32)clawd_on, (u32)app_runtime};
+    u64 h = mixh(1, s, sizeof s);
+    for (int k = 0; k < n; k++) {
+        FNode *f = &fs[ord[k]];
+        u32 q[3] = {f->parent ? (u32)rec[f->parent] : 0xFFFF, (u32)f->dir, (u32)f->len};
+        h = mixh(mixh(h, q, sizeof q), f->name, (u32)slen(f->name));
+        if (!f->dir && f->data) h = mixh(h, f->data, (u32)f->len);
+    }
+    return h;
+}
+static void trouble(const char *m) { if (!svbad) toast("Files are not being saved", m); svbad = 1; }
+static void store(int n, u64 h) {
+    u64 len = 0;
+    for (int k = 0; k < n; k++) len += 8 + slen(fs[ord[k]].name) + (fs[ord[k]].dir ? 0 : fs[ord[k]].len);
+    if (len > SLOT - 4096) { trouble("Together they are over 64 MB"); return; }
+    u32 pad = (u32)((len + 4095) & ~4095ull);
+    u8 *b = kmalloc(pad + 4096), *p = b;
+    if (!b) { trouble("Not enough memory"); return; }
+    memset(b + (pad ? pad - 4096 : 0), 0, 4096);
+    for (int k = 0; k < n; k++) {
+        FNode *f = &fs[ord[k]];
+        u32 q = f->parent ? (u32)rec[f->parent] : 0xFFFF, nl = (u32)slen(f->name), l = f->dir || !f->data ? 0 : (u32)f->len;
+        p[0] = (u8)q; p[1] = (u8)(q >> 8); p[2] = (u8)f->dir; p[3] = (u8)nl; wr32(p + 4, l);
+        memcpy(p + 8, f->name, nl); p += 8 + nl;
+        if (l) memcpy(p, f->data, l);
+        p += l;
+    }
+    static u8 hb[4096];
+    memset(hb, 0, sizeof hb);
+    SHdr *s = (SHdr *)hb;
+    memcpy(s->magic, "TANDFILE", 8);
+    s->ver = 1; s->seq = seq + 1; s->len = (u32)(p - b); s->pcrc = crc(b, s->len);
+    s->style = (u32)style; s->wall = (u32)wallp; s->clawd = (u32)clawd_on; s->runtime = (u32)app_runtime;
+    s->hcrc = crc(hb, sizeof *s - 4);
+    u64 lba = svat + (s->seq & 1) * SLOT / sv->m->BlockSize;                                    /* never the slot holding the newest save */
+    int ok = sv->m->MediaId == svid && wr(sv, svid, lba + 4096 / sv->m->BlockSize, b, pad) && !sv->Flush(sv) && wr(sv, svid, lba, hb, 4096) && !sv->Flush(sv);
+    kfree(b);
+    if (!ok) { trouble("The disk can't be written"); return; }
+    seq++; savedh = h; lastsave = ticks; 
+    if (svbad) { svbad = 0; toast("Files are being saved again", "Everything is on the disk"); }
+}
+static int unpack(const u8 *b, u32 len) {                                    /* 1 if every file came back */
+    static short map[MAXF];
+    int n = 0, all = 1;
+    for (int i = 1; i < MAXF; i++) if (fs[i].used && !fs[i].parent && !sysdir(fs[i].name)) fs_del(i);
+    for (u32 o = 0; o < len;) {
+        if (len - o < 8 || n >= MAXF) return 0;
+        u32 q = b[o] | b[o + 1] << 8, nl = b[o + 3], l = rd32(b + o + 4);
+        int dir = b[o + 2] != 0, par;
+        o += 8;
+        if (nl < 1 || nl > 63 || nl > len - o || l > len - o - nl) return 0;
+        char nm[64];
+        memcpy(nm, b + o, nl); nm[nl] = 0;
+        o += nl;
+        par = q == 0xFFFF ? 0 : (int)q < n ? map[q] : -1;
+        int f = par < 0 ? -1 : fs_new(par, nm, dir, 0);
+        map[n++] = (short)f;
+        if (f < 0) all = 0;
+        else if (!dir) {
+            char *d = kmalloc(l + 1);
+            if (d) { memcpy(d, b + o, l); d[l] = 0; kfree(fs[f].data); fs[f].data = d; fs[f].len = (int)l; fs[f].cap = 0; } else all = 0;
+        }
+        o += l;
+    }
+    return all;
+}
+static u64 bootpart(void) {                                                  /* first block of the partition we started from */
+    u8 *p;
+    if (!bootdev || BS->HandleProtocol(bootdev, &gdp, (void **)&p)) return 0;
+    int n = dplen(p);
+    return n >= bootn + 42 && p[bootn] == 4 && p[bootn + 1] == 1 ? rd64(p + bootn + 8) : 0;
+}
+static void ins_open(Win *w, const char *a), ins_draw(Win *w, int ox, int oy, int cw, int ch), ins_click(Win *w, int x, int y), ins_key(Win *w, int k);
+void disk_load(void) {                                                       /* at startup, once the built-in files are there */
+    static const App a = {"install", "Install Tandem", 0x2E8B6F, 640, 520, ins_open, ins_draw, ins_click, 0, ins_key, 0, 0, 0};
+    u32 id = 0, n;
+    if (!buf) return;
+    if (napps < APP_FOREIGN) apps[napps++] = a;
+    Bio *b = bootdisk(&id);
+    if (!b || (b->m->BlockSize != 512 && b->m->BlockSize != 4096) || b->m->ReadOnly) return;
+    u32 bs = b->m->BlockSize;
+    u64 esp, start = bootpart();
+    u8 *e = gpt(b, id, &n);
+    int ok = e && ours(e, n, bs, &esp, &svat) && esp == start;                /* started from the installed partition itself, not another one on this disk */
+    kfree(e);
+    if (!ok) return;
+    sv = b; svid = id;
+    SHdr h[2];
+    static u8 t[4096];
+    int good[2];
+    for (int i = 0; i < 2; i++) {
+        good[i] = rd(b, id, svat + (u64)i * SLOT / bs, t, 4096) && !memcmp(t, "TANDFILE", 8) && crc(t, sizeof(SHdr) - 4) == ((SHdr *)t)->hcrc;
+        memcpy(&h[i], t, sizeof h[i]);
+        if (good[i] && (h[i].ver != 1 || h[i].len > SLOT - 4096)) good[i] = 0;
+        if (good[i] && h[i].seq > seq) seq = h[i].seq;
+    }
+    for (int pass = 0; pass < 2; pass++) {
+        int i = good[0] && (!good[1] || h[0].seq > h[1].seq) ? 0 : 1;
+        if (!good[i]) break;
+        good[i] = 0;
+        u32 pad = (h[i].len + 4095) & ~4095u;
+        u8 *d = kmalloc(pad + 1);
+        if (!d) { sv = 0; toast("Your files could not be loaded", "Not enough memory to open them"); return; }
+        if (!rd(b, id, svat + ((u64)i * SLOT + 4096) / bs, d, pad) || crc(d, h[i].len) != h[i].pcrc) { kfree(d); klog("files: save %u is damaged, trying the one before", h[i].seq); continue; }
+        int all = unpack(d, h[i].len);
+        kfree(d);
+        loadedset[0] = h[i].style; loadedset[1] = h[i].wall; loadedset[2] = h[i].clawd; loadedset[3] = h[i].runtime;
+        haveset = 1;
+        seq = h[i].seq;                                                      /* so the next save goes to the other slot, never over this one */
+        klog("files: loaded save %u, %u bytes", h[i].seq, h[i].len);
+        if (!all) { sv = 0; toast("Some files could not be loaded", "Saving is off to protect them"); return; }   /* saving now would lose them */
+        break;
+    }
+    if (!haveset && seq) toast("Your saved files are damaged", "Tandem starts with fresh ones");
+    else if (!haveset) klog("files: installed disk, nothing saved yet");
+}
+void disk_settings(void) {
+    if (!haveset) return;
+    set_style((int)loadedset[0]); set_wall((int)loadedset[1]);
+    clawd_on = loadedset[2] != 0; app_runtime = loadedset[3] != 0;
+    savedh = state(collect());
+}
+int disk_sync(void) {                                                        /* save now if anything changed; 0 if files aren't kept */
+    if (!sv) return 0;
+    int n = collect();
+    u64 h = state(n);
+    if (h != savedh) store(n, h);
+    return !svbad;
+}
+int disk_busy(void) { return st == 1; }
+int disk_live(void) { return !sv; }
+void disk_tick(void) {
+    static int waited;
+    if (st == 1) step();
+    if (!sv || ticks - savet < 200) return;
+    savet = ticks;
+    int n = collect();
+    u64 h = state(n);
+    if (h != savedh && (h == prevh || ++waited > 4)) { store(n, h); waited = 0; }   /* wait for a pause, but not forever */
+    prevh = h;
+}
+void disk_describe(Sb *o) {
+    if (!buf) return;
+    if (st != 1) scan();
+    for (int i = 0; i < ndk; i++) {
+        sb_fmt(o, "%d  %s: %s%s%s", i + 1, dk[i].name, dk[i].has, dk[i].why[0] && dk[i].has[0] ? ". " : "", dk[i].why);
+        if (dk[i].gptok && !dk[i].boot && dk[i].gapn) { char z[24]; sizestr(z, sizeof z, dk[i].gapn * dk[i].bs); sb_fmt(o, ", %s free", z); }
+        sb_add(o, "\n");
+    }
+    if (!ndk) sb_add(o, "No disks found.\n");
+    if (st == 1) sb_fmt(o, "Installing: %d%%\n", (int)(at * 100 / fatn));
+    else if (st == 2) sb_add(o, "Installed. Take out the stick or disc, then restart.\n");
+    else if (st == 3) sb_fmt(o, "Install failed: %s\n", msg);
+    if (sv) sb_fmt(o, "Running from an installed disk. Files are %s (save %u).\n", svbad ? "NOT being saved" : "saved by themselves", seq);
+    else sb_add(o, "Running live: files are gone after a restart. Open Install Tandem to install it.\n");
+}
+
+/* ---------------------------------------------------------------- the app */
+static int page;                        /* page 0: choose a disk, 1: are you sure */
+static char typed[8];
+
+static void ins_open(Win *w, const char *a) { (void)w; (void)a; if (st != 1) { st = 0; page = 0; typed[0] = 0; scan(); } }
+static void ins_draw(Win *w, int ox, int oy, int cw, int ch) {
+    char b[140];
+    rect(ox, oy, cw, ch, 0xFBF9F6);
+    grad(ox, oy, cw, 76, 0x2A1F33, 0xD97757);
+    draw_icon(app_find("install"), ox + 18, oy + 16, 44);
+    texts(ox + 76, oy + 14, "Install Tandem", 0xFFFFFF, 2);
+    text(ox + 76, oy + 48, sv ? "Tandem runs from an installed disk. Files are saved by themselves." : "You're trying it live. Installed, it keeps your files.", 0xFFE9DF);
+    int y = oy + 94, x = ox + 22;
+    if (st == 1) {
+        int bw = cw - 44, pc = (int)(at * 100 / fatn);
+        textb(x, y, how == 1 ? "Updating Tandem..." : "Installing Tandem...", 0x2A2522);
+        text(x, y + 24, tg.name, 0x6B6258);
+        rrect(x, y + 56, bw, 18, 9, 0xE6E0D8);
+        if (pc > 3) rrect(x, y + 56, bw * pc / 100, 18, 9, 0xD97757);
+        fmt(b, sizeof b, "%d%%  Every part is read back and checked.", pc); text(x, y + 86, b, 0x5C544C);
+        textb(x, y + 118, "Don't unplug anything or turn the computer off.", 0xC0392B);
+        return;
+    }
+    if (st == 2) {
+        textb(x, y, how == 1 ? "Tandem is updated." : "Tandem is installed.", 0x2E7D32);
+        text(x, y + 28, tg.name, 0x6B6258);
+        text(x, y + 60, "1. Restart.", 0x2A2522);
+        text(x, y + 82, "2. Take out the stick or disc you started from.", 0x2A2522);
+        if (apple) { text(x, y + 104, "3. Hold Option while the Mac starts, and choose EFI Boot. If there are", 0x2A2522); text(x, y + 122, "   two, try both. Without Option, the Mac starts as it always did.", 0x2A2522); }
+        else if (how == 2) { text(x, y + 104, entry ? "3. Open the computer's boot menu and choose Tandem OS. Otherwise the" : "3. The boot menu couldn't be changed. In the computer's firmware setup, add", 0x2A2522); text(x, y + 122, entry ? "   computer starts as it always did." : "   EFI/BOOT/BOOTX64.EFI from the Tandem OS partition.", 0x2A2522); }
+        else { text(x, y + 104, "3. If the computer doesn't start Tandem by itself, open its boot menu", 0x2A2522); text(x, y + 122, "   and choose the disk.", 0x2A2522); }
+        button(w, ox, oy, 22, y - oy + 156, 130, "Restart now", 3, 1);
+        return;
+    }
+    if (st == 3) {
+        textb(x, y, "That didn't work.", 0xC0392B);
+        text(x, y + 28, msg, 0x2A2522);
+        button(w, ox, oy, 22, y - oy + 64, 130, "Back", 2, 1);
+        return;
+    }
+    if (!page) {
+        textb(x, y, bootn ? "Which disk should Tandem go on?" : "Tandem can't tell which disk it started from, so it can't install.", 0x2A2522);
+        y += 26;
+        for (int i = 0; i < ndk && bootn; i++) {
+            if (y + 50 > oy + ch - 74) { text(x, y, "...and more. Unplug some to see the rest.", 0x8A8178); break; }
+            rrect(x, y, cw - 44, 44, 8, dk[i].why[0] ? 0xF1EDE8 : 0xFFFFFF);
+            textb(x + 14, y + 6, dk[i].name, dk[i].why[0] ? 0x9A9188 : 0x2A2522);
+            text(x + 14, y + 24, dk[i].why[0] ? dk[i].why : dk[i].has, 0x7A7168);
+            if (!dk[i].why[0]) button(w, ox, oy, cw - 22 - 100, y - oy + 8, 88, "Choose", 10 + i, 0);
+            y += 50;
+        }
+        if (!ndk) text(x, y, "No disks found.", 0x7A7168);
+        text(x, oy + ch - 60, "Nothing is changed until you confirm on the next page.", 0x7A7168);
+        button(w, ox, oy, 22, ch - 38, 130, "Look again", 1, 0);
+        return;
+    }
+    Disk *d = &sel;
+    char z[24];
+    textb(x, y, d->name, 0x2A2522);
+    fmt(b, sizeof b, "Now: %s", d->has); text(x, y + 18, b, 0x5C544C);
+    y += 46;
+    rrect(x, y, cw - 44, 104, 10, 0xE4F2E8);                                 /* the ways that erase nothing come first */
+    sizestr(z, sizeof z, d->gapn * d->bs);
+    if (d->tandem) {
+        textb(x + 14, y + 10, "Update Tandem", 0x1F6B3A);
+        text(x + 14, y + 32, "Puts this version on it and keeps the files saved there.", 0x2A2522);
+        button(w, ox, oy, 36, y - oy + 62, 200, "Update, keep files", 5, 1);
+    } else if (d->gptok && d->gapn * d->bs >= NEED) {
+        textb(x + 14, y + 10, "Install next to what's there", 0x1F6B3A);
+        fmt(b, sizeof b, "Uses 403 MB of the %s of free space. The rest is left alone.", z); text(x + 14, y + 32, b, 0x2A2522);
+        button(w, ox, oy, 36, y - oy + 62, 200, "Install in free space", 6, 1);
+    } else {
+        textb(x + 14, y + 10, "Install next to what's there: not possible yet", 0x6B6258);
+        if (d->gptok) fmt(b, sizeof b, "It needs 403 MB of unused space, and there is %s.", d->gapn ? z : "none"); else scpy(b, "The disk's partition table is missing, old or damaged.", sizeof b);
+        text(x + 14, y + 32, b, 0x5C544C);
+        if (d->gptok) { text(x + 14, y + 54, "Make a partition smaller in the system that is on it, and leave", 0x5C544C); text(x + 14, y + 72, "the space it gives up empty. Then come back here.", 0x5C544C); }
+    }
+    y += 118;
+    rrect(x, y, cw - 44, 132, 10, 0xFBE3E0);
+    textb(x + 14, y + 10, "Or erase the whole disk", 0xA5281B);
+    text(x + 14, y + 32, "Everything on it will be gone for good, other systems included.", 0x2A2522);
+    text(x + 14, y + 62, "To do that, type ERASE:", 0x2A2522);
+    rrect(x + 214, y + 56, 90, 28, 6, 0xFFFFFF); frame(x + 214, y + 56, 90, 28, 0xC8C0B6);
+    textb(x + 224, y + 62, typed, 0xA5281B);
+    button(w, ox, oy, 36, y - oy + 94, 190, "Erase and install", 4, !scmp(typed, "ERASE"));
+    button(w, ox, oy, 22, ch - 38, 100, "Back", 2, 0);
+    text(x + 116, oy + ch - 32, "Only a person can do this, not an agent.", 0x7A7168);
+}
+static void ins_click(Win *w, int x, int y) {
+    int id = hitat(w, x, y);
+    redraw = 1;
+    if (st == 1 || !id) return;
+    if (agent_input && id != 1 && id != 2) { toast("Installing needs a person", "An agent tried to click there"); return; }
+    if (id == 1) scan();
+    else if (id == 2) { st = 0; page = 0; typed[0] = 0; scan(); }
+    else if (id == 3 && st == 2) reboot();
+    else if (id >= 10 && id < 10 + ndk && !st && !page && !dk[id - 10].why[0]) { sel = dk[id - 10]; page = 1; typed[0] = 0; }
+    else if (id == 4 && !st && page == 1) { if (!scmp(typed, "ERASE")) begin(&sel, 0); else toast("Type ERASE first", "On the keyboard"); typed[0] = 0; }
+    else if (id == 5 && !st && page == 1 && sel.tandem) begin(&sel, 1);
+    else if (id == 6 && !st && page == 1 && sel.gptok && !sel.tandem) begin(&sel, 2);
+}
+static void ins_key(Win *w, int k) {
+    (void)w;
+    int n = slen(typed);
+    if (agent_input || st || page != 1) return;
+    if (k == 8 && n) typed[n - 1] = 0;
+    else if (k > 32 && k < 127 && n < 7) { typed[n] = (char)(k >= 'a' && k <= 'z' ? k - 32 : k); typed[n + 1] = 0; }
+    redraw = 1;
+}
+void *disk_init(void *image, void *systab) {                                 /* returns the volume Tandem started from */
+    static EFI_GUID gli = GUID_LOADED_IMAGE;
+    EFI_LOADED_IMAGE *li;
+    EFI_HANDLE dev = 0;
+    u8 *p;
+    u64 pg = 0;
+    BS = ((EFI_SYSTEM_TABLE *)systab)->BootServices;
+    RS = ((EFI_SYSTEM_TABLE *)systab)->RuntimeServices;
+    { const CHAR16 *v = ((EFI_SYSTEM_TABLE *)systab)->FirmwareVendor; apple = v && v[0] == 'A' && v[1] == 'p' && v[2] == 'p' && v[3] == 'l' && v[4] == 'e'; }
+    if (BS->AllocatePages(AllocateAnyPages, EfiBootServicesData, 2 * CH >> 12, &pg)) return 0;
+    buf = (u8 *)(uptr)pg; chk = buf + CH;
+    for (EFI_HANDLE h = image; h && !dev && !BS->HandleProtocol(h, &gli, (void **)&li); h = li->ParentHandle) { dev = li->DeviceHandle; if (h == li->ParentHandle) break; }   /* CCL loads the kernel from memory, so the volume is CCL's */
+    if (dev && !BS->HandleProtocol(dev, &gbio, (void **)&src) && !BS->HandleProtocol(dev, &gdp, (void **)&p)) {
+        int n = dplen(p), cut = n;
+        for (int i = 0; i < n; i += p[i + 2] | p[i + 3] << 8) if (p[i] == 4 && (p[i + 1] == 1 || p[i + 1] == 2)) { cut = i; break; }
+        memcpy(bootdp, p, (size_t)cut);
+        bootn = cut; bootdev = dev;
+    } else src = 0;
+    klog("disk: started from %s", bootn ? "a known drive" : "an unknown drive");
+    return dev;
+}
