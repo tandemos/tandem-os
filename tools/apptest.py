@@ -19,10 +19,11 @@ else:
     names = [a["key"] for a in c("apps")["result"] if any(k in a["key"].lower() or k in a["name"].lower() for k in ("pat", "hollow"))]
     check("the game is installed", len(names) >= 1, names)
     for k in names:
-        r = c("open " + k); time.sleep(1.5); c("key enter"); time.sleep(1); c("key right"); time.sleep(.5)
-        check(k + " runs", len(wins()) == 1, r, wins())
-        agentctl.screenshot(f"{shots}/{k.split('.')[-1]}.png")
-        for w in wins(): c(f"close {w['id']}")
+        big = 240 if k == "hollow" else 10      # the real game loads for minutes on an emulated processor
+        r = c("open " + k, big); time.sleep(1.5); c("key enter", big); time.sleep(1); c("key right", big); time.sleep(.5)
+        check(k + " runs", len(c("windows", big)["result"]) == 1, r)
+        c("ping", big); agentctl.screenshot(f"{shots}/{k.split('.')[-1]}.png")
+        for w in c("windows", big)["result"]: c(f"close {w['id']}", big)
     r = c("open files /Programs"); time.sleep(.4); agentctl.screenshot(shots + "/files.png"); check("Files shows /Programs", "hello.exe" in str(c(f"read {wins()[0]['id']}")), c(f"read {wins()[0]['id']}"))
 check("still alive", c("ping").get("ok"))
 sys.exit(bad > 0)

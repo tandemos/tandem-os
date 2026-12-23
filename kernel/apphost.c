@@ -44,6 +44,7 @@ typedef struct {
     QuadApp qa;
     GLCtx *gl;
     int keyup[8], nkeyup, mouseup;
+    int frames;                    /* the first ones load everything, which can take long */
     u32 fdur;                      /* how long its last frame took, in ticks */
 } AppInst;
 
@@ -405,6 +406,8 @@ static u32 q_key(int k) {
     return 0;
 }
 static void quad_tick(AppInst *ai) {
+    if (ai->frames < 3) { ai->frames++; redraw = 1; if (ai->frames < 3) return; }      /* first let the screen say that it is loading */
+    else ai->frames = 4;
     /* keys and buttons Tandem reported as presses come back up a moment later */
     for (int i = 0; i < ai->nkeyup; i++) q_call(ai, "key_up", (u32)ai->keyup[i], 0, 0, 2);
     ai->nkeyup = 0;
@@ -490,6 +493,10 @@ static void app_draw(Win *w, int ox, int oy, int cw, int ch) {
         textc(ox + cw / 2, oy + ch / 2 - 30, "This app stopped", 0xFFFFFF);
         textc(ox + cw / 2, oy + ch / 2 - 6, ai->err, 0xFFB4B4);
         textc(ox + cw / 2, oy + ch / 2 + 18, "Close the window and open it again to restart it.", 0xC9C2D2);
+    }
+    if (ai && ai->quad && !ai->crashed && ai->frames < 4) {
+        rect(ox, oy, cw, ch, 0x101018); textb(ox + cw / 2 - 40, oy + ch / 2 - 18, "Loading...", 0xFFFFFF);
+        textc(ox + cw / 2, oy + ch / 2 + 8, "This can take a while. Tandem stands still until it is done.", 0x9A94A6);
     }
 }
 static void app_click(Win *w, int x, int y) {
