@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Download Tandem OS</title>
+<meta name="description" content="Download Tandem OS as an ISO image for virtual machines and USB sticks. For 64-bit Intel, AMD and ARM.">
+<meta name="theme-color" content="#ffffff">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Download Tandem OS">
+<meta property="og:description" content="Download Tandem OS as an ISO image for virtual machines and USB sticks. For 64-bit Intel, AMD and ARM.">
+<meta property="og:url" content="https://tandem-os.jdj212223.workers.dev/download">
+<meta property="og:image" content="https://tandem-os.jdj212223.workers.dev/img/share.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://tandem-os.jdj212223.workers.dev/download">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="bar"><div class="wrap">
+  <a class="brand" href="/"><img src="/favicon.svg" alt="" width="28" height="28">Tandem OS</a>
+  <button class="menu" aria-expanded="false" aria-controls="nav">Menu</button>
+  <nav id="nav" aria-label="Main"><a href="/#features">Features</a><a href="/packages">Packages</a><a href="/docs">Documentation</a><a href="/source">GitHub</a><a class="btn small" href="/download" aria-current=page>Download</a></nav>
+</div></header>
+<main id="main">
+<section class="wrap title"><h1>Download Tandem</h1><p>One file for virtual machines, USB sticks and all supported processors.</p></section>
+<section class="wrap"><div class="offer">
+  <div><h2>Tandem 1.3</h2><p>Released 23 December 2026. ISO image, 22 MB, for 64-bit Intel, AMD and ARM.</p><p><a href="https://github.com/tandemos/tandem-os/releases/tag/v1.3.0">What's new</a></p></div>
+  <a class="btn big" href="/download/tandem.iso">Download 1.3</a>
+  <div class="sum"><h3>Check your download</h3><p>Its SHA-256 should be:</p><div class="code"><pre><code id="sum">0a99e173f74087ac46ba1e9f7fe8ae19821280c4af0f9bc5683532160fdb0843</code></pre><button class="copy" data-copy="sum">Copy</button></div></div>
+</div></section>
+<section class="wrap ways">
+  <h2>Start it in a virtual machine</h2><p class="lead">This is the best way to try Tandem. It doesn't change anything on your computer.</p>
+  <div class="two">
+    <article><h3>Mac with UTM</h3><ol><li>Install <a href="https://mac.getutm.app">UTM</a>, which is free.</li><li>Create a new machine: <b>Virtualize</b>, then <b>Other</b>.</li><li>Choose <b>tandem.iso</b> as the boot image and keep the other settings.</li><li>Start it and choose Tandem OS.</li></ol></article>
+    <article><h3>Any computer with QEMU</h3><p>In the folder with the download:</p><div class="code"><pre><code id="qemu">qemu-system-x86_64 -m 1024 -vga std -cdrom tandem.iso</code></pre><button class="copy" data-copy="qemu">Copy</button></div><p class="fine">This starts the simpler BIOS version, without networking, packages or other systems' programs. The <a href="https://github.com/tandemos/tandem-os#build-and-run">source code</a> has a script for the full one.</p></article>
+  </div>
+</section>
+<section class="tint" id="hardware"><div class="wrap">
+  <div class="head"><h2>Real computers</h2><p>For the curious. Writing the ISO to a USB stick erases the stick. <a href="https://github.com/tandemos/tandem-os/blob/main/docs/REAL-HARDWARE.md">Read the hardware guide first.</a></p></div>
+  <table class="grid">
+    <thead><tr><th scope="col">Computer</th><th scope="col">How to start it</th><th scope="col">Tested on</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">PC with UEFI</th><td>USB stick, with Secure Boot off</td><td>Virtual machines only</td></tr>
+      <tr><th scope="row">Intel Mac</th><td>USB stick. Hold Option while starting</td><td>MacBook Pro 13-inch, 2019</td></tr>
+      <tr><th scope="row">ARM computer with UEFI</th><td>USB stick, with Secure Boot off</td><td>Virtual machines only</td></tr>
+      <tr><th scope="row">Mac with Apple silicon</th><td>Needs the UEFI environment from Asahi Linux. A virtual machine is easier</td><td>Virtual machines only</td></tr>
+      <tr><th scope="row">Old PC with BIOS</th><td>CD, with fewer features</td><td>Virtual machines only</td></tr>
+    </tbody>
+  </table>
+  <p class="fine after">Built Wi-Fi into your own Tandem? Then don't use Settings &gt; Updates, because this download doesn't have your Wi-Fi files.</p>
+</div></section>
+</main>
+<footer><div class="wrap">
+  <div class="foot">
+    <p class="brand"><img src="/favicon.svg" alt="" width="28" height="28">Tandem OS</p>
+    <div><h2>System</h2><a href="/#features">Features</a><a href="/download">Download</a><a href="/packages">Packages</a><a href="https://github.com/tandemos/tandem-os/releases">All versions</a></div>
+    <div><h2>Help</h2><a href="/docs">Documentation</a><a href="https://github.com/tandemos/tandem-os/blob/main/docs/REAL-HARDWARE.md">Hardware guide</a><a href="https://github.com/tandemos/tandem-os/issues">Report a problem</a></div>
+    <div><h2>Project</h2><a href="/source">Source code</a><a href="https://github.com/tandemos/tandem-os/blob/main/LICENSE">MIT License</a><a href="https://github.com/jdj212223-ctrl/hollow-hours">Hollow Hours</a></div>
+  </div>
+  <p class="legal">Tandem OS is an independent hobby project, not a company. It isn't affiliated with or endorsed by Anthropic, Apple, Microsoft, Canonical, GNOME or KDE. Their names and marks belong to them. Clawd is Anthropic's mascot. This site uses no cookies or trackers.</p>
+</div></footer>
+</body>
+</html>

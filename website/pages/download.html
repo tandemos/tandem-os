@@ -1,0 +1,30 @@
+Download Tandem OS
+Download Tandem OS as an ISO image for virtual machines and USB sticks. For 64-bit Intel, AMD and ARM.
+---
+<section class="wrap title"><h1>Download Tandem</h1><p>One file for virtual machines, USB sticks and all supported processors.</p></section>
+<section class="wrap"><div class="offer">
+  <div><h2>Tandem {{VERSION}}</h2><p>Released {{DATE}}. ISO image, {{SIZE}}, for 64-bit Intel, AMD and ARM.</p><p><a href="{{GH}}/releases/tag/v{{VERSION}}.0">What's new</a></p></div>
+  <a class="btn big" href="/download/tandem.iso">Download {{VERSION}}</a>
+  <div class="sum"><h3>Check your download</h3><p>Its SHA-256 should be:</p><div class="code"><pre><code id="sum">{{SHA}}</code></pre><button class="copy" data-copy="sum">Copy</button></div></div>
+</div></section>
+<section class="wrap ways">
+  <h2>Start it in a virtual machine</h2><p class="lead">This is the best way to try Tandem. It doesn't change anything on your computer.</p>
+  <div class="two">
+    <article><h3>Mac with UTM</h3><ol><li>Install <a href="https://mac.getutm.app">UTM</a>, which is free.</li><li>Create a new machine: <b>Virtualize</b>, then <b>Other</b>.</li><li>Choose <b>tandem.iso</b> as the boot image and keep the other settings.</li><li>Start it and choose Tandem OS.</li></ol></article>
+    <article><h3>Any computer with QEMU</h3><p>In the folder with the download:</p><div class="code"><pre><code id="qemu">qemu-system-x86_64 -m 1024 -vga std -cdrom tandem.iso</code></pre><button class="copy" data-copy="qemu">Copy</button></div><p class="fine">This starts the simpler BIOS version, without networking, packages or other systems' programs. The <a href="{{GH}}#build-and-run">source code</a> has a script for the full one.</p></article>
+  </div>
+</section>
+<section class="tint" id="hardware"><div class="wrap">
+  <div class="head"><h2>Real computers</h2><p>For the curious. Writing the ISO to a USB stick erases the stick. <a href="{{GH}}/blob/main/docs/REAL-HARDWARE.md">Read the hardware guide first.</a></p></div>
+  <table class="grid">
+    <thead><tr><th scope="col">Computer</th><th scope="col">How to start it</th><th scope="col">Tested on</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">PC with UEFI</th><td>USB stick, with Secure Boot off</td><td>Virtual machines only</td></tr>
+      <tr><th scope="row">Intel Mac</th><td>USB stick. Hold Option while starting</td><td>MacBook Pro 13-inch, 2019</td></tr>
+      <tr><th scope="row">ARM computer with UEFI</th><td>USB stick, with Secure Boot off</td><td>Virtual machines only</td></tr>
+      <tr><th scope="row">Mac with Apple silicon</th><td>Needs the UEFI environment from Asahi Linux. A virtual machine is easier</td><td>Virtual machines only</td></tr>
+      <tr><th scope="row">Old PC with BIOS</th><td>CD, with fewer features</td><td>Virtual machines only</td></tr>
+    </tbody>
+  </table>
+  <p class="fine after">Built Wi-Fi into your own Tandem? Then don't use Settings &gt; Updates, because this download doesn't have your Wi-Fi files.</p>
+</div></section>

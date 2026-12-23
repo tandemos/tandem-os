@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tandem OS: an operating system built from scratch</title>
-<meta name="description" content="Tandem OS is a free, open-source hobby operating system with its own bootloader, kernel and desktop. It isn't based on Linux. Try it in a virtual machine.">
-<meta name="theme-color" content="#1b1e33">
+<meta name="description" content="A free, open-source operating system with its own bootloader, kernel and desktop. It isn't based on Linux. Try it in a virtual machine.">
+<meta name="theme-color" content="#ffffff">
 <meta property="og:type" content="website">
-<meta property="og:title" content="Tandem OS">
-<meta property="og:description" content="An operating system built from scratch: its own bootloader, kernel and desktop. Free and open source.">
+<meta property="og:title" content="Tandem OS: an operating system built from scratch">
+<meta property="og:description" content="A free, open-source operating system with its own bootloader, kernel and desktop. It isn't based on Linux. Try it in a virtual machine.">
 <meta property="og:url" content="https://tandem-os.jdj212223.workers.dev/">
 <meta property="og:image" content="https://tandem-os.jdj212223.workers.dev/img/share.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -20,177 +20,134 @@
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-
-<div class="sky">
-  <header class="wrap top">
-    <a class="brand" href="/"><img src="/favicon.svg" alt="" width="30" height="30">Tandem OS</a>
-    <nav aria-label="Main">
-      <a href="#kernels">Kernels</a>
-      <a href="#agents">Agents</a>
-      <a href="#programs">Programs</a>
-      <a href="#game">Game</a>
-      <a href="#status">Status</a>
-      <a href="/source">GitHub</a>
-    </nav>
-  </header>
-
-  <main id="main">
-  <section class="wrap hero">
+<header class="bar"><div class="wrap">
+  <a class="brand" href="/"><img src="/favicon.svg" alt="" width="28" height="28">Tandem OS</a>
+  <button class="menu" aria-expanded="false" aria-controls="nav">Menu</button>
+  <nav id="nav" aria-label="Main"><a href="/#features">Features</a><a href="/packages">Packages</a><a href="/docs">Documentation</a><a href="/source">GitHub</a><a class="btn small" href="/download">Download</a></nav>
+</div></header>
+<main id="main">
+<section class="hero"><div class="wrap">
+  <div class="say">
     <h1>An operating system built from scratch</h1>
-    <div class="intro">
-      <p>Tandem has its own bootloader, its own kernel and its own desktop. There is no Linux underneath. It is free and open source.</p>
-      <p class="actions"><a class="btn" href="/download">Download Tandem 1.3</a><a class="btn quiet" href="#start">How to try it</a></p>
-      <p class="fine">ISO image, 22 MB. For 64-bit Intel, AMD and ARM.</p>
-    </div>
-  </section>
-
-  <section class="stage" aria-label="Desktop styles">
-    <svg class="hills" viewBox="0 0 1440 420" preserveAspectRatio="none" aria-hidden="true">
-      <path fill="#9b5a6b" d="M0 150C120 40 230 60 350 170S560 240 700 150 930 60 1080 160s230 90 360-30v290H0z"/>
-      <path fill="#5d3b57" d="M0 250c110-20 190-110 300-90s180 130 330 120 230-150 370-130 190 140 440 60v210H0z"/>
-      <path fill="#2a1e32" d="M0 320c200-70 380-50 620 0s520 50 820-20v120H0z"/>
-    </svg>
-    <div class="wrap">
-      <div class="tabs" role="tablist" aria-label="Choose a desktop style">
-        <button role="tab" id="t-tandem" aria-controls="screen" aria-selected="true">Tandem</button>
-        <button role="tab" id="t-gnome" aria-controls="screen" aria-selected="false" tabindex="-1">GNOME</button>
-        <button role="tab" id="t-kde" aria-controls="screen" aria-selected="false" tabindex="-1">KDE</button>
-        <button role="tab" id="t-mac" aria-controls="screen" aria-selected="false" tabindex="-1">Mac</button>
-        <button role="tab" id="t-windows" aria-controls="screen" aria-selected="false" tabindex="-1">Windows</button>
-      </div>
-      <div class="screen" id="screen" role="tabpanel" aria-labelledby="t-tandem">
-        <img id="shot" src="/img/tandem.png" width="1280" height="800" alt="The Tandem desktop in Tandem style, with Terminal and Files open" fetchpriority="high">
-      </div>
-      <p class="caption">Real screenshots. The desktop can look like the one you're used to. Change it any time in Settings, without restarting.</p>
-    </div>
-  </section>
-</div>
-
-<section class="plum" id="kernels">
-  <div class="wrap">
-    <h2>Two personalities, one kernel core</h2>
-    <p class="lead">Programs can live on either side. Both share the same core, windows and files, which is where the name comes from.</p>
-    <div class="stack">
-      <div class="side tk"><h3>TK native</h3><p>Tandem's own way of running programs.</p><p class="svc">Services start with <b>tinit</b>, our init system.</p></div>
-      <div class="side mach"><h3>Mach personality</h3><p>Tasks, ports and messages, modelled on Apple's XNU design.</p><p class="svc">Services start with <b>launchd</b> property lists.</p></div>
-      <div class="core"><h3>TK core</h3><p>Memory, scheduling, windows, files and networking</p></div>
-      <div class="boot"><h3>CCL bootloader</h3><p>Starts Tandem on UEFI computers. It is about 34 KB.</p></div>
-    </div>
+    <p>Its own bootloader, its own kernel, its own desktop. No Linux underneath. Free and open source.</p>
+    <p class="actions"><a class="btn" href="/download">Download Tandem 1.3</a><a class="btn line" href="/docs">Read the documentation</a></p>
   </div>
+  <img src="/img/tandem.png" width="1280" height="800" alt="The Tandem desktop with Files and Terminal open" fetchpriority="high">
+</div></section>
+
+<section class="facts wrap" aria-label="At a glance"><dl>
+  <div><dt>Latest version</dt><dd>1.3</dd></div>
+  <div><dt>Download</dt><dd>22 MB</dd></div>
+  <div><dt>Processors</dt><dd>Intel, AMD, ARM</dd></div>
+  <div><dt>License</dt><dd>MIT</dd></div>
+</dl></section>
+
+<section class="wrap show" id="features">
+  <div class="head"><h2>Looks like the desktop you know</h2><p>Switch between five styles in Settings, without restarting.</p></div>
+  <div class="tabs" role="tablist" aria-label="Choose a desktop style">
+    <button role="tab" id="t-tandem" aria-controls="screen" aria-selected="true">Tandem</button>
+    <button role="tab" id="t-gnome" aria-controls="screen" aria-selected="false" tabindex="-1">GNOME</button>
+    <button role="tab" id="t-kde" aria-controls="screen" aria-selected="false" tabindex="-1">KDE</button>
+    <button role="tab" id="t-mac" aria-controls="screen" aria-selected="false" tabindex="-1">Mac</button>
+    <button role="tab" id="t-windows" aria-controls="screen" aria-selected="false" tabindex="-1">Windows</button>
+  </div>
+  <div id="screen" role="tabpanel" aria-labelledby="t-tandem"><img id="shot" src="/img/tandem.png" width="1280" height="800" loading="lazy" alt="The Tandem desktop in Tandem style, with Terminal and Files open"></div>
 </section>
 
-<section class="wrap split" id="agents">
+<section class="tint"><div class="wrap split">
   <div>
-    <h2>AI agents can use it, if you say yes</h2>
-    <p>Tandem announces itself on your network and speaks the Model Context Protocol. An agent such as Claude Code can find it, see the screen, click and type.</p>
-    <p>Nothing happens until someone clicks <b>Allow</b> with a real mouse. An agent can't click it for itself.</p>
-    <div class="code"><pre><code id="mcp">claude mcp add --transport http tandem http://tandem-XXXX.local:4777/mcp</code></pre><button class="copy" data-copy="mcp">Copy</button></div>
-    <p class="fine">Agent Bridge shows your computer's address. The connection isn't encrypted, so use it on a home network.</p>
+    <h2>Install apps with one command</h2>
+    <p>The package installer, poj, gets apps from this website. The list is signed, and every download is checked twice before it is installed.</p>
+    <div class="code"><pre><code id="pj">poj install snake</code></pre><button class="copy" data-copy="pj">Copy</button></div>
+    <p><a class="more" href="/packages">See all packages</a></p>
   </div>
-  <img src="/img/agent.png" width="880" height="550" loading="lazy" alt="Tandem asking: Let this agent control Tandem? with the buttons Don't allow and Allow">
+  <img src="/img/poj.png" width="1024" height="768" loading="lazy" alt="poj installing Snake in the Terminal, with the game open next to it">
+</div></section>
+
+<section class="wrap split flip">
+  <div>
+    <h2>AI agents can help, if you say yes</h2>
+    <p>Agents such as Claude Code can find Tandem on your network, see the screen, click and type.</p>
+    <p>First, someone has to click <b>Allow</b> with a real mouse. Agents can't click it, and they can never become root.</p>
+    <p><a class="more" href="https://github.com/tandemos/tandem-os/blob/main/docs/AGENTS.md">How agents connect</a></p>
+  </div>
+  <img src="/img/agent.png" width="1024" height="768" loading="lazy" alt="Tandem asking: Let this agent control Tandem? with the buttons Don't allow and Allow">
 </section>
 
-<section class="wrap split flip" id="programs">
+<section class="tint"><div class="wrap">
+  <div class="head"><h2>Safety that is built in</h2><p>And what each part doesn't do.</p></div>
+  <table class="grid">
+    <thead><tr><th scope="col">Part</th><th scope="col">What it does</th><th scope="col">Its limit</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Sandboxed apps</th><td>Tandem apps only reach their own memory</td><td>Some can read and write your files</td></tr>
+      <tr><th scope="row">root</th><td>System folders need a password you choose</td><td>There is one user, and memory isn't split between users</td></tr>
+      <tr><th scope="row">Signed packages</th><td>A changed package or list is refused</td><td>The server could hide a newer version</td></tr>
+      <tr><th scope="row">Guard</th><td>Stops malware that is on its list</td><td>The list is nearly empty until you add to it</td></tr>
+    </tbody>
+  </table>
+</div></section>
+
+<section class="wrap split">
   <div>
-    <h2>Runs small Linux, Windows and Mac programs</h2>
-    <p>Tandem has its own processor interpreter and its own version of each system's basic functions. It doesn't use Wine, Linux or Apple code for this.</p>
+    <h2>Runs small programs from other systems</h2>
+    <p>Tandem has its own processor interpreter. It doesn't use Wine, Linux or Apple code for this.</p>
     <dl class="os">
       <div><dt>Linux</dt><dd>Static 64-bit command-line programs</dd></div>
       <div><dt>Windows</dt><dd>Console programs and simple windows</dd></div>
       <div><dt>Mac</dt><dd>Command-line programs and basic AppKit windows</dd></div>
-      <div><dt>Tandem</dt><dd>Our own .tap apps, the same file on Intel and ARM</dd></div>
     </dl>
-    <p class="fine">Big apps such as browsers, Office and commercial games won't run.</p>
+    <p class="fine">Big apps such as browsers and Office won't run.</p>
   </div>
-  <img src="/img/programs.png" width="1280" height="800" loading="lazy" alt="A Windows paint program and a Mac bubbles program running side by side in Tandem">
+  <img src="/img/programs.png" width="1024" height="768" loading="lazy" alt="A Windows paint program and a Mac bubbles program running side by side in Tandem">
 </section>
 
-<section class="night" id="game">
-  <div class="wrap split">
-    <div>
-      <h2>Comes with a horror game</h2>
-      <p>Hollow Hours is a complete 3D game: five nights in one house, with characters who know more than they say. It runs on Tandem's own graphics driver and shader compiler.</p>
-      <p class="fine">The processor draws every picture, so it is slow. There is no sound yet, and the online features don't work on Tandem.</p>
-      <p><a href="https://github.com/jdj212223-ctrl/hollow-hours">Hollow Hours on GitHub</a></p>
-    </div>
-    <img src="/img/hollow.png" width="1024" height="768" loading="lazy" alt="The title screen of Hollow Hours in a window on the Tandem desktop">
+<section class="dark"><div class="wrap">
+  <div class="head"><h2>Two personalities, one kernel core</h2><p>Programs can live on either side. Both share the same core, windows and files. That is where the name comes from.</p></div>
+  <div class="stack">
+    <div class="tk"><h3>TK native</h3><p>Tandem's own way of running programs. Services start with tinit, our init system.</p></div>
+    <div class="mach"><h3>Mach personality</h3><p>Tasks, ports and messages, modelled on Apple's XNU design. Services start with launchd property lists.</p></div>
+    <div class="core"><h3>TK core</h3><p>Memory, scheduling, windows, files and networking</p></div>
+    <div class="boot"><h3>CCL bootloader</h3><p>Starts Tandem on UEFI computers</p></div>
   </div>
+</div></section>
+
+<section class="wrap split flip">
+  <div>
+    <h2>A 3D horror game is included</h2>
+    <p>Hollow Hours: five nights in one house, with characters who know more than they say. In Tandem, they notice that something is different.</p>
+    <p class="fine">The processor draws every picture, so 3D rooms are slow on older computers. There is no sound yet.</p>
+  </div>
+  <img src="/img/hollow.png" width="1280" height="800" loading="lazy" alt="The title screen of Hollow Hours in a window on the Tandem desktop">
 </section>
 
-<section class="plain" id="status">
-  <div class="wrap">
-    <h2>What works today</h2>
-    <p class="lead">Tandem is a hobby project. Version 1.3 was tested in virtual machines, so that is the best place to try it. It also starts on one real computer, a 2019 MacBook Pro. Don't keep anything important on it.</p>
-    <div class="cols">
-      <div><h3>Works</h3><ul>
-        <li>Desktop, windows and apps</li>
-        <li>Wired networking and a text web browser with HTTPS</li>
-        <li>Installing to a disk, beside another system or alone</li>
-        <li>Updates from Settings</li>
-        <li>Agent control</li>
-        <li>Guard, a small antivirus</li>
-        <li>OpenGL and shaders, drawn by the processor</li>
-        <li>Installing apps with poj, from a signed list</li>
-        <li>A root account for system files</li></ul></div>
-      <div><h3>In development</h3><ul>
-        <li>More real computers</li>
-        <li>Wi-Fi: works on one MacBook Pro model, if you build Tandem yourself</li>
-        <li>Battery level on MacBooks</li>
-        <li>The Touch Bar and trackpad of Macs with a T2 chip</li></ul></div>
-      <div><h3>Not yet</h3><ul>
-        <li>Sound</li>
-        <li>Bluetooth</li>
-        <li>Websites that need JavaScript</li>
-        <li>Secure Boot</li></ul></div>
-    </div>
+<section class="tint" id="status"><div class="wrap">
+  <div class="head"><h2>What works today</h2><p>Tandem is a hobby project. It is tested in virtual machines and runs on one real computer so far, a 2019 MacBook Pro. Don't keep anything important on it.</p></div>
+  <div class="cols">
+    <div><h3>Works</h3><ul><li>Desktop, windows and apps</li><li>Wired networking and a text web browser with HTTPS</li><li>Installing to a disk, alone or beside another system</li><li>Updates from Settings</li><li>OpenGL, drawn by the processor</li></ul></div>
+    <div><h3>In development</h3><ul><li>More real computers</li><li>Wi-Fi, so far on one MacBook Pro model if you build Tandem yourself</li><li>Touch Bar and trackpad of Macs with a T2 chip</li><li>Faster 3D</li><li>VPN</li></ul></div>
+    <div><h3>Not yet</h3><ul><li>Sound and Bluetooth</li><li>3D drivers for NVIDIA, AMD or Intel</li><li>Websites that need JavaScript</li><li>Secure Boot</li></ul></div>
   </div>
+</div></section>
+
+<section class="wrap news">
+  <h2>Releases</h2>
+  <ul>
+    <li><a href="https://github.com/tandemos/tandem-os/releases/tag/v1.3.0">Tandem 1.3</a><span>Faster 3D, packages, root and a new look</span></li>
+    <li><a href="https://github.com/tandemos/tandem-os/releases/tag/v1.2.0">Tandem 1.2</a><span>Hollow Hours, Guard and OpenGL</span></li>
+    <li><a href="https://github.com/tandemos/tandem-os/releases">Earlier versions</a><span>On GitHub</span></li>
+  </ul>
 </section>
 
-<section class="start" id="start">
-  <div class="wrap">
-    <h2>Try it in a virtual machine</h2>
-    <p class="lead">This doesn't change anything on your computer.</p>
-    <div class="ways">
-      <article>
-        <h3>Mac with UTM</h3>
-        <ol>
-          <li>Install <a href="https://mac.getutm.app">UTM</a>, which is free.</li>
-          <li>Create a new machine: <b>Virtualize</b>, then <b>Other</b>.</li>
-          <li>Choose <b>tandem.iso</b> as the boot image and keep the other settings.</li>
-          <li>Start it and choose Tandem OS.</li>
-        </ol>
-      </article>
-      <article>
-        <h3>Any computer with QEMU</h3>
-        <p>In the folder with the download:</p>
-        <div class="code"><pre><code id="qemu">qemu-system-x86_64 -m 1024 -vga std -cdrom tandem.iso</code></pre><button class="copy" data-copy="qemu">Copy</button></div>
-        <p class="fine">This starts the simpler BIOS version, without networking or other systems' programs. The <a href="https://github.com/tandemos/tandem-os#build-and-run">source code</a> has a script for the full one.</p>
-      </article>
-      <article>
-        <h3>Real computer</h3>
-        <p>For the curious. Write the ISO to a USB stick, which erases the stick, and start from it with Secure Boot off.</p>
-        <p><a href="https://github.com/tandemos/tandem-os/blob/main/docs/REAL-HARDWARE.md">Read the hardware guide first</a></p>
-      </article>
-    </div>
-    <div class="get">
-      <a class="btn" href="/download">Download Tandem 1.3</a>
-      <details><summary>Check your download (SHA-256)</summary><div class="code"><pre><code id="sum">ab987583c9858db893e248eaa7476b5d6a43fef171801d1737146e6b5560f23a</code></pre><button class="copy" data-copy="sum">Copy</button></div></details>
-    </div>
-  </div>
-</section>
+<section class="last"><div class="wrap"><h2>Try it without changing your computer</h2><a class="btn" href="/download">Download Tandem 1.3</a></div></section>
 </main>
-
-<footer>
-  <div class="wrap foot">
-    <p class="brand"><img src="/favicon.svg" alt="" width="26" height="26">Tandem OS</p>
-    <nav aria-label="Footer">
-      <a href="/source">Source code</a>
-      <a href="https://github.com/tandemos/tandem-os/releases">All versions</a>
-      <a href="https://github.com/tandemos/tandem-os/issues">Report a problem</a>
-      <a href="https://github.com/tandemos/tandem-os/blob/main/LICENSE">MIT License</a>
-    </nav>
-    <p class="fine">Tandem OS is an independent hobby project. It isn't affiliated with or endorsed by Anthropic, Apple, Microsoft, GNOME or KDE. Their names and marks belong to them. Clawd is Anthropic's mascot. This site uses no cookies or trackers.</p>
+<footer><div class="wrap">
+  <div class="foot">
+    <p class="brand"><img src="/favicon.svg" alt="" width="28" height="28">Tandem OS</p>
+    <div><h2>System</h2><a href="/#features">Features</a><a href="/download">Download</a><a href="/packages">Packages</a><a href="https://github.com/tandemos/tandem-os/releases">All versions</a></div>
+    <div><h2>Help</h2><a href="/docs">Documentation</a><a href="https://github.com/tandemos/tandem-os/blob/main/docs/REAL-HARDWARE.md">Hardware guide</a><a href="https://github.com/tandemos/tandem-os/issues">Report a problem</a></div>
+    <div><h2>Project</h2><a href="/source">Source code</a><a href="https://github.com/tandemos/tandem-os/blob/main/LICENSE">MIT License</a><a href="https://github.com/jdj212223-ctrl/hollow-hours">Hollow Hours</a></div>
   </div>
-</footer>
+  <p class="legal">Tandem OS is an independent hobby project, not a company. It isn't affiliated with or endorsed by Anthropic, Apple, Microsoft, Canonical, GNOME or KDE. Their names and marks belong to them. Clawd is Anthropic's mascot. This site uses no cookies or trackers.</p>
+</div></footer>
 </body>
 </html>
