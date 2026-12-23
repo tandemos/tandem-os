@@ -50,7 +50,8 @@ static const char *known(u32 id, u32 cls) {
     }
     return "";
 }
-void hw_report(Sb *o) {
+static void report(void *x) {
+    Sb *o = x;
     EFI_HANDLE *h;
     UINTN n;
     char v[40];
@@ -75,10 +76,10 @@ void hw_report(Sb *o) {
     n = handles(&gu, &h);
     sb_fmt(o, "\nUSB interfaces the firmware shows (%u)\n", (u32)n);
     for (UINTN i = 0; i < n; i++) {
-        EFI_USB_IO *u; u8 dd[18] = {0}; EFI_USB_IF_DESC id = {0};
+        EFI_USB_IO *u; static u8 dd[256]; static union { EFI_USB_IF_DESC d; u8 room[256]; } ud; memset(dd, 0, 18); memset(&ud, 0, sizeof ud);
         if (BS->HandleProtocol(h[i], &gu, (void **)&u)) continue;
         ((EFI_STATUS (*)(EFI_USB_IO *, void *))u->GetDeviceDescriptor)(u, dd);
-        u->GetInterfaceDescriptor(u, &id);
+        u->GetInterfaceDescriptor(u, &ud.d); EFI_USB_IF_DESC id = ud.d;
         sb_fmt(o, "%04x:%04x if %d class %d.%d.%d eps %d ", dd[8] | dd[9] << 8, dd[10] | dd[11] << 8, id.InterfaceNumber, id.InterfaceClass, id.InterfaceSubClass, id.InterfaceProtocol, id.NumEndpoints);
         path(o, h[i]); sb_add(o, "\n");
     }
@@ -97,7 +98,8 @@ void hw_report(Sb *o) {
 }
 /* First contact with a Broadcom Wi-Fi chip: which one it is, and which module, which decides the settings file it needs.
  * Its registers are behind a 4 KB window at the start of BAR 0; config register 0x80 says what the window shows. */
-void hw_wifi(Sb *o) {
+static void wifi(void *x) {
+    Sb *o = x;
     typedef EFI_STATUS (*Mm)(void *, u32, u8, u64, UINTN, void *);
     typedef EFI_STATUS (*Cf)(void *, u32, u32, UINTN, void *);
     EFI_HANDLE *h;
@@ -155,4 +157,168 @@ int hw_save(const char *s, int n) {                                          /* 
     kfree(b);
     root->Close(root);
     return ok;
+}
+
+static void skips(Sb *o) { if (step_skips()) sb_add(o, "\nSkipped because the firmware crashed\n"); for (int i = 0; i < step_skips() && i < 8; i++) sb_fmt(o, "%s\n", step_skip(i)); }
+void hw_report(Sb *o) { if (!guard("hardware report", report, o)) sb_add(o, "\n(the firmware crashed here)\n"); skips(o); }
+void hw_wifi(Sb *o) { if (!guard("Wi-Fi chip", wifi, o)) sb_add(o, "\n(the firmware crashed here)\n"); skips(o); }
+int hw_is(const char *m) { Sb o = {0}; model(&o); int ok = o.b && sstr(o.b, m) != 0; kfree(o.b); return ok; }
+
+/* ---------------------------------------------------------------- the Touch Bar
+ * On T2 Macs it is two USB devices inside the T2: 05ac:8302 (the screen and its touches) and 05ac:8102 (its light). The T2 is
+ * reached through PCI function 106b:1801, for which Apple's firmware has a driver: the keyboard works that way. */
+typedef struct Hc2 {
+    EFI_STATUS (*Capability)(struct Hc2 *, u8 *speed, u8 *ports, u8 *is64);
+    void *f[9];
+    EFI_STATUS (*PortStatus)(struct Hc2 *, u8 port, u16 st[2]);
+} Hc2;
+static int usb_ids(Sb *o, int all) {                                         /* devices the firmware shows; the count of Touch Bar ones */
+    EFI_GUID gu = GUID_USB_IO; EFI_HANDLE *h; UINTN n = handles(&gu, &h); int hits = 0;
+    for (UINTN i = 0; i < n; i++) {
+        EFI_USB_IO *u; static u8 dd[256];
+        if (BS->HandleProtocol(h[i], &gu, (void **)&u)) continue;
+        memset(dd, 0, 18); ((EFI_STATUS (*)(EFI_USB_IO *, void *))u->GetDeviceDescriptor)(u, dd);
+        u32 v = dd[8] | dd[9] << 8, p = dd[10] | dd[11] << 8;
+        int bar = v == 0x05ac && (p == 0x8302 || p == 0x8102); hits += bar;
+        if (all || bar) { sb_fmt(o, "  %04x:%04x %d config(s) %s", v, p, dd[17], bar ? "TOUCH BAR " : ""); path(o, h[i]); sb_add(o, "\n"); }
+    }
+    if (h) BS->FreePool(h);
+    return hits;
+}
+static void hex(Sb *o, const u8 *p, int n) { for (int i = 0; i < n; i++) sb_fmt(o, "%02x%s", p[i], i % 32 == 31 ? "\n" : ""); sb_add(o, "\n"); }
+static int tb_keys;
+static void tb_talk(Sb *o) {                                                 /* its descriptors, and the switch to F-keys */
+    EFI_GUID gu = GUID_USB_IO; EFI_HANDLE *h; UINTN n = handles(&gu, &h);
+    for (UINTN i = 0; i < n; i++) {
+        EFI_USB_IO *u; static u8 b[2304]; static union { EFI_USB_IF_DESC d; u8 room[256]; } id; u32 st;
+        if (BS->HandleProtocol(h[i], &gu, (void **)&u)) continue;
+        memset(b, 0, 18); ((EFI_STATUS (*)(EFI_USB_IO *, void *))u->GetDeviceDescriptor)(u, b);
+        u32 p = b[10] | b[11] << 8; int nc = b[17];
+        if ((b[8] | b[9] << 8) != 0x05ac || (p != 0x8302 && p != 0x8102) || u->GetInterfaceDescriptor(u, &id.d)) continue;
+        sb_fmt(o, "%04x interface %d class %d.%d.%d\n", p, id.d.InterfaceNumber, id.d.InterfaceClass, id.d.InterfaceSubClass, id.d.InterfaceProtocol);
+        for (int c = 0; c < nc && c < 3 && !id.d.InterfaceNumber; c++) {
+            EFI_USB_REQ r = {0x80, 6, (u16)(0x200 + c), 0, 512};
+            memset(b, 0, 512); EFI_STATUS e = u->Control(u, &r, EfiUsbDataIn, 1000, b, 512, &st); int l = b[2] | b[3] << 8;
+            sb_fmt(o, " config %d (%x): ", c, (u32)e); hex(o, b, l > 512 ? 512 : l);
+        }
+        if (id.d.InterfaceClass != 3) continue;
+        EFI_USB_REQ r = {0x81, 6, 0x2200, id.d.InterfaceNumber, 1024};
+        memset(b, 0, 1024); EFI_STATUS e = u->Control(u, &r, EfiUsbDataIn, 1000, b, 1024, &st);
+        int l = 1024; while (l && !b[l - 1]) l--;
+        sb_fmt(o, " report (%x): ", (u32)e); hex(o, b, l);
+        if (!tb_keys || p != 0x8302) continue;
+        u32 page = 0, rid = 0; int hit = 0;                                  /* the field with usage 00ff:0004 chooses what the bar shows: 0 esc, 1 F-keys, 2 special keys, 3 off */
+        for (int k = 0; k < l && !hit;) {
+            u8 t = b[k++]; int s = (t & 3) == 3 ? 4 : t & 3; u32 v = 0;
+            for (int q = 0; q < s; q++) v |= (u32)b[k + q] << (q * 8);
+            k += s;
+            if ((t & 0xFC) == 4) page = v; else if ((t & 0xFC) == 0x84) rid = v;
+            else if ((t & 0xFC) == 8 && (s == 4 ? v : page << 16 | v) == 0x00FF0004) {
+                for (; k < l; k += ((b[k] & 3) == 3 ? 4 : b[k] & 3) + 1) { u8 m = b[k] & 0xFC; if (m == 0x84) rid = b[k + 1]; if (m == 0x90 || m == 0xB0) { hit = m == 0x90 ? 2 : 3; break; } if (m == 0x80) break; }
+            }
+        }
+        if (!hit) { sb_add(o, " no mode field here\n"); continue; }
+        u8 m[2] = {(u8)rid, 1}; EFI_USB_REQ w = {0x21, 9, (u16)(hit << 8 | rid), id.d.InterfaceNumber, (u16)(rid ? 2 : 1)};
+        e = u->Control(u, &w, EfiUsbDataOut, 1000, rid ? m : m + 1, rid ? 2 : 1, &st);
+        sb_fmt(o, " asked for F-keys: report %u type %d, answer %x\n", rid, hit, (u32)e);
+    }
+    if (h) BS->FreePool(h);
+}
+static void tbfind(void *x) {
+    Sb *o = x; EFI_HANDLE *h, t2 = 0; UINTN n = handles(&gpci, &h);
+    static EFI_GUID g2 = {0x3e745226, 0x9818, 0x45b6, {0xa2, 0xac, 0xd7, 0xcd, 0x0e, 0x8b, 0xa2, 0xbc}};
+    for (UINTN i = 0; i < n; i++) { void **io; u32 id = 0; if (!BS->HandleProtocol(h[i], &gpci, (void **)&io) && !((EFI_STATUS (*)(void *, u32, u32, UINTN, void *))io[6])(io, 2, 0, 1, &id) && id == 0x1801106b) t2 = h[i]; }
+    if (h) BS->FreePool(h);
+    sb_fmt(o, "Tandem " TANDEM_VERSION " Touch Bar search\nT2 bridge: %s\n", t2 ? "found" : "not found");
+    n = handles(&g2, &h);
+    sb_fmt(o, "USB controllers the firmware drives: %u\n", (u32)n);
+    for (UINTN i = 0; i < n; i++) {
+        Hc2 *c; u8 sp = 0, ports = 0, w = 0; u16 st[2];
+        if (BS->HandleProtocol(h[i], &g2, (void **)&c)) continue;
+        path(o, h[i]); EFI_STATUS e = c->Capability(c, &sp, &ports, &w);
+        sb_fmt(o, " speed %d ports %d 64-bit %d (%x):", sp, ports, w, (u32)e);
+        for (int p = 0; p < ports && p < 32; p++) { st[0] = st[1] = 0; e = c->PortStatus(c, (u8)p, st); if (e || st[0]) sb_fmt(o, " %d=%x/%x%s", p, st[0], st[1], e ? "!" : ""); }
+        sb_add(o, "\n");
+    }
+    if (h) BS->FreePool(h);
+    sb_add(o, "Devices now:\n");
+    int hits = usb_ids(o, 1);
+    if (t2 && !hits) {
+        EFI_STATUS e = BS->ConnectController(t2, 0, 0, 1);
+        for (int i = 0; i < 20; i++) BS->Stall(50000);
+        sb_fmt(o, "Asked the firmware to look at the T2 again (%x):\n", (u32)e);
+        hits = usb_ids(o, 1);
+    }
+    sb_add(o, hits ? "THE TOUCH BAR IS THERE\n" : "The firmware doesn't show the Touch Bar.\n");
+    if (hits) tb_talk(o);
+}
+void tb_find(Sb *o, int keys) { tb_keys = keys; if (!guard("Touch Bar", tbfind, o)) sb_add(o, "\n(the firmware crashed here)\n"); skips(o); }
+
+/* ---------------------------------------------------------------- the battery
+ * On Macs a chip called the SMC looks after it, and Apple's firmware has a protocol that asks it by four-letter keys. Reading
+ * only: nothing is ever written to it. Other laptops keep theirs behind ACPI, which Tandem can't read yet. */
+typedef struct Smc {
+    u64 rev;
+    EFI_STATUS (*Read)(struct Smc *, u32 key, u8 size, u8 *v);
+    void *f[4];
+    EFI_STATUS (*Info)(struct Smc *, u32 key, u8 *size, u32 *type, u8 *attr);
+} Smc;
+#ifdef BAT_TEST                                                              /* a pretend SMC: 23% and falling, then charging */
+static EFI_STATUS fk_info(Smc *s, u32 k, u8 *size, u32 *t, u8 *a) { *t = *a = 0; *size = (k & 0xFF) == 'n' || (k & 0xFF) == 'P' ? 1 : 2; return k == ('B' << 24 | '0' << 16 | 'A' << 8 | 'C') ? 14 : 0; }
+static EFI_STATUS fk_read(Smc *s, u32 k, u8 n, u8 *v) {
+    int up = ticks / 100, chg = up > 60, pc = chg ? 80 : 23 - up / 10;
+    if (n == 1) { v[0] = (k & 0xFF) == 'n' ? (chg ? 0x43 : 0x40) : !chg; return 0; }
+    int x = (k & 0xFF) == 'M' ? pc * 50 : (k & 0xFFFF) == ('F' << 8 | 'C') ? 5000 : BAT_TEST == 2 ? 0 : pc;    /* 2: no direct percentage, so it has to be worked out */
+    v[0] = (u8)(x >> 8); v[1] = (u8)x; return 0;
+}
+static Smc fake = {0x33, fk_read, {0}, fk_info};
+#endif
+static Smc *smc;
+static int bat_pc = -1, bat_st, bat_dead;                                    /* bat_st: 0 on battery, 1 plugged in, 2 charging */
+static int key(const char *k, u8 v[2]) {                                     /* how many bytes it has: 1 or 2, or 0 if there is no such key */
+    u32 id = (u32)k[0] << 24 | (u32)k[1] << 16 | (u32)k[2] << 8 | (u32)k[3], t = 0; u8 n = 0, a = 0, b[32] = {0};
+    if (smc->Info(smc, id, &n, &t, &a) || n < 1 || n > 2 || smc->Read(smc, id, n, b)) return 0;
+    v[0] = b[0]; v[1] = b[1];
+    return n;
+}
+static void bat_read(void *x) {
+    Sb *o = x; u8 v[2]; int pc = -1, full = 0, left = 0, st = 0;
+    if (!smc) {
+#ifdef BAT_TEST
+        smc = &fake;
+#else
+        static EFI_GUID gsmc = {0x17407e5a, 0xaf6c, 0x4ee8, {0x98, 0xa8, 0x00, 0x21, 0x04, 0x53, 0xcd, 0xd9}};
+        EFI_HANDLE *h; UINTN n = handles(&gsmc, &h);
+        for (UINTN i = 0; i < n && !smc; i++) if (BS->HandleProtocol(h[i], &gsmc, (void **)&smc)) smc = 0;
+        if (h) BS->FreePool(h);
+#endif
+    }
+    if (!smc) { bat_dead = 1; bat_pc = -1; return; }
+    if (key("B0FC", v) == 2) full = v[0] << 8 | v[1];
+    if (key("B0RM", v) == 2) left = v[0] << 8 | v[1];
+    int n = key("BRSC", v);
+    if (n == 1) pc = v[0]; else if (n == 2) pc = v[0] && v[1] ? -1 : v[0] + v[1];      /* the percentage is one of the two bytes; notes disagree on which */
+    if (o) sb_fmt(o, "SMC protocol %x: BRSC %d bytes %02x %02x, left %d of %d mAh", (u32)smc->rev, n, n ? v[0] : 0, n > 1 ? v[1] : 0, left, full);
+    if ((pc < 1 || pc > 100) && full > 0 && left >= 0 && left <= full + full / 10) { pc = (left * 100 + full / 2) / full; if (pc > 100) pc = 100; }
+    if (pc < 0 || pc > 100 || (!pc && !full)) pc = -1;
+    if (key("BSIn", v)) { st = v[0] & 1 ? 2 : v[0] & 2 ? 1 : 0; if (o) sb_fmt(o, ", BSIn %02x", v[0]); }
+    else if (key("BATP", v)) { st = !v[0]; if (o) sb_fmt(o, ", BATP %02x", v[0]); }
+    if (o) sb_add(o, "\n");
+    if (pc != bat_pc || st != bat_st) redraw = 1;
+    bat_pc = pc; bat_st = st;
+}
+int battery(int *st) { *st = bat_st; return bat_pc; }                        /* percent, or -1 if there is none we can read */
+void bat_tick(void) {
+    static u32 last; static int first = 1;
+    if (bat_dead || (!first && ticks - last < 1000)) return;                 /* every 10 seconds */
+    first = 0; last = ticks;
+    if (!guard("battery", bat_read, 0)) { bat_dead = 1; bat_pc = -1; redraw = 1; }
+}
+void bat_report(Sb *o) {
+    Sb raw = {0};
+    if (!guard("battery", bat_read, &raw)) { bat_dead = 1; bat_pc = -1; redraw = 1; sb_add(o, "(the firmware crashed here)\n"); }
+    if (bat_pc >= 0) sb_fmt(o, "Battery: %d percent, %s\n", bat_pc, bat_st == 2 ? "charging" : bat_st ? "plugged in" : "on battery");
+    else sb_add(o, smc ? "This Mac didn't tell its battery's charge.\n" : "No battery Tandem can read. It works on MacBooks; other laptops aren't supported yet.\n");
+    if (raw.b) sb_add(o, raw.b);
+    kfree(raw.b);
 }

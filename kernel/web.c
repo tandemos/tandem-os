@@ -83,11 +83,12 @@ static int attr(const char *s, const char *e, const char *n, char *o, int max) {
 }
 static void ctl(Web *w, int c) { char b = (char)c; sb_addn(&w->txt, &b, 1); }
 static void parse(Web *w, char *s, int n, int plain) {
-    int sp = 1, pre = plain, skip = 0, bold = 0, link = 0, intitle = 0, tl = 0, u8n = 0, uc = 0;
+    int from = -1, one = 0, sp = 1, pre = plain, skip = 0, bold = 0, link = 0, intitle = 0, tl = 0, u8n = 0, uc = 0;
     char *e = s + n, st[16];
     w->txt.n = w->links.n = 0; w->nlink = 0; w->title[0] = 0;
     if (w->txt.b) w->txt.b[0] = 0;
     if (plain) ctl(w, C_PRE);
+    else { const char *a = sistr(s, "<article"); one = a && !sistr(a + 8, "<article"); }       /* a page about one thing, not a list of them */
     while (s < e) {
         int c = (u8)*s;
         if (c == '<' && !plain && s + 1 < e && ((s[1] | 32) >= 'a' && (s[1] | 32) <= 'z' || s[1] == '/' || s[1] == '!' || s[1] == '?')) {
@@ -105,6 +106,7 @@ static void parse(Web *w, char *s, int n, int plain) {
             }
             if (T("title")) { intitle = !cl; continue; }
             if (T("head")) { skip = 0; continue; }
+            if (!cl && ((T("main") && from < 0) || (one && T("article")) || (T("div") && starts(t, "div id=\"mw-content-text\"")))) { if (bold) { bold = 0; ctl(w, C_B0); } if (link) { link = 0; ctl(w, C_A0); } from = w->txt.n; if (!T("main")) one = 0; }
             if (T("br")) { ctl(w, C_BR); sp = 1; }
             else if (T("p") || T("ul") || T("ol") || T("table") || T("blockquote") || T("section") || T("article") || T("form") || T("dl") || T("figure")) { ctl(w, C_P); sp = 1; }
             else if (T("div") || T("tr") || T("dt") || T("dd") || T("header") || T("footer") || T("nav") || T("main") || T("center") || T("fieldset") || T("summary") || T("details") || T("option") || T("aside")) { ctl(w, C_BR); sp = 1; }
@@ -118,6 +120,7 @@ static void parse(Web *w, char *s, int n, int plain) {
             else if (T("a")) {
                 char h[600];
                 if (link) { ctl(w, C_A0); link = 0; }
+                if (!cl && !sp && w->txt.n && w->txt.b[w->txt.n - 1] == C_A0) { ctl(w, ' '); sp = 1; }       /* links next to each other, apart only by styling */
                 if (!cl && attr(t + k, g, "href", h, sizeof h) && h[0] && !starts(h, "javascript:") && w->nlink < 4000) { int i = ++w->nlink; char a[4] = {C_A, (char)(1 + i % 127), (char)(1 + i / 127), 0}; sb_addn(&w->txt, a, 3); sb_addn(&w->links, h, slen(h) + 1); link = 1; }
             } else if (T("img") && !cl) { char h[120]; if (attr(t + k, g, "alt", h, sizeof h) && h[0]) { ctl(w, C_DIM); sb_addn(&w->txt, "[", 1); for (char *x = h; *x; x++) if (*x >= 32 && *x < 127) sb_addn(&w->txt, x, 1); sb_addn(&w->txt, "]", 1); ctl(w, C_DIM0); sp = 0; } }
             else if (T("input") && !cl) { char h[120]; if (attr(t + k, g, "value", h, sizeof h) && h[0] && !attr(t + k, g, "hidden", st, 16)) { char ty[16]; attr(t + k, g, "type", ty, 16); if (scmp(ty, "hidden")) { ctl(w, C_DIM); sb_addn(&w->txt, "[", 1); for (char *x = h; *x; x++) if (*x >= 32 && *x < 127) sb_addn(&w->txt, x, 1); sb_addn(&w->txt, "] ", 2); ctl(w, C_DIM0); } } }
@@ -134,6 +137,12 @@ static void parse(Web *w, char *s, int n, int plain) {
         if (pre) { if (c == '\n') ctl(w, C_BR); else if (c == '\t') sb_addn(&w->txt, "    ", 4); else if (c >= 32) ctl(w, c); sp = 0; continue; }
         if (c <= 32) { if (!sp) { ctl(w, ' '); sp = 1; } continue; }
         ctl(w, c); sp = 0;
+    }
+    if (from > 400 && w->txt.n - from > 300) {                               /* the page says where its real content starts: show that first, and the menus before it at the end */
+        static const char t[] = {C_P, C_HR, C_H2, 'M', 'e', 'n', 'u', 's', C_H0, 0};
+        Sb o = {0};
+        sb_addn(&o, w->txt.b + from, w->txt.n - from); sb_addn(&o, t, (int)sizeof t - 1); sb_addn(&o, w->txt.b, from);
+        if (o.b && o.n == w->txt.n + (int)sizeof t - 1) { kfree(w->txt.b); w->txt = o; } else kfree(o.b);
     }
 }
 static const char *linkurl(Web *w, int i) { const char *p = w->links.b; while (p && --i > 0) p += slen(p) + 1; return p ? p : ""; }

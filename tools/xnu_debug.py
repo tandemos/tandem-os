@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """xnu_debug.py - boot XNU through CCL in QEMU (UEFI, headless) and report what happened.
 
-Restarts QEMU via run.sh --uefi --headless, picks menu entry 2 over serial, captures the
+Restarts QEMU via run.sh --uefi --headless, picks menu entry 3 over serial, captures the
 serial console, and if the CPU halts, symbolises the trap frame and stack with atos.
 usage: python3 tools/xnu_debug.py [seconds]
 """
@@ -63,8 +63,8 @@ while time.time() - t0 < WAIT:
         if c: buf += c
     except socket.timeout:
         pass
-    if not sent and b"menu: 1 Tandem" in buf:
-        time.sleep(0.4); s.sendall(b"2"); sent = True
+    if not sent and b"menu:" in buf:
+        time.sleep(0.4); s.sendall(b"3"); sent = True
     if qemu.poll() is not None:
         break
     if sent and b"jumping to XNU" in buf and time.time() - t0 > 15:

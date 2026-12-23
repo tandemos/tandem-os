@@ -631,8 +631,16 @@ void net_pump(void) {                                                /* only emp
     for (int n; rqh - rqt < NRQ && (n = plat_net_recv(rq[rqh % NRQ], 1536)) > 0; rqh++) rql[rqh % NRQ] = (u16)n;
     last = plat_ns();
 }
+static int opened;
+void net_newcard(void) {                                             /* Wi-Fi came up: use it from now on, whatever there was before */
+    opened = 1; net.why[0] = 0; net.up = 0;
+    if (plat_net_open(0, net.mac) != 1) return;
+    if (!rq) rq = kmalloc(NRQ * 1536);
+    net.card = 1; net.link = 1; net.dhcp = 1; rqh = rqt = 0;
+    net_dhcp();
+}
 void net_poll(void) {
-    static int opened, busy;
+    static int busy;
     static u64 tl;
     if (busy) return;
     busy = 1;

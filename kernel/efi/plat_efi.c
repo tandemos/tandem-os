@@ -11,6 +11,14 @@
 #include "../../ccl/efi.h"
 #include "../net.h"
 #include "font.h"
+#include "wifi.h"
+void wifi_init(EFI_SYSTEM_TABLE *st, EFI_HANDLE dev);
+int wifi_owns(EFI_HANDLE card);
+#ifdef TEST_AIR                           /* for tests: treat every card as the Wi-Fi of a Mac's firmware */
+#define OWNS(h) 1
+#else
+#define OWNS(h) wifi_owns(h)
+#endif
 
 volatile u32 ticks;
 int _fltused = 0;                 /* the PE/COFF toolchain wants this whenever floating point is used */
@@ -19,6 +27,7 @@ u32 mem_total, mem_top;
 const u8 *font8x16p = font8x16;
 
 static EFI_SNP *nic;
+void plat_net_drop(void) { nic = 0; }     /* the Wi-Fi driver takes the chip over: forget the firmware's card */
 static EFI_HANDLE self, bootdev;
 void *disk_init(void *image, void *systab);
 static EFI_SYSTEM_TABLE *ST;
@@ -33,6 +42,8 @@ static int bx0, by0, bx1 = -1, by1 = -1;
 static EFI_SERIAL_IO *sio;
 static EFI_EVENT tick_ev;
 static u64 cfreq, c0;
+static int apple;                 /* the firmware is Apple's */
+static int nokeys;                /* the firmware crashed reading the keyboard */
 
 /* ---------------------------------------------------------------- time */
 u64 cycles(void) {
@@ -46,14 +57,30 @@ u64 cycles(void) {
     return v;
 #endif
 }
+#ifdef TEST_FAULT                         /* for tests: act like firmware that crashes in this step */
+static void test_fault(const char *n) {       /* TEST_FAULT: which steps, one bit each; every one crashes once */
+    static const char *const l[] = {"startup drive", "firmware mice", "USB device", "apps and programs", "looking for USB devices", "network card", "waiting", "keyboard", "MSR", "far"};
+    static int done;
+    for (int i = 0; i < 10; i++) if ((TEST_FAULT & ~done) >> i & 1 && slen(n) == slen(l[i]) && !memcmp(n, l[i], (size_t)slen(l[i]))) { done |= 1 << i; ((UINTN (*)(UINTN))BS->RaiseTPL)(16); *(volatile u64 *)0xAFAFAFAFAFAFAFAFull = 1; }
+}
+#else
+#define test_fault(n) (void)0
+#endif
 static void update_ticks(void) { ticks = (u32)((cycles() - c0) * 100 / cfreq); }
-void plat_idle(void) {
+static void idle(void *x) {
+    (void)x;
+    test_fault("waiting");
     EFI_EVENT ev[4];
     UINTN n = 0, idx;
     ev[n++] = tick_ev;
-    ev[n++] = ST->ConIn->WaitForKey;
+    if (!nokeys) ev[n++] = ST->ConIn->WaitForKey;
     if (net_active()) { update_ticks(); return; }        /* data is moving: don't sleep. (The card's own wake-up event hangs some firmware, iPXE for one.) */
     BS->WaitForEvent(n, ev, &idx);
+    update_ticks();
+}
+void plat_idle(void) {
+    static int bad;
+    if (bad < 3 && !guard("waiting", idle, 0)) bad++;
     update_ticks();
 }
 u64 plat_ns(void) {                       /* monotonic nanoseconds */
@@ -156,9 +183,19 @@ int ser_getc(void) {
     at = (at + 1) & 1023;
     return c;
 }
+static void readkey(void *k) { test_fault("keyboard"); if (ST->ConIn->ReadKeyStroke(ST->ConIn, k) != EFI_SUCCESS) ((EFI_INPUT_KEY *)k)->ScanCode = 0xFFFF; }
+typedef struct { int abs, x, y, b; } PEv;
+static PEv pq[256];
+static volatile int pqh, pqt;
+static int kq[32]; static int kqh, kqt;                                      /* keys and movement from the T2 driver */
+void plat_key(int k) { int n = (kqh + 1) & 31; if (n != kqt) { kq[kqh] = k; kqh = n; } }
+void plat_rel(int dx, int dy, int b) { int n = (pqh + 1) & 255; if (n != pqt) { pq[pqh] = (PEv){0, dx, dy, b}; pqh = n; } }
 int kb_get(void) {
+    if (kqt != kqh) { int k = kq[kqt]; kqt = (kqt + 1) & 31; return k; }
     EFI_INPUT_KEY k;
-    while (ST->ConIn->ReadKeyStroke(ST->ConIn, &k) == EFI_SUCCESS) {
+    while (!nokeys) {
+        if (!guard("keyboard", readkey, &k)) { nokeys = 1; break; }
+        if (k.ScanCode == 0xFFFF) break;
         u16 ch = k.UnicodeChar, sc = k.ScanCode;
         if (skiplf) { skiplf = 0; if (ch == '\n') continue; }
         if (amode) {
@@ -198,10 +235,7 @@ typedef struct {
     u8 ep, interval, buttons;
     u16 plen;
 } HPtr;
-typedef struct { int abs, x, y, b; } PEv;
 static HPtr hp[24];
-static PEv pq[256];
-static volatile int pqh, pqt;
 static int usbptrs;
 static u32 last_scan;
 static EFI_SIMPLE_POINTER *fsp[4];
@@ -294,10 +328,13 @@ static int hid_start(HPtr *p) {
     if (p->io->AsyncInterrupt(p->io, p->ep, 1, p->interval, p->plen, hid_report, p)) { p->state = 2; return 0; }
     return 1;
 }
-static void hid_attach(HPtr *p) {
+static void hid_attach(void *x) {
+    HPtr *p = x;
+    test_fault("USB device");
     static u8 rd[2048];
-    EFI_USB_IF_DESC ifd;
-    EFI_USB_EP_DESC epd;
+    static union { EFI_USB_IF_DESC d; u8 room[256]; } ui; static union { EFI_USB_EP_DESC d; u8 room[256]; } ue;   /* room: some firmware may copy more than the 9 and 7 bytes it should */
+#define ifd ui.d
+#define epd ue.d
     u32 st;
     p->state = 3;
     if (p->io->GetInterfaceDescriptor(p->io, &ifd) || ifd.InterfaceClass != 3 || ifd.InterfaceProtocol == 1) return;
@@ -338,6 +375,8 @@ static void hid_attach(HPtr *p) {
     usbptrs++;
     klog("input: USB %s, %d button(s), %d-bit", p->x.rel ? "mouse" : "tablet/touch", p->nbtn, p->x.size);
 }
+#undef ifd
+#undef epd
 static void hid_scan(void) {
     EFI_GUID gu = GUID_USB_IO;
     UINTN n = 0;
@@ -363,27 +402,77 @@ static void hid_scan(void) {
         if (seen || f < 0) continue;
         hp[f].h = hs[k];
         if (BS->HandleProtocol(hs[k], &gu, (void **)&hp[f].io)) { hp[f].state = 3; continue; }
-        hid_attach(&hp[f]);
+        if (!guard("USB device", hid_attach, &hp[f])) { if (hp[f].state == 1) usbptrs -= usbptrs > 0; hp[f].state = 3; }
     }
     if (hs) BS->FreePool(hs);
 }
-static void fw_pointers(void) {                             /* pointers the firmware drives, except USB ones */
-    EFI_GUID gsp = GUID_SIMPLE_POINTER, gap = GUID_ABSOLUTE_POINTER, gu = GUID_USB_IO;
-    for (int pass = 0; pass < 2; pass++) {
-        UINTN n = 0;
-        EFI_HANDLE *hs = 0;
-        void *x;
-        if (BS->LocateHandleBuffer(2, pass ? &gap : &gsp, 0, &n, &hs) || !hs) continue;
-        for (UINTN i = 0; i < n; i++) {
-            if (hs[i] == ST->ConsoleInHandle || !BS->HandleProtocol(hs[i], &gu, &x)) continue;
-            if (!pass && nfsp < 4 && !BS->HandleProtocol(hs[i], &gsp, (void **)&fsp[nfsp])) { if (fsp[nfsp]->Reset) fsp[nfsp]->Reset(fsp[nfsp], 0); nfsp++; }
-            if (pass && nfap < 4 && !BS->HandleProtocol(hs[i], &gap, (void **)&fap[nfap])) { if (fap[nfap]->Reset) fap[nfap]->Reset(fap[nfap], 0); nfap++; }
-        }
-        BS->FreePool(hs);
-    }
+#ifdef TEST_APPLE                         /* for tests: a mouse with a firmware driver, going right and down for a while, on its own handle */
+static EFI_STATUS fake_state(EFI_SIMPLE_POINTER *p, EFI_SP_STATE *s) {
+    static u32 n; static EFI_SP_STATE z;
+    (void)p; n++; *s = z;
+    if (n > 60) return 0x8000000000000006ull;                                /* nothing new */
+    s->RelativeMovementX = 8; s->RelativeMovementY = 5; return n & 1 ? 0 : 0x8000000000000006ull;
 }
+static EFI_SP_MODE fmode = {8, 8, 0, 1, 1}; static EFI_SIMPLE_POINTER fmouse = {0, fake_state, 0, &fmode}; static EFI_HANDLE fhan;
+static void fake_mouse(void) { EFI_GUID g = GUID_SIMPLE_POINTER; ((EFI_STATUS (*)(EFI_HANDLE *, EFI_GUID *, u32, void *))BS->InstallProtocolInterface)(&fhan, &g, 0, &fmouse); }
+static EFI_STATUS fake_back(EFI_SIMPLE_POINTER *p, EFI_SP_STATE *s) { static u32 n; static EFI_SP_STATE z; (void)p; *s = z; if (++n > 60) return 0x8000000000000006ull; s->RelativeMovementX = -8; return 0; }
+static void fake_swap(void) {                                                /* the driver restarts: the same number of mice, but another one, going left */
+    static EFI_SIMPLE_POINTER f2 = {0, fake_back, 0, &fmode}; EFI_GUID g = GUID_SIMPLE_POINTER;
+    EFI_STATUS e = ((EFI_STATUS (*)(EFI_HANDLE, EFI_GUID *, void *, void *))BS->ReinstallProtocolInterface)(fhan, &g, &fmouse, &f2); klog("test: mouse swapped (%x)", (u32)e);
+}
+#endif
+static void wake_mice(void *x) {                                             /* have the firmware start its driver for every USB mouse; takes nothing away from it */
+    static union { EFI_USB_IF_DESC d; u8 room[256]; } i;
+    EFI_GUID gu = GUID_USB_IO; UINTN n = 0; EFI_HANDLE *h = 0; EFI_USB_IO *u;
+    (void)x;
+    if (BS->LocateHandleBuffer(2, &gu, 0, &n, &h) || !h) return;
+    for (UINTN k = 0; k < n; k++)
+        if (!BS->HandleProtocol(h[k], &gu, (void **)&u) && !u->GetInterfaceDescriptor(u, &i.d) && i.d.InterfaceClass == 3 && i.d.InterfaceProtocol != 1) BS->ConnectController(h[k], 0, 0, 1);
+    BS->FreePool(h);
+}
+/* Pointers the firmware drives. On PCs, only those that aren't USB (hid_attach has the USB ones). On Macs all of them:
+ * Apple's firmware crashes when its USB devices are taken over, and it has good mouse and trackpad drivers of its own. */
+static int nptr = -1, woke;
+static void fw_pointers(void) {
+    test_fault("firmware mice");
+    EFI_GUID gsp = GUID_SIMPLE_POINTER, gap = GUID_ABSOLUTE_POINTER, gu = GUID_USB_IO;
+    EFI_HANDLE *hs[2] = {0, 0};
+    UINTN n[2] = {0, 0};
+    void *x;
+    last_scan = ticks;
+    for (int p = 0; p < 2; p++) if (BS->LocateHandleBuffer(2, p ? &gap : &gsp, 0, &n[p], &hs[p]) || !hs[p]) n[p] = 0;
+    if (nptr != (int)(n[0] + n[1] * 100)) {                                  /* the first time, or something was plugged in or out */
+        nptr = (int)(n[0] + n[1] * 100); nfsp = nfap = 0;
+        int conly = 0;
+        for (int con = 0; con < 2 && !(nfsp + nfap); con++, conly = con > 1)                  /* the console's pointer is all others together: only when there's nothing else */
+            for (int p = 0; p < 2; p++) for (UINTN i = 0; i < n[p]; i++) {
+                if ((hs[p][i] == ST->ConsoleInHandle) != con || con > apple || (!apple && !BS->HandleProtocol(hs[p][i], &gu, &x))) continue;
+                if (!p && nfsp < 4 && !BS->HandleProtocol(hs[p][i], &gsp, (void **)&fsp[nfsp])) { if (!apple && fsp[nfsp]->Reset) fsp[nfsp]->Reset(fsp[nfsp], 0); if (fsp[nfsp]->Mode) nfsp++; }
+                if (p && nfap < 4 && !BS->HandleProtocol(hs[p][i], &gap, (void **)&fap[nfap])) { if (!apple && fap[nfap]->Reset) fap[nfap]->Reset(fap[nfap], 0); if (fap[nfap]->Mode) nfap++; }
+            }
+        if (apple && (conly || nfsp + nfap == 0)) { if (!woke++) { guard("waking the mouse", wake_mice, 0); nptr = -1; } }
+        klog("input: the firmware has %d pointer(s) for us", nfsp + nfap);
+    }
+    for (int p = 0; p < 2; p++) if (hs[p]) BS->FreePool(hs[p]);
+}
+/* The firmware's drivers were stopped or started again: what we hold may be gone even when the count is the same, so forget all and look again. */
+void plat_ptr_reset(void) {
+    if (!apple) return;
+#ifdef TEST_APPLE
+    fake_swap();
+#ifdef TEST_NOFIX
+    return;
+#endif
+#endif
+    nfsp = nfap = 0; nptr = -1; woke = 0; last_scan = ticks - 1000;
+}
+static void rescan(void *x) { (void)x; test_fault("looking for USB devices"); if (apple) fw_pointers(); else hid_scan(); }
+typedef struct { void *p, *s; EFI_STATUS e; } Rd;
+static void rd_abs(void *x) { Rd *r = x; EFI_ABSOLUTE_POINTER *p = r->p; r->e = p->GetState(p, r->s); }
+static void rd_rel(void *x) { Rd *r = x; EFI_SIMPLE_POINTER *p = r->p; r->e = p->GetState(p, r->s); }
 int ms_get(int *dx, int *dy, int *b) {
-    if (ticks - last_scan > 150) hid_scan();
+    static int noscan;
+    if (ticks - last_scan > 150 && !noscan && !guard("looking for USB devices", rescan, 0)) noscan = 1;
     if (pqt != pqh) {
         PEv e = pq[pqt];
         pqt = (pqt + 1) & 255;
@@ -394,7 +483,9 @@ int ms_get(int *dx, int *dy, int *b) {
     }
     for (int i = 0; i < nfap; i++) {
         EFI_AP_STATE s;
-        if (fap[i]->GetState(fap[i], &s)) continue;
+        Rd r = {fap[i], &s, 0};
+        if (!guard("firmware touch", rd_abs, &r)) { fap[i] = fap[--nfap]; break; }
+        if (r.e) continue;
         EFI_AP_MODE *m = fap[i]->Mode;
         u64 rx = m->AbsoluteMaxX > m->AbsoluteMinX ? m->AbsoluteMaxX - m->AbsoluteMinX : 1;
         u64 ry = m->AbsoluteMaxY > m->AbsoluteMinY ? m->AbsoluteMaxY - m->AbsoluteMinY : 1;
@@ -406,7 +497,9 @@ int ms_get(int *dx, int *dy, int *b) {
     for (int i = 0; i < nfsp; i++) {
         static int fx[4], fy[4];
         EFI_SP_STATE s;
-        if (fsp[i]->GetState(fsp[i], &s)) continue;
+        Rd r = {fsp[i], &s, 0};
+        if (!guard("firmware mouse", rd_rel, &r)) { fsp[i] = fsp[--nfsp]; break; }
+        if (r.e) continue;
         /* resolution is counts per mm: about 2.5 px per mm, keeping the fraction for slow moves */
         int rx = fsp[i]->Mode->ResolutionX ? (int)fsp[i]->Mode->ResolutionX * 2 : 2, ry = fsp[i]->Mode->ResolutionY ? (int)fsp[i]->Mode->ResolutionY * 2 : 2;
         fx[i] += s.RelativeMovementX * 5; fy[i] += s.RelativeMovementY * 5;
@@ -432,6 +525,7 @@ void rtc_date(int *y, int *mo, int *d) {
 static int halt(const char *w) {                             /* save files first; not in the middle of an install */
     if (disk_busy()) { toast("Tandem is being installed", "Wait until it's finished"); return 0; }
     klog("%s requested", w);
+    tb_sleep();
     disk_sync();
     return 1;
 }
@@ -485,7 +579,8 @@ static int guid_eq(EFI_GUID *a, EFI_GUID *b) { return !memcmp(a, b, sizeof *a); 
 /* ---------------------------------------------------------------- network card and randomness, through the firmware */
 static u8 *txb;
 static u32 txbusy;
-int plat_net_open(int want, u8 mac[6]) {
+static int net_open(int want, u8 mac[6]) {
+    test_fault("network card");
     EFI_GUID gn = GUID_SNP;
     static EFI_HANDLE hs[8];
     static int nh = -1;
@@ -516,6 +611,16 @@ int plat_net_open(int want, u8 mac[6]) {
     }
     if (nic) { nic->Shutdown(nic); nic->Stop(nic); nic = 0; }
     EFI_SNP *s = 0;
+    int air = OWNS(hs[want]);
+    if (air) {                                                   /* a Mac's Wi-Fi, run by its firmware: joined in the startup screen's Wi-Fi menu, if at all. Resetting it would leave that network, so change as little as possible */
+        if (BS->HandleProtocol(hs[want], &gn, (void **)&s)) return -1;
+        klog("net: the firmware's Wi-Fi, state %u, connected %d", s->Mode->State, s->Mode->MediaPresent);
+        if (s->Mode->State == 0) s->Start(s);
+        EFI_STATUS e = s->Mode->State == 2 ? 0 : s->Initialize(s, 0, 0);
+        if (e) { klog("net: the firmware's Wi-Fi did not start (%x)", (u32)e); return -1; }
+        s->ReceiveFilters(s, 0x05 & s->Mode->ReceiveFilterMask, 0, 0, 0, 0);
+        goto open;
+    }
     if (BS->OpenProtocol(hs[want], &gn, (void **)&s, self, 0, 0x20) && BS->HandleProtocol(hs[want], &gn, (void **)&s)) return -1;   /* 0x20: exclusive, so the firmware's own network code lets go */
     if (s->Mode->State == 2) { s->Shutdown(s); }
     if (s->Mode->State == 0) s->Start(s);
@@ -526,14 +631,26 @@ int plat_net_open(int want, u8 mac[6]) {
     if (!(can & 2) || !s->Mode->MaxMCastFilterCount || s->ReceiveFilters(s, basic | 2, 0, 0, 1, mdns))
         if (!(can & 0x10) || s->ReceiveFilters(s, basic | 0x10, 0, 1, 0, 0))
             if (!(can & 8) || s->ReceiveFilters(s, basic | 8, 0, 1, 0, 0)) s->ReceiveFilters(s, basic, 0, 1, 0, 0);
+open:
     if (!txb && BS->AllocatePool(EfiBootServicesData, 32 * 2048, (void **)&txb)) return -1;
     txbusy = 0;
     memcpy(mac, s->Mode->CurrentAddress, 6);
     nic = s;
     return 1;
 }
+typedef struct { int want, r; u8 *mac; } NetArg;
+static void net_step(void *x) { NetArg *a = x; a->r = net_open(a->want, a->mac); }
+int plat_net_open(int want, u8 mac[6]) {
+    static int bad;
+    NetArg a = {want, 0, mac};
+    if (wifi_online()) { if (want) return 0; wifi_mac(mac); return 1; }
+    if (bad) return 0;
+    if (!guard("network card", net_step, &a)) { bad = 1; nic = 0; return 0; }
+    return a.r;
+}
 static void txdone(void) { void *b; u32 in; for (int k = 0; k < 32; k++) { b = 0; if (nic->GetStatus(nic, &in, &b) || !b) return; u64 i = (u64)((u8 *)b - txb) / 2048; if (i < 32) txbusy &= ~(1u << i); } }
 int plat_net_link(void) {
+    if (wifi_online()) return 1;
     if (!nic) return 0;
     void *b = 0; u32 in = 0;
     nic->GetStatus(nic, &in, &b);
@@ -541,6 +658,7 @@ int plat_net_link(void) {
     return !nic->Mode->MediaPresentSupported || nic->Mode->MediaPresent;
 }
 int plat_net_send(const void *f, int n) {
+    if (wifi_online()) return wifi_send(f, n);
     if (!nic || n > 2048) return -1;
     txdone();
     for (int i = 0; i < 32; i++) if (!(txbusy >> i & 1)) {
@@ -554,6 +672,7 @@ int plat_net_send(const void *f, int n) {
     return -1;
 }
 int plat_net_recv(void *f, int max) {
+    if (wifi_online()) return wifi_recv(f, max);
     UINTN n = (UINTN)max;
     if (!nic || nic->Receive(nic, 0, &n, f, 0, 0, 0)) return 0;
     return (int)n;
@@ -603,6 +722,7 @@ static void load_dir(EFI_FILE *dir, int node, int depth) {
     BS->FreePool(info);
 }
 void plat_load_apps(void) {
+    test_fault("apps and programs");
     EFI_GUID gs = GUID_SFS;
     UINTN n = 0;
     EFI_HANDLE *hs = 0;
@@ -655,6 +775,25 @@ void plat_load_apps(void) {
     klog("apps: %d Tandem app(s) installed, %d program file(s) in /Programs", tapp_count(), nprog);
 }
 
+static EFI_HANDLE s_img;
+static void s_log(void) { klog("Tandem OS UEFI-hosted: %s, screen %dx%d%s%s, serial:%s", plat_name(), W, H, big ? " at 2x" : "", bltmode ? " blt" : " linear fb", sio ? "yes" : "no"); }
+static void s_disk(void) { test_fault("startup drive"); bootdev = disk_init(s_img, ST); }
+void trap_off(void);
+int wifi_stop(void);
+int kernel_start(const u8 *p, u32 n) {                                       /* load another Tandem from memory and hand the computer over */
+    EFI_HANDLE h = 0;
+    if (BS->LoadImage(0, self, 0, (void *)p, n, &h) || !h) return 0;
+    klog("starting another kernel");
+    disk_sync(); tb_sleep(); wifi_stop();
+    for (int i = 0; i < 24; i++) if (hp[i].state == 1) hp[i].io->AsyncInterrupt(hp[i].io, hp[i].ep, 0, 0, 0, 0, 0);
+    if (nic) { nic->Shutdown(nic); nic->Stop(nic); nic = 0; }
+    BS->SetTimer(tick_ev, 0, 0);
+#if defined(__x86_64__)
+    trap_off();
+#endif
+    BS->StartImage(h, 0, 0);
+    for (;;) ;
+}
 EFI_STATUS efi_main(EFI_HANDLE img, EFI_SYSTEM_TABLE *st) {
     self = img;
     ST = st;
@@ -737,13 +876,41 @@ EFI_STATUS efi_main(EFI_HANDLE img, EFI_SYSTEM_TABLE *st) {
     if (big) bigbuf = kmalloc((u32)sw * 2 * 64 * 4);
     gfx_init(sw, sh);
     update_ticks();
-    klog("Tandem OS UEFI-hosted: %s, %ux%u %s, serial:%s", plat_name(), inf->HorizontalResolution,
-         inf->VerticalResolution, bltmode ? big ? "blt 2x" : "blt" : big ? "linear fb 2x" : "linear fb", sio ? "yes" : "no");
     trap_init(img, st);
-    bootdev = disk_init(img, st);
+    s_img = img;
+    { const CHAR16 *v = st->FirmwareVendor; apple = v && v[0] == 'A' && v[1] == 'p' && v[2] == 'p' && v[3] == 'l' && v[4] == 'e'; }
+#ifdef TEST_APPLE
+    apple = 1;
+#endif
+    if (!boot_step("serial port", s_log)) sio = 0;
+    boot_step("startup drive", s_disk);
+#ifdef TEST_FAULT
+    if (TEST_FAULT & 256) {                                                   /* like firmware asking for a register that isn't there, from outside the kernel */
+        static const u8 code[] = {0x48, 0xBA, 1, 2, 3, 4, 5, 6, 7, 8, 0xB9, 2, 8, 0, 0, 0x0F, 0x32, 0x48, 0x09, 0xD0, 0xC3};
+        void *m = 0; BS->AllocatePool(EfiLoaderCode, 64, &m); memcpy(m, code, sizeof code);
+        klog("msr test: %x", (u32)((u64 (*)(void))m)());
+    }
+#if defined(__x86_64__)
+    if (TEST_FAULT & 1024) {                                                  /* sandboxed code tripping 5000 times, answered by the firmware each time */
+        extern u64 test_ring3, test_gps;
+        static const u8 code[] = {0xB9, 0x88, 0x13, 0, 0, 0x48, 0xA1, 0xAF, 0xAF, 0xAF, 0xAF, 0xAF, 0xAF, 0xAF, 0xAF, 0xFF, 0xC9, 0x75, 0xF2, 0xC3};
+        void *m = 0; BS->AllocatePool(EfiLoaderCode, 64, &m); memcpy(m, code, sizeof code); test_ring3 = (u64)(uptr)m; ((void (*)(void))m)();
+        klog("sandbox test: %u trips answered, %d noted", (u32)test_gps, step_skips());
+    }
+#endif
+    if (TEST_FAULT & 512) {                                                   /* a real crash outside the kernel and outside every step */
+        static const u8 code[] = {0x48, 0xA1, 0xAF, 0xAF, 0xAF, 0xAF, 0xAF, 0xAF, 0xAF, 0xAF, 0xC3};
+        void *m = 0; BS->AllocatePool(EfiLoaderCode, 64, &m); memcpy(m, code, sizeof code); ((u64 (*)(void))m)();
+    }
+#endif
     probe_init(st, bootdev);
-    fw_pointers();
-    hid_scan();
+    wifi_init(st, bootdev);
+    { void tbhw_init(EFI_SYSTEM_TABLE *); tbhw_init(st); }
+#ifdef TEST_APPLE
+    fake_mouse();
+#endif
+    if (!boot_step("firmware mice", fw_pointers)) nfsp = nfap = 0;
+    if (!apple) boot_step("USB devices", hid_scan);
     klog("input: %d USB pointer(s), %d firmware pointer(s)", usbptrs, nfsp + nfap);
     tandem_main();
     return 0;

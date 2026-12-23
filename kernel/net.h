@@ -34,6 +34,8 @@ u64 net_ms(void);
 /* platform: raw Ethernet */
 int plat_net_open(int i, u8 mac[6]);                     /* card i: 1 ok, 0 no such card, -1 broken */
 int plat_net_link(void);
+void net_newcard(void);
+
 int plat_net_send(const void *frame, int n);
 int plat_net_recv(void *frame, int max);                 /* bytes, or 0 */
 /* secure random bytes */

@@ -400,14 +400,16 @@ static void boot_xnu(void) {
     ba.Version = 2;
     ba.efiMode = 64;
     ba.flags = 1 << 3;                                       /* CSR active config present */
-    scpy(ba.CommandLine, "-v serial=3 keepsyms=1 debug=0x14e msgbuf=1048576 -no_compat_check", 1024);
+    /* with a serial port XNU talks there; without one (a Mac) it writes on the screen */
+    scpy(ba.CommandLine, sio ? "-v serial=3 keepsyms=1 debug=0x14e msgbuf=1048576 -no_compat_check"
+                             : "-v keepsyms=1 debug=0x146 msgbuf=1048576 -no_compat_check", 1024);
     ba.VideoV1.v_baseAddr = (u32)gop->Mode->FrameBufferBase;
-    ba.VideoV1.v_display = 1;
+    ba.VideoV1.v_display = 2;                                /* text: in graphics mode (1) XNU shows nothing, and the menu seems to hang */
     ba.VideoV1.v_rowBytes = PITCH * 4;
     ba.VideoV1.v_width = W;
     ba.VideoV1.v_height = H;
     ba.VideoV1.v_depth = 32;
-    ba.Video.v_display = 1;
+    ba.Video.v_display = 2;
     ba.Video.v_rowBytes = PITCH * 4;
     ba.Video.v_width = W;
     ba.Video.v_height = H;
@@ -438,6 +440,11 @@ static void boot_xnu(void) {
     ((EFI_SYSTEM_TABLE *)stcopy)->Hdr.CRC32 = crc;
 
     ser("[ccl] booting XNU: -v serial=3, handing off at pstart\n");
+    rect(0, 0, W, H, 0x000000);
+    textc(W / 2, H / 2 - 30, "Starting XNU...", 0xFFFFFF, 2);
+    textc(W / 2, H / 2 + 20, "If this stays, XNU stopped before it could show anything.", 0x8E86A0, 1);
+    textc(W / 2, H / 2 + 44, "Hold the power button to turn the computer off.", 0x8E86A0, 1);
+    present();
     prepare_mmap_buffer();
     if (!exit_boot()) { fail("ExitBootServices failed"); return; }
     ebs_done = 1;

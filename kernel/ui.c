@@ -244,6 +244,8 @@ void draw_icon(int a, int x, int y, int sz) {
         for (int j = 0; j < 6; j++) for (int i = 0; i < 6; i++) if (lf[j][i] == '#') rect(x + (2 + i * 2) * u + 1, y + (2 + j * 2) * u + 1, 2 * u - 1, 2 * u - 1, 0x8BD17C);
     } else if (!scmp(k, "about")) {
         draw_logo(x + 3 * u, y + 3 * u, 10 * u, 0xFFFFFF, 0xF6C8B4);
+    } else if (!scmp(k, "guard")) {
+        guard_icon(x + 3 * u, y + 3 * u, 10 * u, 0xFFFFFF); guard_icon(x + 5 * u, y + 5 * u, 6 * u, c);
     } else {
         char l[2] = {a >= 0 && (a < napps || a == APP_FOREIGN) ? apps[a].name[0] : '?', 0};
         int sc = sz >= 32 ? 2 : 1;
@@ -435,7 +437,7 @@ static void clock_str(char *b, int n, int with_day) {
     if (with_day) fmt(b, n, "%s %s %d  %02d:%02d", dn[weekday(y, mo, d)], mn[mo - 1], d, h, m);
     else fmt(b, n, "%02d:%02d", h, m);
 }
-static int draw_tray(int rx, int y, u32 tx, int dark) {
+static int draw_tray(int rx, int y, u32 tx, int dark, int minx) {            /* labels that would go left of minx are left out */
     char ip[16];
     int nst = net_online(ip);
     struct { const char *t; int on; u32 c; } pills[4] = {
@@ -444,9 +446,22 @@ static int draw_tray(int rx, int y, u32 tx, int dark) {
         {"TK", has_pers(PERS_TK), 0xD97757},
         {"agent", agent_cmds && ticks - agent_last < 400, 0x8BD17C},
     };
+    int st, pc = battery(&st);
+    if (pc >= 0) {                                                           /* 87% and a little battery; green while charging, red when nearly empty */
+        char b[8]; fmt(b, sizeof b, "%d%%", pc);
+        u32 c = st == 2 ? 0x4CB944 : pc <= 20 && !st ? 0xE5484D : tx;
+        int w = textw(b) + 32; rx -= w;
+        text(rx, y + 1, b, tx);
+        int bx = rx + w - 26, by = y + 4;
+        rect(bx, by, 22, 1, tx); rect(bx, by + 10, 22, 1, tx); rect(bx, by, 1, 11, tx); rect(bx + 21, by, 1, 11, tx); rect(bx + 22, by + 3, 2, 5, tx);
+        rect(bx + 2, by + 2, pc * 18 / 100 > 0 ? pc * 18 / 100 : 1, 7, c);
+        if (st) { rect(bx + 10, by + 3, 2, 5, 0xFFFFFF); rect(bx + 8, by + 5, 6, 1, 0xFFFFFF); }
+        rx -= 8;
+    }
     for (int i = 0; i < 4; i++) {
         if (i == 3 && !pills[i].on) continue;
         int w = textw(pills[i].t) + 22;
+        if (rx - w < minx) break;
         rx -= w;
         rrecta(rx, y, w, 18, 9, dark ? 0xFFFFFF : 0x000000, 28);
         circ(rx + 8, y + 9, 3, pills[i].on ? pills[i].c : 0x777777, 255);
@@ -481,7 +496,7 @@ static void draw_topbar(void) {
     int rx = W - 12;
     if (style == 3) { rx -= textw(clk); text(rx, ty, clk, tx); rx -= 14; }
     else textb(W / 2 - textw(clk) / 2, ty, clk, tx);
-    draw_tray(rx, (th - 18) / 2, tx, style != 3);
+    draw_tray(rx, (th - 18) / 2, tx, style != 3, 0);
 }
 
 typedef struct { int kind, app, x, y, w, h; } DI;
@@ -491,6 +506,7 @@ static void dock_layout(void) {
     ndi = 0;
     if (S.dock == 1) {
         int isz = 48, gap = 10, n = napps + 1;
+        while (isz > 20 && n * isz + (n - 1) * gap + 54 > W) { isz -= 2; gap = isz < 40 ? 6 : 8; }      /* many apps or a small screen */
         dkw = n * isz + (n - 1) * gap + 24 + 14;
         dkh = isz + 20;
         dkx = (W - dkw) / 2;
@@ -502,13 +518,15 @@ static void dock_layout(void) {
     } else if (S.dock == 2) {
         dkx = 0; dky = H - 44; dkw = W; dkh = 44;
         int x = 6;
+        int st = (W - 230) / (napps + 1); if (st > 42) st = 42; if (st < 22) st = 22;
         di[ndi++] = (DI){0, -1, x, dky + 5, 34, 34};
         x += 46;
-        for (int a = 0; a < napps; a++) { di[ndi++] = (DI){1, a, x, dky + 5, 34, 34}; x += 42; }
+        for (int a = 0; a < napps; a++) { di[ndi++] = (DI){1, a, x, dky + 5 + (42 - st) / 2, st - 8, st - 8}; x += st; }
     } else if (S.dock == 3) {
         dkx = 0; dky = H - 48; dkw = W; dkh = 48;
-        int n = napps + 1, isz = 36, gap = 10, tw = n * isz + (n - 1) * gap;
-        int x = (W - tw) / 2;
+        int n = napps + 1, isz = 36, gap = 10;
+        while (isz > 18 && n * isz + (n - 1) * gap > W - 230) { isz -= 2; if (gap > 5) gap--; }
+        int tw = n * isz + (n - 1) * gap, x = (W - tw) / 2; if (x + tw > W - 218) x = W - 218 - tw; if (x < 6) x = 6;
         di[ndi++] = (DI){0, -1, x, dky + 6, isz, isz};
         x += isz + gap;
         for (int a = 0; a < napps; a++) { di[ndi++] = (DI){1, a, x, dky + 6, isz, isz}; x += isz + gap; }
@@ -563,7 +581,7 @@ static void draw_dock(void) {
             text(rx - w, dky + 24, dt, tx);
             rx -= w + 14;
         } else { rx -= textw(clk); text(rx, dky + 14, clk, tx); rx -= 14; }
-        draw_tray(rx, dky + (dkh - 18) / 2, tx, S.dock == 2);
+        draw_tray(rx, dky + (dkh - 18) / 2, tx, S.dock == 2, di[ndi - 1].x + di[ndi - 1].w + 8);
     }
 }
 static int dock_click(void) {
@@ -962,6 +980,7 @@ void ui_frame(void) {
     draw_clawd_layer();
     draw_launcher();
     draw_toasts();
+    tb_osd();
     anet_draw();
     draw_cursor();
     flip();
@@ -1111,10 +1130,10 @@ void panic_screen(const char *what, const char *detail) {                    /* 
         texts(W / 2 - 15 * 12, ty, "Tandem crashed.", 0xFFFFFF, 3);
         textc(W / 2, ty + 56, "Clawd is very, very sorry.", 0xA9C4DC);
         textb(W / 2 - textw(what) / 2, ty + 92, what, 0xFFD9A8);
-        textc(W / 2, ty + 114, detail, 0xFFD9A8);
+        { int n = slen(detail), c = n > 110 ? 110 : n; char l[112]; while (n > 110 && c > 60 && detail[c] != ' ') c--; scpy(l, detail, c + 1); textc(W / 2, ty + 114, l, 0xFFD9A8); textc(W / 2, ty + 132, detail + c, 0xFFD9A8); }
         fmt(b, sizeof b, "Tandem " TANDEM_VERSION " " TANDEM_ARCH "  \xFA  %s  \xFA  %s", plat_name(), cpu_brand);
-        textc(W / 2, ty + 136, b, 0x8FA3B8);
-        textc(W / 2, ty + 168, "Take a photo of this, then hold the power button to turn the computer off.", 0xFFFFFF);
+        textc(W / 2, ty + 156, b, 0x8FA3B8);
+        textc(W / 2, ty + 180, "Take a photo of this, then hold the power button to turn the computer off.", 0xFFFFFF);
         flip();
         if (first) klog("PANIC: %s; %s", what, detail);                      /* after drawing: the log could hang */
         while (panic_ms() - t < 40) ;

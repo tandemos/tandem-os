@@ -50,7 +50,17 @@ static void tput(Term *t, const char *s) {
 int cp437(int c) {
     static const u16 m[][2] = {{0x2588, 219}, {0x2584, 220}, {0x2580, 223}, {0x2591, 176}, {0x2592, 177}, {0x2593, 178}, {0x2500, 196}, {0x2502, 179}, {0x250C, 218}, {0x2510, 191}, {0x2514, 192}, {0x2518, 217}, {0x251C, 195}, {0x2524, 180}, {0x252C, 194}, {0x2534, 193}, {0x253C, 197}, {0x2550, 205}, {0x2551, 186}, {0x2554, 201}, {0x2557, 187}, {0x255A, 200}, {0x255D, 188}, {0x2022, 249}, {0x25CF, 219}, {0x2013, '-'}, {0x2014, '-'}, {0x2018, 39}, {0x2019, 39}, {0x201C, '"'}, {0x201D, '"'}, {0x2026, '.'}, {0x2713, 251}, {0x2192, 26}, {0x2190, 27}, {0xB0, 248}, {0xE9, 130}, {0xE8, 138}, {0xE1, 160}, {0xF3, 162}, {0xFC, 129}, {0xF6, 148}, {0xE4, 132}, {0xA0, ' '}};
     for (u32 i = 0; i < sizeof m / sizeof *m; i++) if (m[i][0] == c) return m[i][1];
-    return '?';
+    static const u8 lat[] = {                                                /* U+00A0 to U+017F: the font's own letter, or else the plain one: \u010d as c */
+        32, 173, 155, 156, 42, 157, 124, 63, 34, 99, 166, 174, 170, 32, 114, 45, 248, 241, 253, 51, 39, 230, 63, 250, 44, 49, 167, 175,
+        172, 171, 51, 168, 65, 65, 65, 65, 142, 143, 146, 128, 69, 144, 69, 69, 73, 73, 73, 73, 68, 165, 79, 79, 79, 79, 153, 120,
+        79, 85, 85, 85, 154, 89, 84, 225, 133, 160, 131, 97, 132, 134, 145, 135, 138, 130, 136, 137, 141, 161, 140, 139, 100, 164, 149, 162,
+        147, 111, 148, 246, 111, 151, 163, 150, 129, 121, 116, 152, 65, 97, 65, 97, 65, 97, 67, 99, 67, 99, 67, 99, 67, 99, 68, 100,
+        68, 100, 69, 101, 69, 101, 69, 101, 69, 101, 69, 101, 71, 103, 71, 103, 71, 103, 71, 103, 72, 104, 72, 104, 73, 105, 73, 105,
+        73, 105, 73, 105, 73, 105, 73, 105, 74, 106, 75, 107, 107, 76, 108, 76, 108, 76, 108, 76, 108, 76, 108, 78, 110, 78, 110, 78,
+        110, 63, 78, 110, 79, 111, 79, 111, 79, 111, 79, 111, 82, 114, 82, 114, 82, 114, 83, 115, 83, 115, 83, 115, 83, 115, 84, 116,
+        84, 116, 84, 116, 85, 117, 85, 117, 85, 117, 85, 117, 85, 117, 85, 117, 87, 119, 89, 121, 89, 90, 122, 90, 122, 90, 122, 115};
+    if (c >= 0xA0 && c < 0x180) return lat[c - 0xA0];
+    return c >= 0x2010 && c <= 0x2015 ? '-' : c >= 0x2000 && c <= 0x200A ? ' ' : c == 0x2212 ? '-' : c == 0x2032 ? 39 : '?';
 }
 static void gcell(Term *t, int c) {
     if (t->x >= TC - 1) { if (t->up) { t->up--; t->x = 0; } else tnl(t); }
@@ -259,7 +269,7 @@ static void cmd_help(void) {
         "  \x01" "4init\x01" "0     launchctl list|start|stop|print|unload|load <label>\n"
         "           tinit list|start|stop|status|disable|enable <unit>\n"
         "  \x01" "4programs\x01" "0 run <file> [args], ./<file>, or a name from /Programs (Linux, Windows, Mac)\n"
-        "  \x01" "4network\x01" "0  ifconfig  netstat  ping [-c n] <host>  nslookup <name>  fetch <address>  web <address>\n"
+        "  \x01" "4network\x01" "0  wifi  ifconfig  netstat  ping [-c n] <host>  nslookup <name>  fetch <address>  web <address>\n"
         "           serve <port> [folder]  broadcast on|off\n"
         "  \x01" "4files\x01" "0    ls  cd  pwd  cat  echo [text > file]  mkdir  touch  rm  disks  sync\n"
         "  \x01" "4desktop\x01" "0  open <app> [file]  apps  style <name>  wallpaper <0-4>  notify <text>\n"
@@ -387,6 +397,21 @@ static void run_line(char *line) {
     } else if (!scmp(c, "exit")) { if (ot) for (int i = 0; i < MAXW; i++) if (wins[i].used && wins[i].st == ot) { win_close(&wins[i]); ot = 0; return; } }
     else if (!scmp(c, "reboot")) reboot();
     else if (!scmp(c, "update")) { char b[120]; if (ac > 1 && !scmp(av[1], "check")) upd_check(); upd_describe(b, sizeof b); outf("Tandem " TANDEM_VERSION ". %s\n", b); if (ac < 2) out("update check asks GitHub; Settings > Updates installs it.\n"); }
+    else if (!scmp(c, "touchbar")) {
+        if (ac > 1 && (!scmp(av[1], "find") || !scmp(av[1], "keys"))) { Sb s = {0}; tb_find(&s, av[1][0] == 'k'); if (s.b) { out(s.b); if (hw_save(s.b, s.n)) out("Saved as TANDEM/HARDWARE.TXT.\n"); } kfree(s.b); }
+        else if (ac > 1 && !scmp(av[1], "wake")) { Sb s = {0}; tb_wake(&s); if (s.b) { out(s.b); hw_save(s.b, s.n); } kfree(s.b); }
+        else if (ac > 1 && !scmp(av[1], "sleep")) { tb_sleep(); out("The Touch Bar is off, and the T2 is back with the firmware's driver.\n"); }
+        else if (ac > 2 && !scmp(av[1], "star")) out(tb_star(!scmp(av[2], "nothing") ? "" : av[2]) ? "The star button is set.\n" : "There's no app with that name.\n");
+        else out("touchbar star APP   what the star button opens, for example: touchbar star notes\ntouchbar find       looks for a MacBook's Touch Bar\ntouchbar wake       turns on the Touch Bar of a MacBook Pro with a T2 chip\ntouchbar sleep      turns it off again\n");
+    } else if (!scmp(c, "startkernel") || !scmp(c, "startkernal")) {                                    /* for development: only by a person at this computer */
+        int f = ac > 1 ? fs_resolve(av[1], *cwd) : -1;
+        if (osb || agent_input) out("Only the keyboard of this computer can do that.\n");
+        else if (f <= 0 || fs[f].dir || fs[f].len < 4096) out("usage: startkernel FILE   (a TKX64.EFI)\n");
+        else { kernel_start((u8 *)fs[f].data, (u32)fs[f].len); out("This computer didn't accept it.\n"); }
+    }
+    else if (!scmp(c, "guard")) guard_cmd(ac, av, osb || agent_input, out);
+    else if (!scmp(c, "battery")) { Sb s = {0}; bat_report(&s); if (s.b) out(s.b); kfree(s.b); }
+    else if (!scmp(c, "wifi")) wifi_cmd(ac, av, argrest, out);
     else if (!scmp(c, "hardware")) {
         Sb s = {0}; int wf = ac > 1 && !scmp(av[1], "wifi");
         if (!wf) hw_report(&s); else { hw_report(&s); hw_save(s.b, s.n); int at = s.n; hw_wifi(&s); if (s.b) out(s.b + at); }      /* saved before touching the chip, in case that hangs */
@@ -476,6 +501,11 @@ static void term_open(Win *w, const char *arg) {
     if (arg) { char l[TC]; scpy(l, arg, sizeof l); tput(t, l); tnl(t); run_line(l); if (ot && !ot->run && !ot->net) prompt(ot); }
     ot = 0;
 }
+static void hide_pass(char *s) {                                             /* "wifi 2 password" and "wifi join name password": the password shows as stars */
+    if (!starts(s, "wifi ") || s[5] < '0' || s[5] > '9') return;
+    for (s += 5; *s && *s != ' '; s++) ;
+    for (; *s; s++) if (*s != ' ') *s = '*';
+}
 static void term_draw(Win *w, int ox, int oy, int cw, int ch) {
     Term *t = w->st;
     rect(ox, oy, cw, ch, 0x16141B);
@@ -493,7 +523,7 @@ static void term_draw(Win *w, int ox, int oy, int cw, int ch) {
     }
     int cy = oy + 5 + (t->n - 1 - t->up - st) * 16;
     char inl[TC + 1];
-    scpy(inl, t->in, sizeof inl);
+    scpy(inl, t->in, sizeof inl); hide_pass(inl);
     text(ox + 8 + t->x * 8, cy, inl, 0xFFFFFF);
     if ((ticks / 50) % 2 || w != win_focused()) rect(ox + 8 + (t->x + t->il) * 8, cy + 2, 8, 13, w == win_focused() ? 0xD97757 : 0x55505C);
 }
@@ -503,9 +533,9 @@ static void term_key(Win *w, int k) {
     if (t->net) { if (k == (K_CTRL | 'c')) { tput(t, "^C"); tnl(t); netcmd_stop(t->net, 0); } return; }
     if (k == '\n') {
         t->in[t->il] = 0;
-        tput(t, t->in);
+        { char sh[TC]; scpy(sh, t->in, sizeof sh); hide_pass(sh); tput(t, sh); }
         tnl(t);
-        if (t->il) { scpy(t->hist[t->nh % 8], t->in, TC); t->nh++; }
+        if (t->il && !starts(t->in, "wifi ")) { scpy(t->hist[t->nh % 8], t->in, TC); t->nh++; }
         t->hp = t->nh;
         char line[TC];
         scpy(line, t->in, sizeof line);

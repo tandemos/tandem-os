@@ -10,7 +10,7 @@ If there is a newer version, press **Update**, then **Restart**:
 - **Started from a USB stick** with only Tandem on it: the stick is rewritten.
 - **Started from a disc**: it can't be changed. Download the new `tandem.iso`.
 
-Networking needs a cable. Tandem 1.0 has no updater: write 1.1 to a stick by hand, and use **Update, keep files** in
+Networking needs a cable, or one of the Macs in [WIFI.md](WIFI.md). Tandem 1.0 has no updater: write 1.1 to a stick by hand, and use **Update, keep files** in
 Install Tandem if it is on a disk.
 
 ## What is checked

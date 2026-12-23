@@ -635,6 +635,7 @@ static u64 rm(Guest *g, Thr *t, const char *p, int dir) {
     if (n <= 0) return seterr(g, t, 2);
     if (dir >= 0 && fs[n].dir != dir) return seterr(g, t, dir ? 20 : 21);
     if (fs[n].dir) for (int i = 1; i < MAXF; i++) if (fs[i].used && fs[i].parent == n) return seterr(g, t, 39);
+    if (guard_deny(g->name, n)) return seterr(g, t, 13);
     fs_del(n);
     return 0;
 }
@@ -648,6 +649,7 @@ F(rename) {
     int n = g_path(g, a, 0, 0), m = g_path(g, b, 0, 0);
     if (n <= 0) return seterr(g, t, 2);
     if (n == m) return 0;
+    if (guard_deny(g->name, n) || (m > 0 && guard_deny(g->name, m))) return seterr(g, t, 13);
     if (m > 0) fs_del(m);
     m = g_mk(g, b, 0);
     if (m < 0) return seterr(g, t, -m);

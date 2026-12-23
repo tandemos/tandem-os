@@ -27,8 +27,8 @@ Use it at home, not on public or shared networks, or switch it off. An allowed a
 
 ## Wireless?
 
-The broadcast reaches everything on your network, Wi-Fi devices included. Tandem itself has to be on a cable: it has no
-Wi-Fi or Bluetooth driver.
+The broadcast reaches everything on your network, Wi-Fi devices included. Tandem itself needs a cable, or one of the
+Macs in [WIFI.md](WIFI.md). It has no Bluetooth driver.
 
 ## Virtual machines
 

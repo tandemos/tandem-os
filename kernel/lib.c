@@ -146,6 +146,9 @@ static HB *heap;
 static u32 heap_sz;
 void heap_init(uptr start, uptr end) {
     start = (start + 15) & ~(uptr)15;
+#ifdef TEST_JUNK                          /* for tests: memory full of leftovers, like a real computer's */
+    for (u32 *p = (u32 *)start, s = 1; (uptr)p < end && (uptr)p < start + (160u << 20); p++) *p = s = s * 1664525 + 1013904223;
+#endif
     heap = (HB *)start;
     heap->size = (u32)(end - start - sizeof(HB));
     heap->free = 1;

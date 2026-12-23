@@ -28,3 +28,5 @@ u64 werr(Guest *g, Thr *t, u32 code);                    /* SetLastError(code), 
 extern const Sym user_syms[];
 u64 win_res(Guest *g, u64 type, u64 name, u32 *size);    /* integer ids only; address of the data or 0 */
 void winui_free(Guest *g);
+int wu_dc(Guest *g, u64 dc);                             /* the window a device context draws on, or -1 */
+u32 *wu_area(Guest *g, int wn, int *cw, int *ch, int *x, int *y, int *w, int *h, int *gwn);   /* its place on the picture of the whole window */

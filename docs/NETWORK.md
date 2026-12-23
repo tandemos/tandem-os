@@ -27,7 +27,7 @@ firmware or CPU generator mixed with timing (`rand_bytes`).
 
 ## Limits
 
-- No Wi-Fi: firmware almost never has a driver for it. Use a cable or a USB Ethernet adapter the firmware knows.
+- Wi-Fi only on the Macs in [WIFI.md](WIFI.md). Elsewhere, use a cable or a USB Ethernet adapter the firmware knows.
 - No IPv6, no firewall. The only thing listening by itself is the [agent port](AGENTS.md), which asks before letting anyone in; you can switch it off. The BIOS version has no networking.
 - Web shows text only: no pictures, CSS, JavaScript, forms or logins.
 

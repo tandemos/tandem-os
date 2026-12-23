@@ -5,13 +5,18 @@ no Linux, no BSD and no GRUB. It boots from a `.iso` or USB stick on UEFI and BI
 
 ![The Tandem desktop](docs/desktop.png)
 
-> A hobby project, tested in virtual machines only. Don't rely on it for anything important.
+> A hobby project. It is tested in virtual machines, and it runs on one real computer so far, a 2019 MacBook Pro.
+> Don't rely on it for anything important.
+>
+> The code here is ahead of the [latest release](https://github.com/tandemos/tandem-os/releases/latest) and isn't fully tested.
+
+Website: https://tandem-os.jdj212223.workers.dev
 
 ## Runs on
 
 | Target | Boot path | Tested |
 |---|---|---|
-| x86-64 UEFI PCs, Intel Macs | USB stick → CCL → Tandem (UEFI-hosted, USB input) | QEMU + OVMF, USB-only input |
+| x86-64 UEFI PCs, Intel Macs | USB stick → CCL → Tandem (UEFI-hosted, USB input) | QEMU + OVMF, USB-only input; a 2019 13-inch MacBook Pro |
 | ARM64 UEFI machines | USB stick → CCL (ARM64) → Tandem (ARM64) | QEMU virt + AAVMF on Apple's hypervisor (M1) |
 | Apple silicon Macs | Asahi m1n1 + U-Boot (UEFI) → CCL → Tandem | via the ARM64 path; not on a real Mac yet |
 | BIOS PCs / VMs | ISO → TandemBoot → bare-metal TK | QEMU |
@@ -72,6 +77,9 @@ UEFI builds also run 64-bit Linux, Windows and Mac programs, including simple wi
 ones. Put your own in `programs/mine/` and rebuild. What works and what doesn't:
 [docs/PROGRAMS.md](docs/PROGRAMS.md).
 
+OpenGL 1.1 works for Windows programs. The processor draws it, so it suits small 3D programs; there is no Vulkan and there
+are no shaders. `tools/gltest/run.sh` compares it with the Mac's own OpenGL.
+
 ## Networking
 
 Wired internet through Tandem's own TCP/IP stack, a text web browser with HTTPS, `ping`, `fetch` and more:
@@ -129,16 +137,18 @@ Agents can pick an entry over the serial port: the firmware feeds COM1 into the 
 
 ### XNU bring-up status
 
-XNU boots from CCL to about here (serial log, `-v serial=3`):
+XNU boots from CCL to about here:
 
-- `kprintf initialized`, `Darwin Kernel Version 25.0.0`, `Physical memory`, SMEP enabled
-- framebuffer console initialised, pmap and VM page bootstrap, `VM bootstrap done`
+- memory, zones and VM set up, CPU and APIC identified, scheduler and IPC subsystems running
+- its first kernel thread starts (`kernel_bootstrap_thread`)
 
-It then faults while the zone allocator grows its first zones: one `vm_page` pointer is packed as an
-out-of-range `vm_pages` array index. That is still under investigation.
+It then panics in `kmem_crypto_init`: it needs corecrypto, Apple's encryption module, which isn't part of the XNU source.
+With a serial port the log goes there; without one (a Mac) it is on the screen.
 
-Two small patches in `xnu/patches/tandem-xnu.patch` let XNU run here:
+Three small patches in `xnu/patches/tandem-xnu.patch` let XNU run here:
 
+- `kalloc.c`: the list of zones for one size had 32 places, and a kernel without kexts needs 33. The last one landed
+  on the zone counts next to it, so XNU made thousands of zones and wrote over `vm_pages`.
 - `tsc.c` takes the TSC frequency from CCL (QEMU's clock MSRs read as zero).
 - `kalloc.c` accepts a bare kernel instead of a Boot Kernel Collection.
 
@@ -172,7 +182,9 @@ from 2013.
 - Tandem apps and daemons are built-in kernel tasks, scheduled cooperatively. Foreign programs run inside an interpreter, which also keeps them away from the kernel's memory.
 - On real machines Tandem is UEFI-hosted: it uses the firmware's display, USB input, clock and serial drivers rather than its own.
 - Files live in memory. They are kept only when Tandem is [installed on a disk](docs/INSTALL.md), up to 64 MB.
-- There is no Wi-Fi and no sound.
+- There is no sound. Wi-Fi works on one MacBook Pro model so far, with files from your own macOS: [docs/WIFI.md](docs/WIFI.md).
+- `touchbar wake` (T2 Macs) is an experiment: on a real MacBook it froze the keyboard and trackpad until the power was cut.
+- The antivirus, [Guard](docs/GUARD.md), only knows malware that is on its list.
 
 ## License
 

@@ -82,8 +82,8 @@ while time.time() - t0 < 90:
         if c: buf += c
     except socket.timeout:
         pass
-    if not sent and b"menu: 1 Tandem" in buf:
-        time.sleep(0.4); ser.sendall(b"2"); sent = True
+    if not sent and b"menu:" in buf:
+        time.sleep(0.4); ser.sendall(b"3"); sent = True
     if b"jumping to XNU" in buf:
         break
 g = Gdb()

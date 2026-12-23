@@ -34,7 +34,7 @@ A program that needs something missing stops with a message that names it.
 The interpreter is much slower than the real CPU. x87 (`long double`) maths uses 64-bit precision, so
 its last digit can differ.
 
-Mac programs run on this layer, not on the XNU kernel in `xnu/`: XNU still crashes during its own start-up,
+Mac programs run on this layer, not on the XNU kernel in `xnu/`: XNU still panics during its own start-up,
 and it wouldn't bring Cocoa, which Apple doesn't publish.
 
 ## Samples (`programs/`)

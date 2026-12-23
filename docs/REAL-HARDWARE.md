@@ -16,9 +16,10 @@ On real machines Tandem runs **UEFI-hosted**: the firmware's drivers handle the 
 USB keyboard and mouse, the clock and the timer. So it works without PS/2, a legacy PIT/PIC or
 a serial port, none of which modern laptops have.
 
-> Status: tested in QEMU only. That covers a UEFI PC with USB-only input, and an ARM64 UEFI machine
-> on Apple's hypervisor on an M1. Real machines have firmware quirks; if one misbehaves, the
-> serial log or a photo of the screen is what to look at.
+> Status: runs on a 2019 13-inch MacBook Pro (MacBookPro15,2). Everything else is tested in QEMU only. That covers a UEFI PC with USB-only input, and an ARM64 UEFI machine
+> on Apple's hypervisor. On the first real machine, a 2019 MacBook Pro, 1.1.2 started and then crashed inside Apple's
+> firmware. Since 1.1.3 every risky talk with the firmware is a step that can fail: on x86-64 Tandem skips a step that
+> crashes, shows which one, and goes on. A photo of that screen is the best bug report.
 
 ## 1. Write the USB stick
 
@@ -64,7 +65,7 @@ On very dense screens (Retina MacBooks, 4K) Tandem draws everything at twice the
 
 Type `hardware save` in the Terminal. It writes a list of what is in the computer to `TANDEM/HARDWARE.TXT` on the
 stick, without serial numbers or full network addresses. That list is what writing a driver starts from.
-`hardware wifi` also asks a Broadcom Wi-Fi chip which one it is (there is no Wi-Fi driver yet).
+`hardware wifi` also asks a Broadcom Wi-Fi chip which one it is.
 
 ## If it crashes
 
@@ -79,7 +80,7 @@ on purpose. It can't catch everything: if the picture just freezes, or the scree
 - **Tandem OS**: the normal choice everywhere.
 - **Tandem OS (legacy bare metal)**: x86 only. The 32-bit kernel drives the hardware directly
   (PS/2, PIT, COM1). Use it on old PCs or VMs.
-- **XNU**: x86 only and experimental. It boots Apple's open-source kernel partway, then crashes in early VM setup.
+- **XNU**: x86 only and experimental. It boots Apple's open-source kernel partway, then stops with a panic on the screen: it needs Apple's encryption module, which isn't open source.
 
 In Tandem, **F1** opens the launcher (UEFI keyboards have no Super key). Everything else works
 as in the VM.

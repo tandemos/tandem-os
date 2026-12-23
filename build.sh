@@ -15,7 +15,7 @@ CFLAGS="--target=i686-elf -ffreestanding -fno-builtin -nostdlib -fno-stack-prote
 rm -rf build && mkdir -p build/obj build/iso/boot
 nasm -f elf32 kernel/entry.asm -o build/obj/0entry.o
 for f in kernel/*.c; do
-  case "$f" in kernel/wasm.c|kernel/apphost.c|kernel/net.c|kernel/netcmd.c|kernel/web.c|kernel/agentnet.c|kernel/png.c|kernel/update.c) continue ;; esac   # app runtime: UEFI builds only
+  case "$f" in kernel/wasm.c|kernel/apphost.c|kernel/net.c|kernel/netcmd.c|kernel/web.c|kernel/agentnet.c|kernel/png.c|kernel/update.c|kernel/touchbar.c|kernel/guard.c) continue ;; esac   # app runtime: UEFI builds only
   clang $CFLAGS -c "$f" -o "build/obj/$(basename "${f%.c}").o"
 done
 $LLD -m elf_i386 -T kernel/link.ld --oformat binary -o build/kernel.bin build/obj/*.o
@@ -31,7 +31,7 @@ printf 'Tandem OS 1.0 "Clawd" - boot this disc on a BIOS/legacy PC or in QEMU.\n
 build_efi_kernel() {  # $1 clang arch, $2 lld machine, $3 output
   local o=build/efi/$1; mkdir -p $o
   local pids=() extra=""; [ $1 = x86_64 ] && extra="-mno-red-zone"; extra="$extra $DV"
-  for f in lib gfx proc ui apps agent main wasm apphost net netcmd web agentnet png update; do
+  for f in lib gfx proc ui apps agent main wasm apphost net netcmd web agentnet png update touchbar guard; do
     clang --target=$1-unknown-windows -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -fshort-wchar \
       -O2 -std=gnu11 -fno-math-errno -Wall -Wno-unused-parameter -Wno-sign-compare -Wno-missing-field-initializers \
       -Wno-logical-op-parentheses -mno-stack-arg-probe $extra -Ikernel -Ibuild/ccl -c kernel/$f.c -o $o/$f.o
@@ -44,6 +44,10 @@ build_efi_kernel() {  # $1 clang arch, $2 lld machine, $3 output
     -O2 -std=gnu11 -Wall -Wno-unused-parameter -Wno-sign-compare -mno-stack-arg-probe $extra -Ikernel -c kernel/efi/trap.c -o $o/trap.o
   clang --target=$1-unknown-windows -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -fshort-wchar \
     -O2 -std=gnu11 -Wall -Wno-unused-parameter -Wno-sign-compare -mno-stack-arg-probe $extra -Ikernel -c kernel/efi/probe.c -o $o/probe.o
+  clang --target=$1-unknown-windows -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -fshort-wchar \
+    -O2 -std=gnu11 -Wall -Wno-unused-parameter -Wno-sign-compare -mno-stack-arg-probe $extra -Ikernel -c kernel/efi/wifi.c -o $o/wifi.o
+  clang --target=$1-unknown-windows -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -fshort-wchar \
+    -O2 -std=gnu11 -Wall -Wno-unused-parameter -Wno-sign-compare -mno-stack-arg-probe $extra -Ikernel -c kernel/efi/tbhw.c -o $o/tbhw.o
   for f in kernel/compat/*.c; do
     clang --target=$1-unknown-windows -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -fshort-wchar \
       -O2 -std=gnu11 -fno-math-errno -Wall -Wno-unused-parameter -Wno-sign-compare -Wno-missing-field-initializers -Wno-unused-function \
@@ -77,6 +81,7 @@ if [ "${NO_CCL:-}" != 1 ]; then
   if [ -f $K ]; then security find-certificate -a -p $K > build/etc/ssl/cert.pem
   else for c in /etc/ssl/cert.pem /etc/ssl/certs/ca-certificates.crt; do [ -f $c ] && cp $c build/etc/ssl/cert.pem && break; done; fi
   FILES="$FILES TANDEM/ETC=build/etc"
+  [ -f wifi/CHIP.TRX ] && FILES="$FILES TANDEM/WIFI=wifi"        # your Mac's own Wi-Fi files, see docs/WIFI.md
   [ -n "${TANDEM_EXTRA:-}" ] && FILES="$FILES TANDEM/PROGRAMS=$TANDEM_EXTRA"
   [ -n "$(ls programs/mine)" ] && FILES="$FILES TANDEM/PROGRAMS=programs/mine"
   mkdir -p build/iso/EFI

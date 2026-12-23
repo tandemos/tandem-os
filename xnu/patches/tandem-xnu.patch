@@ -31,7 +31,7 @@ index 3addcb6..5ee4a21 100644
  	case CPUFAMILY_INTEL_KABYLAKE:
  	case CPUFAMILY_INTEL_ICELAKE:
 diff --git a/osfmk/kern/kalloc.c b/osfmk/kern/kalloc.c
-index 5c0d35a..2a37215 100644
+index 5c0d35a..da30b14 100644
 --- a/osfmk/kern/kalloc.c
 +++ b/osfmk/kern/kalloc.c
 @@ -1115,9 +1115,11 @@ kalloc_type_view_parse(const kalloc_type_variant_t type)
@@ -61,3 +61,16 @@ index 5c0d35a..2a37215 100644
  
  		while (cur < end) {
  			uint64_t kext_text_sz = 0;
+@@ -1732,7 +1735,11 @@ kalloc_type_init_sig_eq(
+ }
+ 
+ #ifndef __BUILDING_XNU_LIB_UNITTEST__
+-#define KT_ZONES_FOR_SIZE_SIZE 32
++/*
++ * Tandem OS: was 32. A kernel without kexts has fewer types, so more of the budget goes to each
++ * size: size 32 gets 32 zones, and with the shared zone that is 33, one past the end.
++ */
++#define KT_ZONES_FOR_SIZE_SIZE 64
+ #else /* __BUILDING_XNU_LIB_UNITTEST__ */
+ /* different init sequence in unit-test requires a bigger buffer in the kalloc zones initialization */
+ #define KT_ZONES_FOR_SIZE_SIZE 35

@@ -82,6 +82,7 @@ int prog_start(int n, const char *args, int cwd, void (*out)(void *, const char 
     perr[0] = 0;
     for (int i = 0; i < MAXRUN; i++) if (!runs[i].g) { r = &runs[i]; break; }
     if (!r) { scpy(perr, "Too many programs are running.", sizeof perr); return 0; }
+    if (!guard_start(n, perr, sizeof perr)) return 0;
     fs_path(n, path, sizeof path);
     Guest *g = g_new(fs[n].name, cwd);
     if (!g) { scpy(perr, "There is not enough memory.", sizeof perr); return 0; }

@@ -266,6 +266,11 @@ void boot_log(const char *s);
 void panic_screen(const char *what, const char *detail);   /* doesn't return */
 void panic_plain(void);
 extern int panicking;
+int boot_step(const char *name, void (*fn)(void));              /* a startup step; 0 if the firmware crashed in it and it was given up */
+int guard(const char *name, void (*fn)(void *), void *arg);
+void step_report(void);
+int step_skips(void);
+const char *step_skip(int i);
 
 /* ---- apphost.c (UEFI builds): Tandem apps (.tap = manifest + WebAssembly + assets) ---- */
 int tapp_install(const u8 *pkg, u32 len, const char *origin);
@@ -333,7 +338,38 @@ int upd_ready(void);
 void upd_describe(char *b, int n);
 /* ---- efi/probe.c (stubs in hw.c) ---- */
 void hw_report(Sb *o);
+int battery(int *st);                        /* percent or -1; st: 0 on battery, 1 plugged in, 2 charging */
+void bat_tick(void);
+void bat_report(Sb *o);
 void hw_wifi(Sb *o);
+/* ---- guard.c: Tandem Guard ---- */
+int guard_look(const u8 *d, u32 n, char *why, int wn);   /* 0 nothing found, 1 suspicious, 2 known malware */
+int guard_start(int n, char *why, int wn);               /* may this program start? */
+int guard_app(const u8 *d, u32 n, const char *name);
+int guard_deny(const char *prog, int n);                 /* 1: programs may not change this file or folder */
+int guard_locked(int n);
+void guard_cmd(int ac, char **av, int agent, void (*out)(const char *));
+void guard_register(void);
+void guard_icon(int x, int y, int s, u32 c);
+
+/* ---- touchbar.c ---- */
+#define TBW 1004
+#define TBH 30
+void tb_register(void);
+void tb_draw(int ox, int oy);
+void tb_press(int x);
+void tb_osd(void);
+int tb_star(const char *key);
+void tb_find(Sb *o, int keys);                             /* look for the real one; keys: ask it to show F-keys */
+void tb_wake(Sb *o);                                       /* power it up and draw on it */
+void tb_tick(void);
+void tb_sleep(void);
+void plat_key(int k);                                      /* input from a driver of ours */
+void plat_rel(int dx, int dy, int buttons);
+void plat_ptr_reset(void);                                 /* the firmware's mouse drivers went away or came back */
+u64 plat_ns(void);
+int kernel_start(const u8 *p, u32 n);                      /* switch to another Tandem; comes back only if that fails */
+void wifi_cmd(int ac, char **av, const char *rest, void (*out)(const char *));
 int hw_save(const char *s, int n);
 void plat_load_apps(void);              /* platform finds .tap packages and calls tapp_install */
 int tapp_count(void);

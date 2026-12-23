@@ -8,6 +8,8 @@ O=../build/programs; T=../build/obj/programs; rm -rf $O; mkdir -p $O $T
 dock() { echo "$1" >> $O/Dock.txt; }
 clang --target=x86_64-pc-windows-gnu -O2 -ffreestanding -fno-builtin -mno-stack-arg-probe -c win/paint.c -o $T/paint.obj
 ../tools/winlink.py $O/Paint.exe windows $T/paint.obj && dock "Paint.exe|Paint (Windows)|paint|2F7DD1"
+clang --target=x86_64-pc-windows-gnu -O2 -ffreestanding -fno-builtin -mno-stack-arg-probe -c win/clawd3d.c -o $T/clawd3d.obj
+../tools/winlink.py $O/Clawd3D.exe windows $T/clawd3d.obj && dock "Clawd3D.exe|Clawd 3D (Windows)|clawd3d|C4593A"
 if [ "$(uname)" = Darwin ]; then
   MC="clang -arch x86_64 -O2 -fobjc-arc -mmacosx-version-min=11.0 -Wno-unused"
   mkdir -p $O/Bubbles.app/Contents/MacOS

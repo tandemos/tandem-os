@@ -351,7 +351,7 @@ F(FindFirstFileW) { char p[256]; g_ws(g, t, A(0), p, 256); return ffirst(g, t, p
 F(FindFirstFileExW) { char p[256]; g_ws(g, t, A(0), p, 256); return ffirst(g, t, p, A(2), 1); }
 F(FindNextFileA) { Hn *x = hp(g, A(0)); return x ? fnext(g, t, x, A(1), 0) : 0; }
 F(FindNextFileW) { Hn *x = hp(g, A(0)); return x ? fnext(g, t, x, A(1), 1) : 0; }
-static u64 del(Guest *g, Thr *t, const char *p, int dir) { int n = g_path(g, p, 0, 0); if (n <= 0) { werr(g, t, 2); return 0; } if (fs[n].dir != dir) { werr(g, t, dir ? 267 : 5); return 0; } if (dir) for (int i = 1; i < MAXF; i++) if (fs[i].used && fs[i].parent == n) { werr(g, t, 145); return 0; } fs_del(n); return 1; }
+static u64 del(Guest *g, Thr *t, const char *p, int dir) { int n = g_path(g, p, 0, 0); if (n <= 0) { werr(g, t, 2); return 0; } if (fs[n].dir != dir) { werr(g, t, dir ? 267 : 5); return 0; } if (dir) for (int i = 1; i < MAXF; i++) if (fs[i].used && fs[i].parent == n) { werr(g, t, 145); return 0; } if (guard_deny(g->name, n)) { werr(g, t, 5); return 0; } fs_del(n); return 1; }
 F(DeleteFileA) { char p[256]; g_s(g, t, A(0), p, 256); return del(g, t, p, 0); }
 F(DeleteFileW) { char p[256]; g_ws(g, t, A(0), p, 256); return del(g, t, p, 0); }
 F(RemoveDirA) { char p[256]; g_s(g, t, A(0), p, 256); return del(g, t, p, 1); }
@@ -361,6 +361,7 @@ F(CreateDirW) { char p[256]; g_ws(g, t, A(0), p, 256); int r = g_mk(g, p, 1); re
 static u64 mv(Guest *g, Thr *t, const char *a, const char *b, int over) {
     int n = g_path(g, a, 0, 0), m = g_path(g, b, 0, 0);
     if (n <= 0) { werr(g, t, 2); return 0; }
+    if (m != n && (guard_deny(g->name, n) || (m > 0 && guard_deny(g->name, m)))) { werr(g, t, 5); return 0; }
     if (m > 0 && m != n) { if (!over) { werr(g, t, 183); return 0; } fs_del(m); }
     if (m == n) return 1;
     if ((m = g_mk(g, b, 0)) < 0) return wfail(g, t, m, 0);
@@ -372,7 +373,7 @@ static u64 mv(Guest *g, Thr *t, const char *a, const char *b, int over) {
 F(MoveFileA) { char a[256], b[256]; g_s(g, t, A(0), a, 256); g_s(g, t, A(1), b, 256); return mv(g, t, a, b, 0); }
 F(MoveFileW) { char a[256], b[256]; g_ws(g, t, A(0), a, 256); g_ws(g, t, A(1), b, 256); return mv(g, t, a, b, 0); }
 F(MoveFileExW) { char a[256], b[256]; g_ws(g, t, A(0), a, 256); g_ws(g, t, A(1), b, 256); return mv(g, t, a, b, A(2) & 1); }
-static u64 cp(Guest *g, Thr *t, const char *a, const char *b, int noover) { int n = g_path(g, a, 0, 0), m = g_path(g, b, 0, 0); if (n <= 0 || fs[n].dir) { werr(g, t, 2); return 0; } if (m > 0 && noover) { werr(g, t, 80); return 0; } if (m <= 0) m = g_mk(g, b, 0); if (m < 0) return wfail(g, t, m, 0); fs_trunc(m, 0); fs_write(m, 0, fs[n].data, (u32)fs[n].len); return 1; }
+static u64 cp(Guest *g, Thr *t, const char *a, const char *b, int noover) { int n = g_path(g, a, 0, 0), m = g_path(g, b, 0, 0); if (n <= 0 || fs[n].dir) { werr(g, t, 2); return 0; } if (m > 0 && noover) { werr(g, t, 80); return 0; } if (m <= 0) m = g_mk(g, b, 0); if (m < 0) return wfail(g, t, m, 0); if (guard_deny(g->name, m)) { werr(g, t, 5); return 0; } fs_trunc(m, 0); fs_write(m, 0, fs[n].data, (u32)fs[n].len); return 1; }
 F(CopyFileA) { char a[256], b[256]; g_s(g, t, A(0), a, 256); g_s(g, t, A(1), b, 256); return cp(g, t, a, b, (int)A(2)); }
 F(CopyFileW) { char a[256], b[256]; g_ws(g, t, A(0), a, 256); g_ws(g, t, A(1), b, 256); return cp(g, t, a, b, (int)A(2)); }
 /* string results in the (size, buffer) style */
@@ -457,7 +458,7 @@ F(GetConsoleCP) { UN; return 65001; }
 F(GetACP) { UN; return 65001; }
 
 /* ---------------------------------------------------------------- process, modules, environment */
-static const char *mods[] = {"kernel32", "kernelbase", "ntdll", "user32", "gdi32", "msvcrt", "ucrtbase", "advapi32", "shell32", "shlwapi", "ole32", "comctl32", "comdlg32", "winmm", "ws2_32", "mswsock", "iphlpapi", "dnsapi", "bcryptprimitives", "version", "vcruntime140", "vcruntime140_1", "userenv", "uxtheme", "imm32", "dwmapi"};
+static const char *mods[] = {"kernel32", "kernelbase", "ntdll", "user32", "gdi32", "msvcrt", "ucrtbase", "advapi32", "shell32", "shlwapi", "ole32", "comctl32", "comdlg32", "winmm", "ws2_32", "mswsock", "iphlpapi", "dnsapi", "bcryptprimitives", "version", "vcruntime140", "vcruntime140_1", "userenv", "uxtheme", "imm32", "dwmapi", "opengl32", "glu32"};
 static u64 modh(const char *s) {
     char b[64];
     for (const char *p = s; *p; p++) if (*p == '\\' || *p == '/') s = p + 1;
@@ -737,7 +738,7 @@ static const Sym win_syms[] = {
     {0, 0}
 };
 u64 win_fn(Guest *g, const char *n) { return hostfn(g, n); }
-static HFn look(const char *n) { HFn f = g_sym(wsock_syms, n); if (!f) f = g_sym(sock_syms, n); if (!f) f = g_sym(win_syms, n); if (!f) f = g_sym(user_syms, n); if (!f) f = g_sym(libc_syms, n); return f; }
+static HFn look(const char *n) { HFn f = g_sym(wsock_syms, n); if (!f) f = g_sym(sock_syms, n); if (!f) f = g_sym(win_syms, n); if (!f) f = g_sym(user_syms, n); if (!f) f = g_sym(wgl_syms, n); if (!f) f = g_sym(gl_syms, n); if (!f) f = g_sym(libc_syms, n); return f; }
 
 /* ---------------------------------------------------------------- loader */
 static u64 putstr(Guest *g, const char *s, int wide) { int n = slen(s) + 1; u64 a = g_alloc(g, (u64)n * (wide ? 2 : 1)); for (int i = 0; i < n; i++) pk(g, a + i * (wide ? 2 : 1), (u8)s[i], wide ? 2 : 1); return a; }

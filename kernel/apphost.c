@@ -96,6 +96,7 @@ static void app_close(Win *w);
 int tapp_install(const u8 *data, u32 len, const char *origin) {
     if (ntaps >= 16 || napps >= MAXAPPS) return -1;
     if (len < 8 || memcmp(data, "TAP1", 4)) { klog("apps: %s is not a Tandem app", origin); return -1; }
+    if (!guard_app(data, len, origin)) return -1;
     TApp *t = &taps[ntaps];
     memset(t, 0, sizeof *t);
     t->pkg = kmalloc(len);

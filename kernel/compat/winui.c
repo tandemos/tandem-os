@@ -896,6 +896,12 @@ const Sym user_syms[] = {
     S("BeginPaint", BeginPaint), S("EndPaint", EndPaint), S("GetDC", GetDC), S("GetWindowDC", GetDC), S("ReleaseDC", ReleaseDC), S("DeleteDC", DeleteDC), S("CreateCompatibleDC", CreateCompatDC), S("CreateCompatibleBitmap", CreateCompatBmp), S("CreateDIBSection", CreateDIBSection), S("DeleteObject", DeleteObject), S("SelectObject", SelectObject), S("GetStockObject", GetStockObject), S("CreateSolidBrush", SolidBrush), S("CreateBrushIndirect", BrushInd), S("CreatePen", CreatePen), S("ExtCreatePen", ExtCreatePen), P("CreateFont", CreateFont), P("CreateFontIndirect", CreateFontInd), S("SetTextColor", SetTextColor), S("SetBkColor", SetBkColor), S("SetBkMode", SetBkMode), S("SetTextAlign", SetTextAlign), S("SetPixel", SetPixel), S("SetPixelV", SetPixel), S("GetPixel", GetPixel), S("MoveToEx", MoveTo), S("LineTo", LineTo), S("Polygon", Polygon), S("Polyline", Polyline), S("Rectangle", Rectangle), S("RoundRect", RoundRect), S("Ellipse", Ellipse), S("FillRect", FillRect), S("FrameRect", FrameRect), S("PatBlt", PatBlt), P("TextOut", TextOut), P("ExtTextOut", ExtTextOut), P("DrawText", DrawText), P("GetTextExtentPoint32", TextExtent), P("GetTextExtentPoint", TextExtent), P("GetTextMetrics", TextMetrics), S("GetDeviceCaps", DevCaps), S("BitBlt", BitBlt), S("StretchBlt", StretchBlt), S("TransparentBlt", TransparentBlt), S("GdiTransparentBlt", TransparentBlt), S("StretchDIBits", StretchDIBits), S("SetDIBitsToDevice", SetDIBitsToDev), S("SetDIBits", SetDIBits), P("GetObject", GetObject), P("LoadBitmap", LoadBitmap), S("IntersectClipRect", IntersectClip), S("SelectClipRgn", SelectClipRgn), S("CreateRectRgn", Fake), S("SaveDC", o), S("RestoreDC", o), S("SetStretchBltMode", o), S("SetROP2", o), S("SetMapMode", o), S("GdiFlush", o), S("DrawFocusRect", o), S("DrawEdge", o), S("SetBrushOrgEx", o),
     {0, 0}
 };
+int wu_dc(Guest *g, u64 h) { Dc *d = dp(g, h); return d && d->bmp < 0 && d->wn >= 0 && U->w[d->wn].used ? d->wn : -1; }
+u32 *wu_area(Guest *g, int i, int *cw, int *ch, int *x, int *y, int *w, int *h, int *gwn) {
+    if (!WS->ui || i < 0 || i >= NW || !U->w[i].used) return 0;
+    int top; org(g, i, x, y, &top); *w = U->w[i].w; *h = U->w[i].h; *gwn = U->w[top].gw;
+    return gw_canvas(g, *gwn, cw, ch);
+}
 void winui_free(Guest *g) {
     if (!WS->ui) return;
     for (int i = 0; i < NG; i++) kfree(U->g[i].px);

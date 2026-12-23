@@ -414,7 +414,7 @@ u64 linux_syscall(Guest *g, Thr *t) {
         return 0;
     }
     case 73: case 74: case 75: case 90: case 91: case 92: case 93: case 94: case 95: case 132: case 280: return nr == 95 ? 022 : 0;
-    case 76: g_s(g, t, a0, p, 256); r = g_path(g, p, 0, 0); if (r < 0) ERR(2); fs_trunc(r, (u32)a1); return 0;
+    case 76: g_s(g, t, a0, p, 256); r = g_path(g, p, 0, 0); if (r < 0) ERR(2); if (guard_deny(g->name, r)) ERR(13); fs_trunc(r, (u32)a1); return 0;
     case 77: { Fd *f = FDP(g, a0); if (!f || f->kind != FD_FILE) ERR(22); fs_trunc(f->node, (u32)a1); return 0; }
     case 78: case 217: return nr == 217 ? dents(g, t) : (u64)-38ll;
     case 79: fs_path(g->cwd, p, 200); g_puts(t, a0, p); return (u64)slen(p) + 1;
@@ -425,6 +425,7 @@ u64 linux_syscall(Guest *g, Thr *t) {
         int n = g_path(g, p, 0, 0), m = g_path(g, q, 0, 0);
         if (n <= 0) ERR(2);
         if (n == m) return 0;
+        if (guard_deny(g->name, n) || (m > 0 && guard_deny(g->name, m))) ERR(13);
         if (m > 0) fs_del(m);
         if ((m = g_mk(g, q, 0)) < 0) return (u64)(i64)m;
         int par = fs[m].parent;
@@ -442,6 +443,7 @@ u64 linux_syscall(Guest *g, Thr *t) {
         if (dir && !fs[n].dir) ERR(20);
         if (!dir && fs[n].dir) ERR(21);
         if (dir) for (int i = 1; i < MAXF; i++) if (fs[i].used && fs[i].parent == n) ERR(39);
+        if (guard_deny(g->name, n)) ERR(13);
         fs_del(n);
         return 0;
     }

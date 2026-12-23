@@ -12,6 +12,7 @@ void gfx_init(int w, int h) {
     W = w; H = h;
     bb = kmalloc(W * H * 4);
     wallbuf = kmalloc(W * H * 4);
+    for (int i = 0; i < W * H; i++) bb[i] = wallbuf[i] = 0x1A2030;           /* a real computer's memory is full of leftovers: they would show as colourful noise */
     real.bb = bb; real.W = W; real.H = H;
     front = 0;
     unclip();

@@ -388,6 +388,13 @@ void web_text(Win *w, Sb *o) { (void)w; (void)o; }
 /* ... and no disk driver. */
 void hw_report(Sb *o) { sb_add(o, "Needs the UEFI version of Tandem.\n"); }
 void hw_wifi(Sb *o) { hw_report(o); }
+void wifi_cmd(int ac, char **av, const char *r, void (*out)(const char *)) { (void)ac; (void)av; (void)r; out("Needs the UEFI version of Tandem.\n"); }
+void guard_register(void) { }
+void guard_icon(int x, int y, int s, u32 c) { (void)x; (void)y; (void)s; (void)c; }
+void guard_cmd(int ac, char **av, int agent, void (*out)(const char *)) { (void)ac; (void)av; (void)agent; out("Needs the UEFI version of Tandem.\n"); }
+int battery(int *st) { *st = 0; return -1; }
+void bat_tick(void) { }
+void bat_report(Sb *o) { hw_report(o); }
 int hw_save(const char *s, int n) { (void)s; (void)n; return 0; }
 int upd_auto = 1;
 void upd_tick(void) {}
@@ -403,3 +410,18 @@ int disk_sync(void) { return 0; }
 int disk_busy(void) { return 0; }
 int disk_live(void) { return 1; }
 void disk_describe(Sb *o) { sb_add(o, "Disks need the UEFI version of Tandem.\n"); }
+
+/* steps protect against UEFI firmware crashes; there is none here */
+int boot_step(const char *name, void (*fn)(void)) { (void)name; fn(); return 1; }
+void step_report(void) { }
+int step_skips(void) { return 0; }
+const char *step_skip(int i) { (void)i; return ""; }
+void tb_register(void) { }
+void tb_draw(int x, int y) { (void)x; (void)y; }
+void tb_osd(void) { }
+int tb_star(const char *k) { (void)k; return 0; }
+void tb_find(Sb *o, int k) { (void)k; hw_report(o); }
+int kernel_start(const u8 *p, u32 n) { (void)p; (void)n; return 0; }
+void tb_wake(Sb *o) { hw_report(o); }
+void tb_tick(void) { }
+void tb_sleep(void) { }

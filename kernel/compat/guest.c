@@ -37,6 +37,7 @@ Guest *g_new(const char *name, int cwd) {
 void g_free_all(Guest *g) {
     if (!g) return;
     if (g->ui) gw_freeall(g);
+    glapi_free(g);
     if (g->os_free) g->os_free(g);
     kfree(g->os_data);
     g_closeall(g);
@@ -391,7 +392,8 @@ int g_tty_ready(Guest *g) { return g->ieof || (g->raw ? g->ih != g->it : lines(g
 #define E_INVAL 22
 #define E_MFILE 24
 #define E_PIPE 32
-void fs_trunc(int n, u32 len) {
+void fs_trunc(int n, u32 len) {                                              /* these two are for programs only: the locked folders stay as they are */
+    if (guard_locked(n)) return;
     if ((int)len > fs[n].len) { fs_write(n, len, "", 0); return; }
     fs[n].len = (int)len;
     if (fs[n].data) fs[n].data[len] = 0;
@@ -399,7 +401,7 @@ void fs_trunc(int n, u32 len) {
 void fs_write(int n, u64 off, const void *d, u32 len) {
     FNode *f = &fs[n];
     u64 end = off + len;
-    if (end > (64u << 20)) return;
+    if (end > (64u << 20) || guard_locked(n)) return;
     if (!f->data || end + 1 > (u64)f->cap || f->cap == 0) {
         u32 nc = f->cap ? (u32)f->cap * 2 : 512;
         while (nc < end + 1) nc *= 2;
@@ -460,6 +462,7 @@ int g_mk(Guest *g, const char *p, int dir) {
     if (s) { b[s] = 0; Guest *gg = g; int os = gg->os; par = g_path(gg, b, 0, 0); (void)os; }
     if (par < 0 || !nm[0]) return -E_NOENT;
     if (!fs[par].dir) return -E_NOTDIR;
+    if (guard_deny(g->name, par) || (!par && (sieq(nm, "System") || sieq(nm, "etc") || sieq(nm, "Programs") || sieq(nm, "Applications") || sieq(nm, "Quarantine")))) return -13;
     int f = fs_new(par, nm, dir, dir ? 0 : "");
     return f < 0 ? -28 : f;
 }
@@ -480,6 +483,7 @@ int g_open(Guest *g, const char *p, int fl) {
     else if ((fl & 0300) == 0300) return -E_EXIST;
     if (fs[n].dir && (fl & 3)) return -E_ISDIR;
     if ((fl & 0200000) && !fs[n].dir) return -E_NOTDIR;
+    if ((fl & 01003) && guard_deny(g->name, n)) return -13;
     int f = g_newfd(g, fs[n].dir ? FD_DIR : FD_FILE);
     if (f < 0) return f;
     g->fd[f].node = n;

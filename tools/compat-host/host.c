@@ -14,6 +14,9 @@ int vsnprintf(char *, size_t, const char *, va_list);
 volatile u32 ticks;
 char cpu_vendor[13], cpu_brand[49];
 u32 mem_total, mem_top;
+int panicking, agent_input;
+void addhit(Win *w, int x, int y, int ww, int hh, int id) {}
+int hitat(Win *w, int x, int y) { return -1; }
 int style, wallp, app_runtime, launcher_open, clawd_on, redraw, mx, my, napps, boot_mode;
 App apps[MAXAPPS];
 Win wins[MAXW];

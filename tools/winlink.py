@@ -2,11 +2,11 @@
 """Link clang-made COFF objects into a Windows program without needing any Windows SDK.
    winlink.py out.exe console|windows obj...
 Makes one short import record per undefined function, picking the DLL from the lists below."""
-import os, struct, subprocess, sys, tempfile
+import os, re, struct, subprocess, sys, tempfile
 USER = """BeginPaint CreateWindowExA CreateWindowExW DefWindowProcA DefWindowProcW DestroyWindow DispatchMessageA DispatchMessageW DrawTextA EndPaint FillRect FrameRect GetClientRect GetDC GetDlgItem GetKeyState GetAsyncKeyState GetMessageA GetMessageW GetSysColorBrush GetWindowTextA GetWindowTextW InvalidateRect KillTimer LoadCursorA LoadIconA MessageBoxA MessageBoxW MoveWindow PeekMessageA PostMessageA PostQuitMessage RegisterClassA RegisterClassExA RegisterClassExW ReleaseCapture ReleaseDC SendMessageA SetCapture SetFocus SetTimer SetWindowTextA ShowWindow TranslateMessage UpdateWindow wsprintfA DialogBoxIndirectParamA EndDialog SetDlgItemTextA GetDlgItemTextA""".split()
 GDI = """BitBlt CreateCompatibleBitmap CreateCompatibleDC CreateDIBSection CreateFontA CreatePen CreateSolidBrush DeleteDC DeleteObject Ellipse GetStockObject LineTo MoveToEx Polygon Rectangle RoundRect SelectObject SetBkMode SetBkColor SetPixel SetTextColor StretchDIBits TextOutA""".split()
-KERNEL = """ExitProcess GetModuleHandleA GetStdHandle WriteFile WriteConsoleA ReadFile GetTickCount Sleep CreateFileA CloseHandle GetLastError CreateThread WaitForSingleObject InitializeCriticalSection EnterCriticalSection LeaveCriticalSection GetCommandLineA SetConsoleTextAttribute GetProcAddress LoadLibraryA CreateEventA SetEvent RaiseException AddVectoredExceptionHandler QueryPerformanceCounter QueryPerformanceFrequency FindFirstFileA FindNextFileA FindClose VirtualAlloc GetConsoleMode DeleteFileA""".split()
-def dll(n): return "USER32.dll" if n in USER else "GDI32.dll" if n in GDI else "KERNEL32.dll" if n in KERNEL else "msvcrt.dll"
+KERNEL = """ExitProcess GetModuleHandleA GetStdHandle WriteFile WriteConsoleA ReadFile GetTickCount Sleep CreateFileA CloseHandle GetLastError CreateThread WaitForSingleObject InitializeCriticalSection EnterCriticalSection LeaveCriticalSection GetCommandLineA SetConsoleTextAttribute GetProcAddress LoadLibraryA CreateEventA SetEvent RaiseException AddVectoredExceptionHandler QueryPerformanceCounter QueryPerformanceFrequency FindFirstFileA FindNextFileA FindClose VirtualAlloc GetConsoleMode DeleteFileA MoveFileA CopyFileA CreateDirectoryA""".split()
+def dll(n): return "OPENGL32.dll" if re.match("gl[A-Z]|wgl", n) and not n.startswith("glu") else "GLU32.dll" if n.startswith("glu") else "GDI32.dll" if n in ("SwapBuffers", "ChoosePixelFormat", "SetPixelFormat") else "USER32.dll" if n in USER else "GDI32.dll" if n in GDI else "KERNEL32.dll" if n in KERNEL else "msvcrt.dll"
 out, sub, objs = sys.argv[1], sys.argv[2], sys.argv[3:]
 here = os.path.dirname(os.path.abspath(__file__))
 und, defs = set(), set()

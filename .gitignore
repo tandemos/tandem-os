@@ -10,3 +10,6 @@ programs/mine/*
 !programs/mine/.gitkeep
 # the disk run.sh --disk installs on
 tandem-disk.img
+wifi/
+HARDWARE.TXT
+.wrangler/

@@ -5,9 +5,12 @@ void tandem_main(void) {
     klog("Tandem OS kernel " TANDEM_VERSION " \"Clawd\" on %s - %s", plat_name(), cpu_brand);
     fs_init();
     gui_register();
-    plat_load_apps();
+    boot_step("apps and programs", plat_load_apps);
     web_register();
-    disk_load();
+    guard_register();
+    if (W >= TBW + 40) tb_register();
+    boot_step("saved files", disk_load);
+    step_report();
 
     boot_menu();
     char b[160];
@@ -50,6 +53,8 @@ void tandem_main(void) {
         anet_tick();
         disk_tick();
         upd_tick();
+        tb_tick();
+        bat_tick();
         sched_run();
         { static int was; char ip[16]; int on = net_online(ip) == 1; if (on && !was) toast("Online", ip); if (on != was) { was = on; redraw = 1; } }
         if ((redraw && ticks - lastf >= 2) || ticks - lastf >= 25) {

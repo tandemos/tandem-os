@@ -73,6 +73,7 @@ static int wr(Bio *b, u32 id, u64 lba, const void *s, u64 n) {               /* 
 typedef struct { EFI_HANDLE h; Bio *io; u32 id, bs; u64 blocks, esp, fil, gap, gapn; int boot, tandem, gptok; char name[64], has[64], why[72]; } Disk;
 #define MAXD 8
 static Disk dk[MAXD];
+#define NPL 14
 static int ndk;
 
 static int dplen(const u8 *p) {                                              /* bytes before the end node; 0 if it makes no sense */
@@ -147,6 +148,25 @@ static int freespace(Bio *b, u32 id, u64 *at, u64 *len) {
     kfree(e); kfree(f);
     return ok;
 }
+/* line i of what is on the disk, in the order it lies there: partitions with name and size, and the unused stretches of 1 MB and more. 0 when there are no more. */
+static int partline(const u8 *e, u32 n, u32 bs, u64 last, int i, char *o, int on) {
+    static const struct { u32 t; const char *n; } K[] = {{0x7C3457EF, "macOS"}, {0x48465300, "Mac files"}, {0xEBD0A0A2, "Windows or data"}, {0xDE94BBA4, "Windows recovery"}, {0x0FC63DAF, "Linux"}, {0x4F68BCE3, "Linux"}, {0x44479540, "Linux"}, {0xE6D6D379, "Linux LVM"}, {0x0657FD6D, "Linux swap"}, {0xBC13C2FF, "Linux boot"}, {0xC12A7328, "Startup files (EFI)"}, {0xE3C9E316, "Windows reserved"}, {0x426F6F74, "Mac startup"}, {0x52637672, "Mac recovery"}};
+    u64 at = 0; int k = 0; char z[24];
+    for (;;) {
+        const u8 *b = 0; u64 s = last + 1;
+        for (u32 j = 0; j < n; j++) { const u8 *p = e + j * 128; u64 a = rd64(p + 32); if (rd32(p) && a >= at && a < s) { s = a; b = p; } }
+        if (s > at && (s - at) * bs >= MIB * 2 && k++ == i) { sizestr(z, sizeof z, (s - at) * bs); fmt(o, on, "%s   unused", z); return 1; }
+        if (!b) return 0;
+        if (k++ == i) {
+            char nm[37]; int l = 0; const char *t = "Unknown";
+            for (; l < 36; l++) { int c = b[56 + l * 2] | b[57 + l * 2] << 8; if (!c) break; nm[l] = c >= 32 && c < 127 ? (char)c : '?'; } nm[l] = 0;
+            for (int q = 0; q < (int)(sizeof K / sizeof K[0]); q++) if (K[q].t == rd32(b)) t = K[q].n;
+            sizestr(z, sizeof z, (rd64(b + 40) - s + 1) * bs); fmt(o, on, "%s   %s%s%s%s", z, t, l ? " \"" : "", nm, l ? "\"" : ""); return 1;
+        }
+        at = rd64(b + 40) + 1; if (at <= s) return 0;
+    }
+}
+static int parts(Disk *d, char o[][72], int max) { u32 n; int k = 0; u8 *e = d->bs == 512 || d->bs == 4096 ? gpt(d->io, d->id, &n) : 0; if (!e) return 0; while (k < max && partline(e, n, d->bs, d->io->m->LastBlock, k, o[k], 72)) k++; kfree(e); return k; }
 static void look(Disk *d) {                                                  /* what's on it, so nobody erases the wrong one */
     static const struct { u32 t; const char *n; } K[] = {{0x7C3457EF, "macOS"}, {0x48465300, "Mac files"}, {0xEBD0A0A2, "Windows or data"}, {0xDE94BBA4, "Windows"}, {0x0FC63DAF, "Linux"}, {0x4F68BCE3, "Linux"}, {0x44479540, "Linux"}, {0xE6D6D379, "Linux"}};
     u32 n;
@@ -674,8 +694,10 @@ void disk_describe(Sb *o) {
     if (st != 1) scan();
     for (int i = 0; i < ndk; i++) {
         sb_fmt(o, "%d  %s: %s%s%s", i + 1, dk[i].name, dk[i].has, dk[i].why[0] && dk[i].has[0] ? ". " : "", dk[i].why);
-        if (dk[i].gptok && !dk[i].boot && dk[i].gapn) { char z[24]; sizestr(z, sizeof z, dk[i].gapn * dk[i].bs); sb_fmt(o, ", %s free", z); }
+        if (dk[i].gptok && !dk[i].boot && dk[i].gapn) { char z[24]; sizestr(z, sizeof z, dk[i].gapn * dk[i].bs); sb_fmt(o, ", %s unused", z); }
         sb_add(o, "\n");
+        static char pl[NPL][72]; int np = dk[i].boot ? 0 : parts(&dk[i], pl, NPL);
+        for (int k = 0; k < np; k++) sb_fmt(o, "      %s\n", pl[k]);
     }
     if (!ndk) sb_add(o, "No disks found.\n");
     if (st == 1) sb_fmt(o, "Installing: %d%%\n", (int)(at * 100 / fatn));
@@ -758,9 +780,9 @@ static void ins_draw(Win *w, int ox, int oy, int cw, int ch) {
         button(w, ox, oy, 36, y - oy + 62, 200, "Install in free space", 6, 1);
     } else {
         textb(x + 14, y + 10, "Install next to what's there: not possible yet", 0x6B6258);
-        if (d->gptok) fmt(b, sizeof b, "It needs 403 MB of unused space, and there is %s.", d->gapn ? z : "none"); else scpy(b, "The disk's partition table is missing, old or damaged.", sizeof b);
+        if (d->gptok) fmt(b, sizeof b, "Only %s of this disk belongs to no system. Tandem needs 403 MB.", d->gapn ? z : "0 MB"); else scpy(b, "The disk's partition table is missing, old or damaged.", sizeof b);
         text(x + 14, y + 32, b, 0x5C544C);
-        if (d->gptok) { text(x + 14, y + 54, "Make a partition smaller in the system that is on it, and leave", 0x5C544C); text(x + 14, y + 72, "the space it gives up empty. Then come back here.", 0x5C544C); }
+        if (d->gptok) { text(x + 14, y + 54, "Free space inside macOS, Windows or Linux doesn't count, and neither", 0x5C544C); text(x + 14, y + 72, "does an empty partition. Type disks in Terminal to see what is where.", 0x5C544C); }
     }
     y += 118;
     rrect(x, y, cw - 44, 132, 10, 0xFBE3E0);
