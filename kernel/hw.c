@@ -342,6 +342,7 @@ void kmain(void) {
 
 /* The 32-bit legacy kernel has no FPU setup, so it doesn't run WebAssembly apps (UEFI builds do). */
 void plat_load_apps(void) {}
+void tapp_cmd(int f, void (*out)(const char *)) { (void)f; out("Needs the UEFI version of Tandem.\n"); }
 int tapp_install(const u8 *pkg, u32 len, const char *origin) { (void)pkg; (void)len; (void)origin; return -1; }
 int tapp_count(void) { return 0; }
 /* ... and neither does it run Linux, Windows or Mac programs. */

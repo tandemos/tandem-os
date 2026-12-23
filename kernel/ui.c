@@ -330,6 +330,14 @@ void clawd_pet(void) {
     for (int i = 0; i < 6; i++) { hearts[i].x = cl_x + 6 + (int)(rnd() % 36); hearts[i].y = cl_y - (int)(rnd() % 10); hearts[i].t = ticks + 80 + i * 8; }
     clawd_say(petl[rnd() % 5], 2);
 }
+static u32 cl_scared, cl_watch;             /* running away until; watching a game until: no tips then */
+void clawd_scare(const char *s) {           /* up in the air, then off to the far side of the screen */
+    if (!clawd_alive() || cl_drag || cl_y < 0) return;
+    cl_state = 1; cl_vy = -15; cl_y -= 1; cl_scared = ticks + 250;
+    cl_tx = cl_x > W / 2 ? 24 : W - CLW - 24;
+    clawd_say(s, 4);
+}
+void clawd_watching(void) { cl_watch = ticks + 300; }
 void clawd_agent_ping(void) {
     if (!cl_agent_said || ticks - cl_agent_said > 3000) { clawd_say("An agent is driving! beep boop", 4); cl_agent_said = ticks; }
 }
@@ -348,14 +356,14 @@ void clawd_tick(Proc *p) {
     switch (cl_state) {
     case 0:
         if (--cl_timer <= 0) {
-            if (rnd() % 4 == 0) { clawd_say(tips[1 + rnd() % 8], 6); cl_timer = 60; }
+            if (rnd() % 4 == 0 && (int)(cl_watch - ticks) < 0) { clawd_say(tips[1 + rnd() % 8], 6); cl_timer = 60; }
             else { cl_state = 1; cl_tx = 40 + (int)(rnd() % (u32)(W - 120)); }
         }
         break;
     case 1: {
-        int d = cl_tx - cl_x;
-        if (d > 3) cl_x += 3;
-        else if (d < -3) cl_x -= 3;
+        int d = cl_tx - cl_x, v = (int)(cl_scared - ticks) > 0 ? 14 : 3;
+        if (d > v) cl_x += v;
+        else if (d < -v) cl_x -= v;
         else { cl_state = 0; cl_timer = 20 + rnd() % 50; }
         cl_legs ^= 1;
         break;

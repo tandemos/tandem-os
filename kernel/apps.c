@@ -385,7 +385,8 @@ static void run_line(char *line) {
     } else if (!scmp(c, "wallpaper")) { set_wall(ac > 1 ? katoi(av[1]) : wallp + 1); outf("wallpaper %d\n", wallp); }
     else if (!scmp(c, "notify")) { toast("Terminal", argrest); out("sent\n"); }
     else if (!scmp(c, "clawd")) {
-        if (ac > 1 && !scmp(av[1], "say")) { clawd_say(argrest + 4, 5); out("Clawd says it.\n"); }
+        if (ac > 1 && !scmp(av[1], "scare")) { clawd_scare("WHAT THE HECK WAS THAT?!"); out("Boo.\n"); }
+        else if (ac > 1 && !scmp(av[1], "say")) { clawd_say(argrest + 4, 5); out("Clawd says it.\n"); }
         else if (ac > 1 && !scmp(av[1], "pet")) { clawd_pet(); out("\x03\n"); }
         else if (ac > 1 && !scmp(av[1], "hide")) { clawd_on = 0; out("Clawd is taking a nap off-screen.\n"); }
         else if (ac > 1 && !scmp(av[1], "show")) { clawd_on = 1; out("Clawd is back!\n"); }
@@ -410,6 +411,7 @@ static void run_line(char *line) {
         else { kernel_start((u8 *)fs[f].data, (u32)fs[f].len); out("This computer didn't accept it.\n"); }
     }
     else if (!scmp(c, "guard")) guard_cmd(ac, av, osb || agent_input, out);
+    else if (!scmp(c, "install")) { if (ac < 2) out("install FILE.tap   adds a Tandem app, or replaces its older version. To put Tandem on a disk: open install\n"); else tapp_cmd(fs_resolve(av[1], *cwd), out); }
     else if (!scmp(c, "battery")) { Sb s = {0}; bat_report(&s); if (s.b) out(s.b); kfree(s.b); }
     else if (!scmp(c, "wifi")) wifi_cmd(ac, av, argrest, out);
     else if (!scmp(c, "hardware")) {

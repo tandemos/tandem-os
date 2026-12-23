@@ -101,8 +101,9 @@ static void app_drag(Win *w, int x, int y);
 static void app_key(Win *w, int k);
 static void app_close(Win *w);
 
+static int replacing; static char inst[100];      /* the install command: may take the place of an app with the same id; what to tell the person */
 int tapp_install(const u8 *data, u32 len, const char *origin) {
-    if (ntaps >= 16 || napps >= MAXAPPS) return -1;
+    if (ntaps >= 16 || napps >= APP_FOREIGN) { scpy(inst, "There is no room for more apps.", sizeof inst); return -1; }
     if (len < 8 || memcmp(data, "TAP1", 4)) { klog("apps: %s is not a Tandem app", origin); return -1; }
     if (!guard_app(data, len, origin)) return -1;
     TApp *t = &taps[ntaps];
@@ -112,7 +113,7 @@ int tapp_install(const u8 *data, u32 len, const char *origin) {
     memcpy(t->pkg, data, len);
     t->len = len;
     const u8 *m;
-    u32 ml;
+    u32 ml; int old = -1;
     if (!pkg_file(t, "manifest", &m, &ml) || !pkg_file(t, "app.wasm", &t->wasm, &t->wasmlen)) {
         klog("apps: %s has no manifest or app.wasm", origin);
         kfree(t->pkg);
@@ -133,15 +134,20 @@ int tapp_install(const u8 *data, u32 len, const char *origin) {
     if (t->h < 120) t->h = 120;
     if (!t->id[0] || !t->name[0]) { klog("apps: %s manifest needs id and name", origin); kfree(t->pkg); return -1; }
     for (int a = 0; a < napps; a++)
-        if (sieq(apps[a].key, t->id)) { klog("apps: %s already installed", t->id); kfree(t->pkg); return -1; }
+        if (sieq(apps[a].key, t->id)) {
+            if (!replacing || !apps[a].ext) { klog("apps: %s already installed", t->id); scpy(inst, "Tandem already has an app with that id.", sizeof inst); kfree(t->pkg); return -1; }
+            for (int i = 0; i < MAXW; i++) if (wins[i].used && wins[i].app == a) { fmt(inst, sizeof inst, "Close %s first.", apps[a].name); kfree(t->pkg); return -1; }
+            old = a;
+        }
+    if (old >= 0) { TApp *o = &taps[apps[old].ext - 1]; kfree(o->pkg); kfree(o->icon); *o = *t; memset(t, 0, sizeof *t); t = o; }
     const u8 *ic;
     u32 isz;
     if (pkg_file(t, "icon", &ic, &isz) && isz == 48 * 48 * 4) {
         t->icon = kmalloc(isz);
         if (t->icon) memcpy(t->icon, ic, isz);
     }
-    ntaps++;
-    App *ap = &apps[napps++];
+    int ext = old >= 0 ? apps[old].ext : ++ntaps;
+    App *ap = old >= 0 ? &apps[old] : &apps[napps++];
     memset(ap, 0, sizeof *ap);
     ap->key = t->id;
     ap->name = t->name;
@@ -150,7 +156,7 @@ int tapp_install(const u8 *data, u32 len, const char *origin) {
     ap->h = t->h + 32;
     ap->open = app_open; ap->draw = app_draw; ap->click = app_click; ap->drag = app_drag;
     ap->onkey = app_key; ap->close = app_close;
-    ap->ext = ntaps;
+    ap->ext = ext;
     ap->icon = t->icon;
     int d = fs_resolve("/Applications", 0);
     if (d >= 0) {
@@ -345,6 +351,11 @@ static const HostDef api[] = {
 };
 
 /* ---------------------------------------------------------------- app windows */
+void tapp_cmd(int f, void (*out)(const char *)) {                             /* install FILE.tap while Tandem is running */
+    char b[160]; scpy(inst, "It isn't a Tandem app, or Guard stopped it.", sizeof inst); replacing = 1; int n = napps, r = f > 0 && !fs[f].dir && fs[f].data ? tapp_install((const u8 *)fs[f].data, (u32)fs[f].len, fs[f].name) : -1; replacing = 0;
+    if (r) { out(inst); out("\n"); return; }
+    fmt(b, sizeof b, napps > n ? "%s is in the dock now, until Tandem restarts.\n" : "Done: the new version took the place of the old one, until Tandem restarts.\n", apps[napps - 1].name); out(b); redraw = 1;
+}
 static void crash(AppInst *ai) {
     ai->crashed = 1;
     fmt(ai->err, sizeof ai->err, "%s", ai->vm.trap[0] ? ai->vm.trap : "unknown error");
@@ -405,6 +416,24 @@ static u32 q_key(int k) {
     }
     return 0;
 }
+/* Clawd watches Hollow Hours with you. He only sees the picture: sudden changes scare him, and he doesn't like the dark. */
+static struct { u8 g[96]; int have, dark; u32 scare, dim, talk; u8 last; } eye;
+static void clawd_line(const char *const *l, int n) { int k = (int)(rnd() % (u32)n); if (k == eye.last) k = (k + 1) % n; eye.last = (u8)k; clawd_say(l[k], 5); eye.talk = ticks; }
+static void clawd_look(AppInst *ai) {
+    static const char *const boo[] = {"WHAT THE HECK WAS THAT?!", "NOPE NOPE NOPE!", "AAAH! ...did you see that?!", "WHO TURNED THAT ON?!"};
+    static const char *const dim[] = {"Did YOU turn that off?", "...why is it so dark in there?", "I don't like this part."};
+    static const char *const hum[] = {"I'm fine. I have a shell. I'm fine.", "Is it just me, or is it cold in here?", "You go first. I'll guard the dock.", "Hey, that one looks like me!", "...did you hear that too?", "We could also play Notes. Just saying."};
+    int diff = 0, sum = 0; u8 now[96]; const u32 *c = ai->canvas;
+    if (!c) return;
+    clawd_watching();
+    for (int i = 0; i < 96; i++) { u32 p = c[(ai->ch * (i / 12 * 2 + 1) / 16) * ai->cw + ai->cw * (i % 12 * 2 + 1) / 24]; int v = (int)((p >> 16 & 255) * 2 + (p >> 8 & 255) * 5 + (p & 255)) / 8; now[i] = (u8)v; sum += v; diff += v > eye.g[i] ? v - eye.g[i] : eye.g[i] - v; }
+    memcpy(eye.g, now, 96);
+    if (!eye.have) { eye.have = 1; eye.talk = eye.dim = ticks; eye.scare = ticks; return; }
+    eye.dark = sum / 96 < 9 ? eye.dark + 1 : 0;
+    if (diff / 96 > 55 && ticks - eye.scare > 2500) { int k = (int)(rnd() % 4); if (k == eye.last) k = (k + 1) % 4; eye.last = (u8)k; clawd_scare(boo[k]); eye.scare = eye.talk = ticks; }
+    else if (eye.dark == 6 && ticks - eye.dim > 6000) { clawd_line(dim, 3); eye.dim = ticks; }
+    else if (ticks - eye.talk > 7000) clawd_line(hum, 6);
+}
 static void quad_tick(AppInst *ai) {
     if (ai->frames < 3) { ai->frames++; redraw = 1; if (ai->frames < 3) return; }      /* first let the screen say that it is loading */
     else ai->frames = 4;
@@ -419,12 +448,14 @@ static void quad_tick(AppInst *ai) {
     ai->last = ticks;
     if (ai->qa.exited) { ai->quit = 1; return; }
     if (ai->canvas && ai->gl) glsw_present(ai->gl, ai->canvas, ai->cw, ai->ch);
+    if (!scmp(ai->tap->id, "hollow")) clawd_look(ai);
     redraw = 1;
 }
 static void quad_open(AppInst *ai) {
     ai->quad = 1;
     ai->gl = glsw_new(ai->cw, ai->ch);
     if (!ai->gl) { scpy(ai->vm.trap, "out of memory for its graphics", sizeof ai->vm.trap); crash(ai); return; }
+    if (!scmp(ai->tap->id, "hollow")) clawd_say("Ooh, a cozy house game!", 5);
     quad_init(&ai->qa, ai->gl, ai->tap->id, 0);
     ai->qa.ctx = ai; ai->qa.now = q_now; ai->qa.wall = q_wall; ai->qa.rand = q_rand; ai->qa.log = q_log; ai->qa.out = q_out;
     ai->qa.env[ai->qa.nenv++] = "HOME=/Users/clawd";
@@ -544,5 +575,6 @@ static void app_close(Win *w) {
     if (!ai) return;
     wasm_free(&ai->vm);
     if (ai->gl) glsw_free(ai->gl);
+    if (ai->quad && !scmp(ai->tap->id, "hollow")) { clawd_say(ai->frames > 3 ? "...I still think about that house." : "Phew. Can we play Notes next time?", 5); eye.have = eye.dark = 0; }
     kfree(ai->canvas);
 }

@@ -258,6 +258,8 @@ void clawd_say(const char *s, int secs);
 void clawd_tick(Proc *p);
 void clawd_pet(void);
 void clawd_agent_ping(void);
+void clawd_scare(const char *s);
+void clawd_watching(void);                  /* he is looking at a game: no tips */
 const char *clawd_mood(void);
 int clawd_x(void);
 int clawd_y(void);
@@ -273,6 +275,7 @@ int step_skips(void);
 const char *step_skip(int i);
 
 /* ---- apphost.c (UEFI builds): Tandem apps (.tap = manifest + WebAssembly + assets) ---- */
+void tapp_cmd(int file, void (*out)(const char *));      /* the install command */
 int tapp_install(const u8 *pkg, u32 len, const char *origin);
 /* ---- compat/run.c: Linux, Windows and Mac programs (UEFI builds; stubs in hw.c) ---- */
 int prog_kind(int node);                /* 1..3 a program Tandem can run, 0 not a program, -1 a program it can't run */

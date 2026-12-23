@@ -89,3 +89,8 @@ moment after each press, and keeps it held while the key auto-repeats.
 Apps can also be written in Rust (`#![no_std]`, `wasm32-unknown-unknown`) by declaring the same
 imports with `#[link(wasm_import_module = "tandem")]`. That target isn't installed on this machine yet:
 `rustup target add wasm32-unknown-unknown`.
+
+## Trying an app without a restart
+
+`install /tmp/app.tap` in the Terminal adds an app while Tandem runs, or replaces its older version. Get the file onto Tandem with
+`fetch -o /tmp/app.tap http://...`. It is gone after a restart; apps that stay are in `TANDEM/APPS` on the drive. Guard checks it first.
