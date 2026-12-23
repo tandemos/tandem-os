@@ -394,6 +394,7 @@ void guard_icon(int x, int y, int s, u32 c) { (void)x; (void)y; (void)s; (void)c
 void guard_cmd(int ac, char **av, int agent, void (*out)(const char *)) { (void)ac; (void)av; (void)agent; out("Needs the UEFI version of Tandem.\n"); }
 int battery(int *st) { *st = 0; return -1; }
 void bat_tick(void) { }
+void bat_osd(void) { }
 void bat_report(Sb *o) { hw_report(o); }
 int hw_save(const char *s, int n) { (void)s; (void)n; return 0; }
 int upd_auto = 1;

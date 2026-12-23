@@ -280,14 +280,21 @@ static void wake(void *x) {
     display(o);
 }
 static void giveback(void *x) { (void)x; t2stop(); }
-void tb_wake(Sb *o) { if (!guard("Touch Bar", wake, o)) { live = 0; sb_add(o, "(something crashed here)\n"); }
+static u32 tookat;                         /* when we took the T2; 0 once keyboard and trackpad have both proved themselves */
+#define PROVE 2000                         /* 20 seconds */
+void tb_wake(Sb *o) { int was = t2on; heard = was ? heard : 0; if (!guard("Touch Bar", wake, o)) { live = 0; sb_add(o, "(something crashed here)\n"); }
     if (!live && regs_ok() && !(t2on && kbd)) { int ok = guard("Touch Bar", giveback, 0); t2on = 0; sb_fmt(o, "The T2 is back with Apple's driver%s, so the keyboard and trackpad should work again.\n", ok ? "" : " (not cleanly)"); }
+    if (t2on && !was) { tookat = ticks | 1; sb_add(o, "NOW PRESS A KEY AND MOVE ON THE TRACKPAD. If either doesn't answer in 20 seconds, Apple's driver comes back.\n"); }
     if (rawn) { sb_add(o, "first touch:"); for (int i = 0; i < rawn; i++) sb_fmt(o, " %02x", raw[i]); sb_add(o, "\n"); } }
 static void tick(void *x) { (void)x; if (live) refresh(0); }
 static void poll(void *x) { (void)x; t2poll(); }
 void tb_tick(void) {                                                         /* from the main loop */
     static u32 last;
     if (t2on) { if (!guard("T2", poll, 0)) { live = 0; guard("T2", giveback, 0); t2on = 0; return; } t2repeat(); }
+    if (t2on && tookat) {
+        if (heard == 3) { tookat = 0; toast("Keyboard and trackpad work", "Tandem's own T2 driver keeps them"); }
+        else if (ticks - tookat > PROVE) { live = 0; tookat = 0; klog("t2: %s, giving it back", heard == 1 ? "no trackpad" : heard ? "no keyboard" : "no keyboard and no trackpad"); guard("T2", giveback, 0); t2on = 0; toast("Apple's keyboard driver is back", heard == 1 ? "The trackpad didn't answer ours" : heard ? "The keyboard didn't answer ours" : "Nothing answered ours"); return; }
+    }
     if (!live) return;
     if (tnew) { tnew = 0; if (fx.max > 0) tb_press((int)((long long)txv * TBW / (fx.max + 1))); }
     if (ticks - last < 8) return;

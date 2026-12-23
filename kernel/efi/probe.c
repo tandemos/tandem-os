@@ -274,6 +274,7 @@ static EFI_STATUS fk_read(Smc *s, u32 k, u8 n, u8 *v) {
 static Smc fake = {0x33, fk_read, {0}, fk_info};
 #endif
 static Smc *smc;
+static u32 plugt;                                                            /* when the charger went in */
 static int bat_pc = -1, bat_st, bat_dead;                                    /* bat_st: 0 on battery, 1 plugged in, 2 charging */
 static int key(const char *k, u8 v[2]) {                                     /* how many bytes it has: 1 or 2, or 0 if there is no such key */
     u32 id = (u32)k[0] << 24 | (u32)k[1] << 16 | (u32)k[2] << 8 | (u32)k[3], t = 0; u8 n = 0, a = 0, b[32] = {0};
@@ -304,15 +305,34 @@ static void bat_read(void *x) {
     if (key("BSIn", v)) { st = v[0] & 1 ? 2 : v[0] & 2 ? 1 : 0; if (o) sb_fmt(o, ", BSIn %02x", v[0]); }
     else if (key("BATP", v)) { st = !v[0]; if (o) sb_fmt(o, ", BATP %02x", v[0]); }
     if (o) sb_add(o, "\n");
+    static int known;                                                        /* the charger went in or out: show it. There is no sound driver to chime with */
+    if (known && pc >= 0 && !st != !bat_st) {
+        static const char *const in[] = {"Mmm, electricity!", "Power! I feel tingly.", "Snack time for the battery!"}; static int k;
+        if (st) { plugt = ticks | 1; clawd_say(in[k++ % 3], 4); } else { plugt = 0; clawd_say(pc <= 20 ? "Hey! We still needed that!" : "Running on battery now.", 4); }
+    }
+    if (pc >= 0) known = 1;
     if (pc != bat_pc || st != bat_st) redraw = 1;
     bat_pc = pc; bat_st = st;
 }
 int battery(int *st) { *st = bat_st; return bat_pc; }                        /* percent, or -1 if there is none we can read */
 void bat_tick(void) {
     static u32 last; static int first = 1;
-    if (bat_dead || (!first && ticks - last < 1000)) return;                 /* every 10 seconds */
+    if (bat_dead || (!first && ticks - last < 200)) return;                  /* every 2 seconds, so plugging in shows at once */
     first = 0; last = ticks;
     if (!guard("battery", bat_read, 0)) { bat_dead = 1; bat_pc = -1; redraw = 1; }
+}
+void bat_osd(void) {                                                         /* a battery that fills up, for two and a half seconds */
+    u32 t = ticks - plugt;
+    if (!plugt || t > 250 || bat_pc < 0) return;
+    int a = t < 20 ? (int)t * 12 : t > 220 ? (int)(250 - t) * 8 : 240, x = W / 2 - 110, y = H / 2 - 80, f = t < 90 ? bat_pc * (int)t / 90 : bat_pc; char b[24];
+    rrecta(x, y, 220, 160, 22, 0x1E1A22, a * 230 / 240);
+    if (a > 120) {
+        rrect(x + 46, y + 34, 118, 58, 12, 0xFFFFFF); rrect(x + 50, y + 38, 110, 50, 9, 0x1E1A22); rrect(x + 167, y + 52, 8, 22, 3, 0xFFFFFF);
+        if (f > 3) rrect(x + 54, y + 42, 102 * f / 100, 42, f > 12 ? 6 : 1, 0x4CB944);
+        for (int i = 0; i < 26; i++) { int l = i < 13 ? 10 - i * 10 / 13 : 0, w = i < 13 ? 4 + i * 10 / 13 : 14 - (i - 13); hline(x + 98 + (i < 13 ? l : 0), y + 50 + i, w, 0xFFFFFF); }
+        fmt(b, sizeof b, "Charging, %d%%", bat_pc); textc(W / 2, y + 116, b, 0xFFFFFF);
+    }
+    redraw = 1;
 }
 void bat_report(Sb *o) {
     Sb raw = {0};

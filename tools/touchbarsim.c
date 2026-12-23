@@ -128,5 +128,11 @@ int main(void) {
         for (int i = 0; i < 400; i++) { tint = (u32)i & 255; turn(); } check("400 more pictures", live && right()); int s = stamps; ms(1000); tb_tick(); check("tells the time", stamps > s);
         tb_sleep(); check("gives everything back to Apple", apple && !t2on && !live);
     }
+    for (int c = 0; c < 3; c++) {                                            /* the safety timer: 0 nothing answers, 1 only the keyboard, 2 only the trackpad */
+        memset(scr, 0, sizeof scr); tint = 0; tb_wake(&o); check("wakes up again", live && t2on);
+        for (int i = 0; i < 190; i++) { turn(); if (i == 50 && c == 1) key(0, 4); if (i == 50 && c == 2) { u8 r[4] = {0, 3, 1, 0}; inter(5, 0x83, r, 4); tb_tick(); } }
+        check("waits 19 seconds", t2on); for (int i = 0; i < 30; i++) turn();
+        check(!c ? "nothing answers: Apple's driver comes back" : c == 1 ? "only the keyboard: Apple's driver comes back" : "only the trackpad: Apple's driver comes back", apple && !t2on && !live);
+    }
     printf("%d failed\n", bad); return bad > 0;
 }

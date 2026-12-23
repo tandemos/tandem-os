@@ -981,6 +981,7 @@ void ui_frame(void) {
     draw_launcher();
     draw_toasts();
     tb_osd();
+    bat_osd();
     anet_draw();
     draw_cursor();
     flip();

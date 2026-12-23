@@ -250,6 +250,7 @@ static void t2stop(void) {
 }
 
 /* ---------------------------------------------------------------- the keyboard and trackpad, which are ours now */
+static int heard;                          /* 1 a key, 2 the trackpad: what has worked since we took over */
 static u8 kold[6]; static int krep; static u32 krept;
 static int keychar(int k, int mod) {
     static const char lo[] = "abcdefghijklmnopqrstuvwxyz1234567890\n\x1b\x08\t -=[]\\\\;'`,./", up[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ!@#$%^&*()\n\x1b\x08\t _+{}||:\"~<>?";
@@ -263,12 +264,13 @@ static int keychar(int k, int mod) {
 }
 static EFI_STATUS keys(void *data, UINTN len, void *ctx, u32 st) {
     const u8 *d = data; (void)ctx; if (st || len < 8) return 0;
+    for (int i = 2; i < 8; i++) if (d[i] > 3) heard |= 1;
     for (int i = 2; i < 8; i++) { int was = 0; for (int k = 0; k < 6; k++) was |= kold[k] == d[i]; if (d[i] > 3 && !was) { int c = keychar(d[i], d[0]); if (c) { plat_key(c); krep = c; krept = ticks + 45; } } }
     if (krep) { int held = 0; for (int i = 2; i < 8; i++) if (d[i] > 3) held = 1; if (!held) krep = 0; }
     memcpy(kold, d + 2, 6);
     return 0;
 }
-static EFI_STATUS pad(void *data, UINTN len, void *ctx, u32 st) { const u8 *d = data; (void)ctx; if (!st && len >= 3) plat_rel((signed char)d[1], (signed char)d[2], d[0] & 3); return 0; }
+static EFI_STATUS pad(void *data, UINTN len, void *ctx, u32 st) { const u8 *d = data; (void)ctx; if (!st && len >= 3 && (d[1] || d[2] || d[0] & 3)) heard |= 2; if (!st && len >= 3) plat_rel((signed char)d[1], (signed char)d[2], d[0] & 3); return 0; }
 static void t2repeat(void) { if (krep && (int)(ticks - krept) >= 0) { plat_key(krep); krept = ticks + 4; } }
 static int t2input(Sb *o, int a) {                                           /* 05ac:027b: a keyboard and a mouse, in the simple mode every computer knows */
     static u8 b[512], t1, t2; int kb = 0, ms_ = 0;

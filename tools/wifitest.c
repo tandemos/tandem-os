@@ -1,5 +1,5 @@
 /* Runs Tandem's Wi-Fi driver against a pretend BCM4364, written from the chip's side of the protocol.
- *   cc -fsanitize=address,undefined -g -DWIFI_TEST -Ikernel/efi -o build/wifitest tools/wifitest.c && build/wifitest wifi
+ *   cc -fsanitize=address,undefined -g -DWIFI_TEST -DTANDEM_VERSION='"x"' -Ikernel/efi -o build/wifitest tools/wifitest.c && build/wifitest wifi
  * It can't say whether the real chip behaves like this; it does find mistakes in rings, sizes, offsets and lifetimes. */
 #include "wifi.c"
 #include <assert.h>

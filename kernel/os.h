@@ -340,6 +340,7 @@ void upd_describe(char *b, int n);
 void hw_report(Sb *o);
 int battery(int *st);                        /* percent or -1; st: 0 on battery, 1 plugged in, 2 charging */
 void bat_tick(void);
+void bat_osd(void);                          /* the charging picture */
 void bat_report(Sb *o);
 void hw_wifi(Sb *o);
 /* ---- guard.c: Tandem Guard ---- */
