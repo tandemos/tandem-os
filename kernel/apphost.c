@@ -44,6 +44,7 @@ typedef struct {
     QuadApp qa;
     GLCtx *gl;
     int keyup[8], nkeyup, mouseup;
+    u32 fdur;                      /* how long its last frame took, in ticks */
 } AppInst;
 
 /* ---------------------------------------------------------------- package parsing */
@@ -409,7 +410,10 @@ static void quad_tick(AppInst *ai) {
     ai->nkeyup = 0;
     if (ai->mouseup) { ai->mouseup = 0; q_call(ai, "mouse_up", (u32)ai->mx, (u32)ai->my, 0, 3); }
     if (ai->crashed) return;
+    u32 t0 = ticks;
     if (wasm_call(&ai->vm, "frame", 0, 0, 0) == -2) { if (!ai->qa.exited) crash(ai); }
+    ai->fdur = ticks - t0;
+    ai->last = ticks;
     if (ai->qa.exited) { ai->quit = 1; return; }
     if (ai->canvas && ai->gl) glsw_present(ai->gl, ai->canvas, ai->cw, ai->ch);
     redraw = 1;
@@ -436,7 +440,8 @@ static void app_tick(Proc *p) {
     if (!w || !w->st) return;
     AppInst *ai = w->st;
     if (ai->quit) { win_close(w); return; }
-    if (ai->crashed || ticks - ai->last < 3) return;
+    /* a slow program waits at least as long as its last frame took: Tandem keeps half the CPU */
+    if (ai->crashed || ticks - ai->last < (ai->quad && ai->fdur > 3 ? ai->fdur : 3)) return;
     u64 dt = (ticks - ai->last) * 10;
     if (dt > 100) dt = 100;
     ai->last = ticks;

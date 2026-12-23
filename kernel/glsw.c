@@ -458,6 +458,7 @@ static void sample(void *ctx, int unit, float s, float t, float lod, float *o) {
     (void)lod;
     Texture *tx = unit >= 0 && unit < MAXUNITS ? getobj(g, GLO_TEXTURE, g->tex[unit]) : 0;
     if (!tx || !tx->px || tx->w < 1 || tx->h < 1) { o[0] = o[1] = o[2] = 0; o[3] = 1; return; }
+    if (tx->w == 1 && tx->h == 1) { const u8 *p = tx->px; for (int k = 0; k < 4; k++) o[k] = p[k] * (1 / 255.0f); return; }
     if (s != s) s = 0;
     if (t != t) t = 0;
     float u = s * tx->w - 0.5f, v = t * tx->h - 0.5f;
@@ -632,6 +633,7 @@ typedef struct {
     float *vmem, *fmem;
     int x0, y0, x1, y1;            /* clip box */
     int nf;
+    int span;                      /* the fast 2D path applies to this draw */
 } Draw;
 
 static float fetch1(const u8 *s, u32 type, int norm, int i) {
@@ -714,7 +716,14 @@ static int depth_pass(u32 f, float z, float d) {
     return 1;
 }
 
+#ifdef GLSW_STATS
+u64 glsw_frags, glsw_clear_frags, glsw_fast_frags, glsw_tris, glsw_draws;
+#define STAT(x) (x)
+#else
+#define STAT(x)
+#endif
 static void shade(Draw *d, int x, int y, float z, const float *vary, int front) {
+    STAT(glsw_frags++);
     GLCtx *g = d->g; Program *p = d->p; Target *t = &d->t;
     int idx = y * t->w + x;
     if (g->depthtest && t->depth && !depth_pass(g->depthfunc, z, t->depth[idx])) return;
@@ -742,10 +751,25 @@ static void shade(Draw *d, int x, int y, float z, const float *vary, int front) 
 out:
     if (g->depthtest && t->depth && g->depthmask) t->depth[idx] = z;
     if (!t->px) return;
+    STAT(glsw_fast_frags += fast);
+    STAT(glsw_clear_frags += s[3] == 0);
     /* the usual alpha blend leaves the pixel as it was when the fragment is fully transparent */
     if (g->blend && s[3] == 0 && g->bsrgb == GL_SRC_ALPHA && g->bdrgb == GL_ONE_MINUS_SRC_ALPHA && g->beqrgb == GL_FUNC_ADD
         && (g->bda == GL_ONE || g->bda == GL_ONE_MINUS_SRC_ALPHA) && g->bsa != GL_ONE) return;
     u8 *px = t->px + idx * 4;
+    if (g->blend && g->bsrgb == GL_SRC_ALPHA && g->bdrgb == GL_ONE_MINUS_SRC_ALPHA && g->beqrgb == GL_FUNC_ADD && g->beqa == GL_FUNC_ADD
+        && g->mask[0] && g->mask[1] && g->mask[2] && g->mask[3]) {
+        /* the usual "over" blend, straight */
+        float sa = s[3], ia = 1 - sa;
+        float fa = g->bsa == GL_ONE ? 1 : g->bsa == GL_SRC_ALPHA ? sa : blend_factor(g->bsa, s, s, 3);
+        float da = px[3] * (1 / 255.0f);
+        float fb = g->bda == GL_ONE_MINUS_SRC_ALPHA ? ia : g->bda == GL_ONE ? 1 : g->bda == GL_ZERO ? 0 : blend_factor(g->bda, s, s, 3);
+        px[0] = (u8)(s[0] * 255 * sa + px[0] * ia + 0.5f);
+        px[1] = (u8)(s[1] * 255 * sa + px[1] * ia + 0.5f);
+        px[2] = (u8)(s[2] * 255 * sa + px[2] * ia + 0.5f);
+        px[3] = to8(sa * fa + da * fb);
+        return;
+    }
     if (g->blend) {
         for (int k = 0; k < 4; k++) dd[k] = px[k] * (1 / 255.0f);
         for (int k = 0; k < 4; k++) {
@@ -770,6 +794,72 @@ static void to_screen(Draw *d, const Vert *in, SVert *o) {
     for (int i = 0; i < d->nf; i++) o->v[i] = in->v[i] * iw;
 }
 
+/* The common case, made fast: a flat (2D) triangle with a natively run fragment shader, no depth test, drawn
+ * with the usual blend or none. Every varying then changes by a fixed step per pixel. */
+static int span_ok(Draw *d) {
+    GLCtx *g = d->g; Program *p = d->p;
+    if (!p->fs->fast || p->fast_uv < 0 || (p->fs->fast == GLSL_FAST_COLORTEX && p->fast_color < 0)) return 0;
+    if (g->depthtest || !d->t.px || !g->mask[0] || !g->mask[1] || !g->mask[2] || !g->mask[3]) return 0;
+    if (g->blend && !(g->bsrgb == GL_SRC_ALPHA && g->bdrgb == GL_ONE_MINUS_SRC_ALPHA && g->beqrgb == GL_FUNC_ADD && g->beqa == GL_FUNC_ADD)) return 0;
+    return 1;
+}
+static void span_tri(Draw *d, const SVert *a, const SVert *b, const SVert *c, float w0r, float w1r, float w0dx, float w1dx,
+                     float w0dy, float w1dy, int x0, int x1, int y0, int y1) {
+    GLCtx *g = d->g; Program *p = d->p; Target *t = &d->t;
+    float wc = a->iw ? 1 / a->iw : 0;
+    int ci = p->fast_color, ui = p->fast_uv, hascol = p->fs->fast == GLSL_FAST_COLORTEX;
+    /* value at weights (w0, w1): c + w0 (a - c) + w1 (b - c) */
+    float dvx[6];
+    int idx[6] = {ui, ui + 1, ci, ci + 1, ci + 2, ci + 3}, nv = hascol ? 6 : 2;
+    for (int i = 0; i < nv; i++) {
+        float A = a->v[idx[i]] * wc, B = b->v[idx[i]] * wc, C = c->v[idx[i]] * wc;
+        dvx[i] = w0dx * (A - C) + w1dx * (B - C);
+    }
+    Texture *tx = getobj(g, GLO_TEXTURE, g->tex[(int)p->ftpl[p->fs->fast_sampler] & (MAXUNITS - 1)]);
+    int one = tx && tx->px && tx->w == 1 && tx->h == 1;
+    float k1[4] = {1, 1, 1, 1};
+    if (one) for (int k = 0; k < 4; k++) k1[k] = tx->px[k] * (1 / 255.0f);
+    int blend = g->blend;
+    int fa_one = g->bsa == GL_ONE, fb_isa = g->bda == GL_ONE_MINUS_SRC_ALPHA, fb_one = g->bda == GL_ONE;
+    const float eps = -1e-6f;
+    for (int y = y0; y < y1; y++, w0r += w0dy, w1r += w1dy) {
+        float w0 = w0r, w1 = w1r;
+        int x = x0;
+        for (; x < x1; x++, w0 += w0dx, w1 += w1dx) if (w0 >= eps && w1 >= eps && 1 - w0 - w1 >= eps) break;
+        int xe = x;
+        { float e0 = w0, e1 = w1; for (; xe < x1; xe++, e0 += w0dx, e1 += w1dx) if (e0 < eps || e1 < eps || 1 - e0 - e1 < eps) break; }
+        if (x >= xe) continue;
+        /* the values where the span starts, then a fixed step per pixel */
+        float v[6];
+        for (int i = 0; i < nv; i++) {
+            float A = a->v[idx[i]] * wc, B = b->v[idx[i]] * wc, C = c->v[idx[i]] * wc;
+            v[i] = w0 * A + w1 * B + (1 - w0 - w1) * C;
+        }
+        u8 *px = t->px + (y * t->w + x) * 4;
+        for (; x < xe; x++, px += 4) {
+            float s0, s1, s2, s3;
+            if (one) { s0 = k1[0]; s1 = k1[1]; s2 = k1[2]; s3 = k1[3]; }
+            else { float o[4]; sample(g, (int)p->ftpl[p->fs->fast_sampler], v[0], v[1], 0, o); s0 = o[0]; s1 = o[1]; s2 = o[2]; s3 = o[3]; }
+            if (hascol) { s0 *= v[2]; s1 *= v[3]; s2 *= v[4]; s3 *= v[5]; }
+            for (int i = 0; i < nv; i++) v[i] += dvx[i];
+            if (s3 <= 0) { if (blend) continue; s3 = 0; }
+            if (s0 > 1) s0 = 1; if (s1 > 1) s1 = 1; if (s2 > 1) s2 = 1; if (s3 > 1) s3 = 1;
+            if (s0 < 0) s0 = 0; if (s1 < 0) s1 = 0; if (s2 < 0) s2 = 0;
+            if (blend) {
+                float ia = 1 - s3;
+                float fa = fa_one ? 1 : s3, fb = fb_isa ? ia : fb_one ? 1 : 0;
+                px[0] = (u8)(s0 * 255 * s3 + px[0] * ia + 0.5f);
+                px[1] = (u8)(s1 * 255 * s3 + px[1] * ia + 0.5f);
+                px[2] = (u8)(s2 * 255 * s3 + px[2] * ia + 0.5f);
+                float na = s3 * fa + px[3] * (1 / 255.0f) * fb;
+                px[3] = (u8)((na > 1 ? 1 : na) * 255 + 0.5f);
+            } else {
+                px[0] = (u8)(s0 * 255 + 0.5f); px[1] = (u8)(s1 * 255 + 0.5f); px[2] = (u8)(s2 * 255 + 0.5f); px[3] = (u8)(s3 * 255 + 0.5f);
+            }
+        }
+    }
+}
+
 static void raster_tri(Draw *d, const SVert *a, const SVert *b, const SVert *c) {
     GLCtx *g = d->g;
     float area = (b->x - a->x) * (c->y - a->y) - (c->x - a->x) * (b->y - a->y);
@@ -783,23 +873,36 @@ static void raster_tri(Draw *d, const SVert *a, const SVert *b, const SVert *c) 
     if (x0 < d->x0) x0 = d->x0; if (y0 < d->y0) y0 = d->y0; if (x1 > d->x1) x1 = d->x1; if (y1 > d->y1) y1 = d->y1;
     if (x0 >= x1 || y0 >= y1) return;
     float inv = 1 / area;
+    /* barycentric weights are linear in x and y: step them instead of recomputing per pixel */
+    float w0dx = -(c->y - b->y) * inv, w1dx = -(a->y - c->y) * inv;
+    float w0dy = (c->x - b->x) * inv, w1dy = (a->x - c->x) * inv;
+    float px0 = x0 + 0.5f, py0 = y0 + 0.5f;
+    float w0r = ((b->x - px0) * (c->y - py0) - (c->x - px0) * (b->y - py0)) * inv;
+    float w1r = ((c->x - px0) * (a->y - py0) - (a->x - px0) * (c->y - py0)) * inv;
+    /* flat on screen (2D drawing: every w is the same): no perspective division needed */
+    int affine = a->iw == b->iw && b->iw == c->iw;
+    if (affine && d->span) { span_tri(d, a, b, c, w0r, w1r, w0dx, w1dx, w0dy, w1dy, x0, x1, y0, y1); return; }
     float vary[128];
-    for (int y = y0; y < y1; y++) {
-        float py = y + 0.5f;
-        for (int x = x0; x < x1; x++) {
-            float px = x + 0.5f;
-            float w0 = ((b->x - px) * (c->y - py) - (c->x - px) * (b->y - py)) * inv;
-            float w1 = ((c->x - px) * (a->y - py) - (a->x - px) * (c->y - py)) * inv;
+    const float eps = -1e-6f;
+    int nf = d->nf;
+    for (int y = y0; y < y1; y++, w0r += w0dy, w1r += w1dy) {
+        float w0 = w0r, w1 = w1r;
+        /* skip to where the row enters the triangle */
+        int x = x0;
+        for (; x < x1; x++, w0 += w0dx, w1 += w1dx) if (w0 >= eps && w1 >= eps && 1 - w0 - w1 >= eps) break;
+        for (; x < x1; x++, w0 += w0dx, w1 += w1dx) {
             float w2 = 1 - w0 - w1;
-            if (w0 < 0 || w1 < 0 || w2 < 0) {
-                /* shared edges: a pixel exactly on an edge belongs to one side only */
-                if (w0 < -1e-6f || w1 < -1e-6f || w2 < -1e-6f) continue;
-            }
+            if (w0 < eps || w1 < eps || w2 < eps) break;          /* triangles are convex: the row is done */
             float z = w0 * a->z + w1 * b->z + w2 * c->z;
             if (z < 0 || z > 1) continue;
-            float iw = w0 * a->iw + w1 * b->iw + w2 * c->iw;
-            float wc = iw ? 1 / iw : 0;
-            for (int i = 0; i < d->nf; i++) vary[i] = (w0 * a->v[i] + w1 * b->v[i] + w2 * c->v[i]) * wc;
+            if (affine) {
+                float wc = a->iw ? 1 / a->iw : 0;
+                for (int i = 0; i < nf; i++) vary[i] = (w0 * a->v[i] + w1 * b->v[i] + w2 * c->v[i]) * wc;
+            } else {
+                float iw = w0 * a->iw + w1 * b->iw + w2 * c->iw;
+                float wc = iw ? 1 / iw : 0;
+                for (int i = 0; i < nf; i++) vary[i] = (w0 * a->v[i] + w1 * b->v[i] + w2 * c->v[i]) * wc;
+            }
             shade(d, x, y, z, vary, front);
         }
     }
@@ -860,6 +963,7 @@ static int setup(GLCtx *g, Draw *d) {
         if (g->sx + g->sw < d->x1) d->x1 = g->sx + g->sw; if (g->sy + g->sh < d->y1) d->y1 = g->sy + g->sh;
     }
     if (d->x0 >= d->x1 || d->y0 >= d->y1) return 0;
+    d->span = span_ok(d);
     d->vmem = kmalloc((p->vs->nslots + 16) * 4);
     d->fmem = kmalloc((p->fs->nslots + 16) * 4);
     return d->vmem && d->fmem;
@@ -920,12 +1024,22 @@ static void draw_common(GLCtx *g, u32 mode, int count, const u8 *idx, u32 itype,
     kfree(cache); kfree(d.vmem); kfree(d.fmem);
 }
 
+#ifdef GLSW_STATS
+void (*glsw_on_draw)(GLCtx *g, int count, u64 frags, int target);
+#endif
 void gl_DrawElements(GLCtx *g, u32 mode, int count, u32 type, u32 off, int instances) {
+#ifdef GLSW_STATS
+    u64 f0 = glsw_frags;
+    struct T { GLCtx *g; int count; u64 f0; } t = {g, count, f0};
+#endif
     Buffer *e = getobj(g, GLO_BUFFER, curvao(g)->ebuf);
     if (!e) return;
     int isz = type == GL_UNSIGNED_INT ? 4 : type == GL_UNSIGNED_SHORT ? 2 : 1;
     if (off + (u64)count * isz > e->size) count = (e->size - off) / isz;
     if (count <= 0) return;
     draw_common(g, mode, count, e->data + off, type, 0, instances);
+#ifdef GLSW_STATS
+    if (glsw_on_draw) glsw_on_draw(g, t.count, glsw_frags - t.f0, (int)g->fb_draw);
+#endif
 }
 void gl_DrawArrays(GLCtx *g, u32 mode, int first, int count, int instances) { draw_common(g, mode, count, 0, 0, first, instances); }
