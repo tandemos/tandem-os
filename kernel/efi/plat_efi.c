@@ -27,6 +27,8 @@ static EFI_GOP *gop;
 static u32 *fbd;
 static u32 fbstride;
 static int bltmode, swaprb;
+static int big;                   /* a very dense screen (Retina, 4K): every pixel is drawn as 2x2, or everything would be tiny */
+static u32 *bigbuf;
 static int bx0, by0, bx1 = -1, by1 = -1;
 static EFI_SERIAL_IO *sio;
 static EFI_EVENT tick_ev;
@@ -81,6 +83,12 @@ void plat_present_span(const u32 *row, int y, int x0, int x1) {
         if (y > by1) by1 = y;
         return;
     }
+    if (big) {
+        u32 *a = bigbuf, *d = fbd + (u64)y * 2 * fbstride + x0 * 2;           /* built in memory first: reading back from the screen is slow */
+        for (int x = x0; x <= x1; x++) { u32 c = row[x]; if (swaprb) c = (c & 0xFF) << 16 | (c & 0xFF00) | (c >> 16 & 0xFF); *a++ = c; *a++ = c; }
+        memcpy32(d, bigbuf, (size_t)(x1 - x0 + 1) * 2); memcpy32(d + fbstride, bigbuf, (size_t)(x1 - x0 + 1) * 2);
+        return;
+    }
     u32 *d = fbd + (u64)y * fbstride;
     if (!swaprb) { memcpy32(d + x0, row + x0, x1 - x0 + 1); return; }
     for (int x = x0; x <= x1; x++) {
@@ -90,6 +98,21 @@ void plat_present_span(const u32 *row, int y, int x0, int x1) {
 }
 void plat_present_end(void) {
     if (!bltmode || bx1 < 0) return;
+    if (big) {
+        int w = bx1 - bx0 + 1;
+        for (int y = by0; y <= by1; y += 32) {
+            int n = by1 - y + 1 < 32 ? by1 - y + 1 : 32;
+            for (int j = 0; j < n; j++) {
+                const u32 *s = bb + (y + j) * W + bx0;
+                u32 *a = bigbuf + j * 4 * w;
+                for (int x = 0; x < w; x++) a[x * 2] = a[x * 2 + 1] = s[x];
+                memcpy32(a + w * 2, a, (size_t)w * 2);
+            }
+            gop->Blt(gop, bigbuf, EfiBltBufferToVideo, 0, 0, (UINTN)bx0 * 2, (UINTN)y * 2, (UINTN)w * 2, (UINTN)n * 2, (UINTN)w * 8);
+        }
+        bx1 = by1 = -1;
+        return;
+    }
     gop->Blt(gop, bb, EfiBltBufferToVideo, bx0, by0, bx0, by0, bx1 - bx0 + 1, by1 - by0 + 1, (UINTN)W * 4);
     bx1 = by1 = -1;
 }
@@ -414,7 +437,8 @@ static int halt(const char *w) {                             /* save files first
 }
 void reboot(void) { if (!halt("reboot")) return; ST->RuntimeServices->ResetSystem(0, 0, 0, 0); for (;;) plat_idle(); }
 void poweroff(void) { if (!halt("power off")) return; ST->RuntimeServices->ResetSystem(2, 0, 0, 0); for (;;) plat_idle(); }
-void panic_screen(const char *what, u32 eip, u32 err);
+void trap_init(EFI_HANDLE img, EFI_SYSTEM_TABLE *st);
+void probe_init(EFI_SYSTEM_TABLE *st, EFI_HANDLE dev);
 
 /* ---------------------------------------------------------------- CPU */
 static void cpu_detect(void) {
@@ -667,6 +691,9 @@ EFI_STATUS efi_main(EFI_HANDLE img, EFI_SYSTEM_TABLE *st) {
         int w = inf->HorizontalResolution, h = inf->VerticalResolution, sc;
         if (w < 800 || h < 600) continue;
         sc = w == 1280 && h == 800 ? 1000 : w == 1024 && h == 768 ? 900 : w <= 1920 ? 500 + w / 8 : 100;
+#ifdef TEST_MODE                  /* for tests: a screen of exactly this width */
+        if (w == TEST_MODE) sc = 9999;
+#endif
         if (sc > bscore) { bscore = sc; best = m; }
     }
     if (best != gop->Mode->Mode) gop->SetMode(gop, best);
@@ -674,6 +701,11 @@ EFI_STATUS efi_main(EFI_HANDLE img, EFI_SYSTEM_TABLE *st) {
     fbd = (u32 *)gop->Mode->FrameBufferBase;
     fbstride = inf->PixelsPerScanLine;
     bltmode = !fbd || inf->PixelFormat > 1;
+#ifdef TEST_BLT
+    bltmode = 1;
+#endif
+    big = inf->HorizontalResolution >= 2400 && inf->VerticalResolution >= 1300;
+    int sw = (int)inf->HorizontalResolution >> big, sh = (int)inf->VerticalResolution >> big;
     swaprb = inf->PixelFormat == 0;
 
     /* memory: total from the memory map, heap from AllocatePages */
@@ -702,11 +734,14 @@ EFI_STATUS efi_main(EFI_HANDLE img, EFI_SYSTEM_TABLE *st) {
     mem_top = (u32)(heap + want);
 
     cpu_detect();
-    gfx_init(inf->HorizontalResolution, inf->VerticalResolution);
+    if (big) bigbuf = kmalloc((u32)sw * 2 * 64 * 4);
+    gfx_init(sw, sh);
     update_ticks();
     klog("Tandem OS UEFI-hosted: %s, %ux%u %s, serial:%s", plat_name(), inf->HorizontalResolution,
-         inf->VerticalResolution, bltmode ? "blt" : "linear fb", sio ? "yes" : "no");
+         inf->VerticalResolution, bltmode ? big ? "blt 2x" : "blt" : big ? "linear fb 2x" : "linear fb", sio ? "yes" : "no");
+    trap_init(img, st);
     bootdev = disk_init(img, st);
+    probe_init(st, bootdev);
     fw_pointers();
     hid_scan();
     klog("input: %d USB pointer(s), %d firmware pointer(s)", usbptrs, nfsp + nfap);

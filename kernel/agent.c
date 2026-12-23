@@ -138,7 +138,7 @@ void agent_exec(const char *ln, Sb *o) {
         return;
     }
     if (!scmp(cmd, "state")) {
-        sb_add(o, "{\"ok\":true,\"result\":{\"os\":\"Tandem OS 1.0\",\"boot\":");
+        sb_add(o, "{\"ok\":true,\"result\":{\"os\":\"Tandem OS " TANDEM_VERSION "\",\"boot\":");
         sb_json(o, boot_mode == 0 ? "dual" : boot_mode == 1 ? "tk" : "mach");
         sb_fmt(o, ",\"personalities\":{\"tk\":%s,\"mach_xnu\":%s},\"style\":", has_pers(PERS_TK) ? "true" : "false", has_pers(PERS_MACH) ? "true" : "false");
         sb_json(o, style_names[style]);

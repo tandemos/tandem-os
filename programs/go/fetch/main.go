@@ -120,10 +120,17 @@ func main() {
 	head := flag.Bool("i", false, "show the answer's headers")
 	file := flag.String("o", "", "save to this file")
 	serve := flag.String("serve", "", "share a folder on this port instead, for example -serve 8080 Documents")
+	upd := flag.Bool("update", false, "used by Settings")
 	flag.Usage = func() {
 		fmt.Fprintln(os.Stderr, "usage: fetch [-i] [-o file] address\n       fetch -serve port [folder]")
 	}
 	flag.Parse()
+	if *upd {
+		if err := update(*file); err != nil {
+			fmt.Println("err", err)
+		}
+		return
+	}
 	if *br {
 		browse()
 		return

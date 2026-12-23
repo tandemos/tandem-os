@@ -403,7 +403,7 @@ void fs_init(void) {
     fs_new(cs, "SystemVersion.plist", 0,
            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\">\n<dict>\n"
            "  <key>ProductName</key>\n  <string>Tandem OS</string>\n"
-           "  <key>ProductVersion</key>\n  <string>1.0</string>\n"
+           "  <key>ProductVersion</key>\n  <string>" TANDEM_VERSION "</string>\n"
            "  <key>ProductBuildVersion</key>\n  <string>Clawd</string>\n</dict>\n</plist>\n");
     int ti = mkp("/etc/tinit");
     fs_new(ti, "inputd.unit", 0, UN("inputd", "PS/2 keyboard and mouse input", "/sbin/tk-inputd", ""));
@@ -420,7 +420,7 @@ void fs_init(void) {
     for (int i = 0; i < 8; i++) fs_new(ap, an[i], 0, "Built-in Tandem app. Open it from the launcher or with 'open <name>'.\n");
     int dk = mkp("/Users/clawd/Desktop");
     fs_new(dk, "Welcome.txt", 0,
-           "Welcome to Tandem OS 1.0 \"Clawd\"\n\n"
+           "Welcome to Tandem OS " TANDEM_VERSION " \"Clawd\"\n\n"
            "Two kernels, one desk:\n"
            "  TK        the native Tandem kernel personality, started by tinit\n"
            "  Mach/XNU  an XNU-style Mach personality (tasks, ports, BSD layer),\n"

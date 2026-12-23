@@ -256,7 +256,7 @@ static void request(Con *c) {
         jtext(jget(pa, "protocolVersion"), pv, sizeof pv);
         if (scmp(pv, "2025-11-25") && scmp(pv, "2025-06-18") && scmp(pv, "2025-03-26")) scpy(pv, "2025-06-18", sizeof pv);
         fmt(x, sizeof x, "Mcp-Session-Id: %s\r\n", s->id);
-        fmt(b, sizeof b, "{\"protocolVersion\":\"%s\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"tandem-os\",\"title\":\"%s\",\"version\":\"1.0\"},\"instructions\":\"This controls a computer running Tandem OS. The first tool call waits until the person at that computer presses Allow. Take a screenshot to see the desktop.\"}", pv, inst);
+        fmt(b, sizeof b, "{\"protocolVersion\":\"%s\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"tandem-os\",\"title\":\"%s\",\"version\":\"" TANDEM_VERSION "\"},\"instructions\":\"This controls a computer running Tandem OS. The first tool call waits until the person at that computer presses Allow. Take a screenshot to see the desktop.\"}", pv, inst);
         rpc(c, "result", b, x);
         return;
     }

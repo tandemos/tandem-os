@@ -6,10 +6,13 @@ u32 *bb, *wallbuf;
 static int cx0, cy0, cx1, cy1;
 static u32 *front;
 
+static GfxTarget real;
+void gfx_screen(void) { bb = real.bb; W = real.W; H = real.H; unclip(); }
 void gfx_init(int w, int h) {
     W = w; H = h;
     bb = kmalloc(W * H * 4);
     wallbuf = kmalloc(W * H * 4);
+    real.bb = bb; real.W = W; real.H = H;
     front = 0;
     unclip();
 }
@@ -31,7 +34,7 @@ void flip(void) {
         while (a[r] == f[r]) r--;
         memcpy32(f + l, a + l, r - l + 1);
         plat_present_span(a, y, l, r);
-        if (!(y & 31)) net_pump();
+        if (!(y & 31) && !panicking) net_pump();
     }
     plat_present_end();
 }

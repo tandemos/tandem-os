@@ -175,8 +175,11 @@ static void tsc_calibrate(void) {
 void isr_handler(Regs *r) {
     if (r->no < 32) {
         const char *n = r->no < 22 ? exc_names[r->no] : "CPU exception";
-        klog("PANIC: %s at eip=%x err=%x", n, r->eip, r->err);
-        panic_screen(n, r->eip, r->err);
+        static int again;
+        char w[80], d[60];
+        if (again++) { if (again == 2) panic_plain(); for (;;) __asm__ volatile("cli; hlt"); }
+        fmt(w, sizeof w, "%s in the kernel at %x", n, r->eip); fmt(d, sizeof d, "code %x, up %u s", r->err, ticks / 100);
+        panic_screen(w, d);
         for (;;) __asm__ volatile("cli; hlt");
     }
     int irq = r->no - 32;
@@ -383,6 +386,16 @@ void anet_draw(void) {}
 int anet_click(int x, int y, int r) { (void)x; (void)y; (void)r; return 0; }
 void web_text(Win *w, Sb *o) { (void)w; (void)o; }
 /* ... and no disk driver. */
+void hw_report(Sb *o) { sb_add(o, "Needs the UEFI version of Tandem.\n"); }
+void hw_wifi(Sb *o) { hw_report(o); }
+int hw_save(const char *s, int n) { (void)s; (void)n; return 0; }
+int upd_auto = 1;
+void upd_tick(void) {}
+void upd_check(void) {}
+void upd_press(void) {}
+const char *upd_label(void) { return "Check now"; }
+int upd_ready(void) { return 0; }
+void upd_describe(char *b, int n) { scpy(b, "Needs the UEFI version of Tandem.", n); }
 void disk_load(void) {}
 void disk_settings(void) {}
 void disk_tick(void) {}

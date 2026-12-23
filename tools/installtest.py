@@ -4,7 +4,7 @@ usage: installtest.py OUTDIR --utm|--arm|--usb|--uefi [next|mac] [4096]     (sta
   next: install into free space on a disk with other systems, and check that nothing else on it changed
   mac: the same on a disk made by macOS, which then checks it (needs a Mac)
   4096: on a disk with 4096-byte blocks, like the ones in T2 Macs"""
-import hashlib, os, re, struct, subprocess, sys, time, uuid, zlib
+import hashlib, os, re, struct, subprocess, sys, tempfile, time, uuid, zlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import agentctl, pointertest as pt
 out, mode = os.path.abspath(sys.argv[1]), sys.argv[2]
@@ -50,13 +50,13 @@ def slots():                                            # {slot: save number}
 
 def macdisk():
     """a disk macOS made, with free space macOS made: Tandem goes next to it, and macOS checks it afterwards"""
-    R = lambda *a: subprocess.run(a, capture_output=True, text=True); dmg = out + "/mac.dmg"
+    R = lambda *a: subprocess.run(a, capture_output=True, text=True); dmg = out + "/mac.dmg"; mnt = tempfile.mkdtemp()     # macOS won't mount on a folder of some external drives
     if os.path.exists(dmg): os.remove(dmg)
     def attach():
-        r = R("hdiutil", "attach", "-nobrowse", "-mountpoint", out + "/mnt", dmg).stdout; global store; store = re.search(r"(/dev/disk\d+s\d+)\s+(Apple_APFS|7C3457EF)", r)[1]; return re.search(r"/dev/disk\d+", store)[0]
+        r = R("hdiutil", "attach", "-nobrowse", "-mountpoint", mnt, dmg).stdout; global store; store = re.search(r"(/dev/disk\d+s\d+)\s+(Apple_APFS|7C3457EF)", r)[1]; return re.search(r"/dev/disk\d+", store)[0]
     R("hdiutil", "create", "-size", "3g", "-layout", "GPTSPUD", "-fs", "APFS", "-volname", "MacTest", dmg); d = attach()
-    for i in range(20): open(f"{out}/mnt/file{i}", "wb").write(os.urandom(5 << 20))
-    sums = [hashlib.sha256(open(f"{out}/mnt/file{i}", "rb").read()).hexdigest() for i in range(20)]
+    for i in range(20): open(f"{mnt}/file{i}", "wb").write(os.urandom(5 << 20))
+    sums = [hashlib.sha256(open(f"{mnt}/file{i}", "rb").read()).hexdigest() for i in range(20)]
     r = R("diskutil", "apfs", "resizeContainer", store, "1500m"); check("macOS made room", r.returncode == 0, r.stdout[-300:], r.stderr); R("hdiutil", "detach", d)
     os.rename(dmg, HD); boot("--disk"); rows = []
     for w in c("windows")["result"]: c(f"close {w['id']}")
@@ -65,7 +65,7 @@ def macdisk():
     while time.time() - t < 120 and "Installed." not in s and "failed" not in s: time.sleep(.5); s = sh("disks")
     check("installs", "Installed." in s, s); stop(); boot("--installed"); s = sh("disks"); check("Tandem starts", "Running from an installed disk" in s, s); sh("mkdir /Kept"); sh("sync"); stop()
     os.rename(HD, dmg); d = attach()
-    check("every file is the same", sums == [hashlib.sha256(open(f"{out}/mnt/file{i}", "rb").read()).hexdigest() for i in range(20)])
+    check("every file is the same", sums == [hashlib.sha256(open(f"{mnt}/file{i}", "rb").read()).hexdigest() for i in range(20)])
     r = R("diskutil", "verifyDisk", d); print(r.stdout); check("macOS says the partition table is fine", r.returncode == 0 and "appears to be OK" in r.stdout, r.stdout, r.stderr)
     r = R("diskutil", "verifyVolume", store); check("macOS says its volume is fine", r.returncode == 0, r.stdout[-400:]); print(R("diskutil", "list", d).stdout)
     R("hdiutil", "detach", d); os.remove(dmg)

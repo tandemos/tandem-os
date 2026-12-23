@@ -1,0 +1,89 @@
+/* Tandem OS - updates: asks GitHub whether there is a newer release, and puts it on the drive Tandem runs from.
+ * /Programs/fetch does the talking (HTTPS) and checks the download against its checksum; efi/disk.c does the writing.
+ * Nothing is written before the whole download is in memory and correct. Only a person can start an update. */
+#include "os.h"
+
+enum { IDLE, CHECKING, CURRENT, FOUND, LOADING, WRITING, READY, FAILED };
+#define FILE_ "/tmp/tandem-update.iso"
+int upd_auto = 1;
+static int st, run, pct, told;
+static u32 next_, bytes;
+static char ver[16], why[100], got[160];
+static int ln;
+
+static void bad(const char *m) { st = FAILED; scpy(why, m, sizeof why); klog("update: %s", why); redraw = 1; }
+static void word(char *d, int n, const char **s) { int k = 0; while (**s == ' ') (*s)++; while (**s && **s != ' ') { if (k < n - 1) d[k++] = **s; (*s)++; } d[k] = 0; }
+static void said(const char *s) {
+    char w[16], b[80];
+    word(w, sizeof w, &s);
+    if (!scmp(w, "none")) st = CURRENT;
+    else if (!scmp(w, "new")) {
+        word(ver, sizeof ver, &s); while (*s == ' ') s++; bytes = (u32)katoi(s);
+        if (st == CHECKING) st = FOUND;
+        if (!told && st == FOUND) { told = 1; fmt(b, sizeof b, "Tandem %s is here", ver); toast(b, "Settings > Updates to get it"); }
+    } else if (!scmp(w, "part")) { while (*s == ' ') s++; pct = katoi(s); }
+    else if (!scmp(w, "done")) st = WRITING;
+    else if (!scmp(w, "err")) { while (*s == ' ') s++; bad(s); }
+    redraw = 1;
+}
+static void out(void *ctx, const char *s, int n) { (void)ctx; for (; n--; s++) { if (*s == '\n') { got[ln] = 0; said(got); ln = 0; } else if (*s != '\r' && ln < (int)sizeof got - 1) got[ln++] = *s; } }
+static void done(void *ctx, int code, const char *err) {
+    (void)ctx; (void)code;
+    run = 0;
+    if (st == CHECKING || st == LOADING) { bad(err ? err : "The update helper stopped. Try again."); return; }
+    if (st != WRITING) return;
+    int f = fs_resolve(FILE_, 0);
+    if (f <= 0 || !fs[f].data) { bad("The download is gone. Try again."); return; }
+    char *d = fs[f].data; int len = fs[f].len;
+    fs[f].data = 0; fs[f].len = fs[f].cap = 0; fs_del(f);                    /* the memory is disk.c's now */
+    disk_update(d, (u32)len);
+}
+static void start(const char *args, int s) {
+    int f = prog_find("fetch", 0);
+    if (run) return;
+    if (net_online(got) != 1) { bad("Tandem isn't online."); return; }
+    if (f <= 0) { bad("/Programs/fetch is missing."); return; }
+    st = s; ln = pct = 0; why[0] = 0;
+    run = prog_start(f, args, fs_resolve("/tmp", 0), out, 0, done, -1);
+    if (!run) bad(prog_error());
+    redraw = 1;
+}
+void upd_check(void) { if (st != LOADING && st != WRITING && st != READY) start("-update", CHECKING); }
+void upd_press(void) {                                                       /* the button in Settings */
+    if (st == READY) { if (!agent_input) reboot(); return; }
+    if (st != FOUND) { upd_check(); return; }
+    if (agent_input) { toast("Updating needs a person", "An agent tried to press Update"); return; }
+    if (disk_canupdate()) start("-update -o " FILE_, LOADING);
+}
+const char *upd_label(void) { return st == READY ? "Restart" : st == FOUND ? disk_canupdate() ? "Update" : "Check now" : st == CHECKING || st == LOADING || st == WRITING ? "..." : "Check now"; }
+int upd_ready(void) { return st == FOUND || st == READY; }
+void upd_describe(char *b, int n) {
+    switch (st) {
+    case CHECKING: scpy(b, "Asking GitHub...", n); break;
+    case CURRENT: scpy(b, "This is the newest version.", n); break;
+    case FOUND: fmt(b, n, disk_canupdate() ? "Version %s is available (%u MB)." : "Version %s is at github.com/tandemos", ver, bytes / 1000000); break;
+    case LOADING: fmt(b, n, "Downloading %s: %d%%", ver, pct); break;
+    case WRITING: fmt(b, n, "Writing %s: %d%%. Don't turn off!", ver, disk_updating(0, 0)); break;
+    case READY: fmt(b, n, "%s is ready. Restart to use it.", ver); break;
+    case FAILED: scpy(b, why, n); break;
+    default: scpy(b, net_online(got) == 1 ? "Not checked yet." : "Goes online to check.", n);
+    }
+}
+void upd_tick(void) {
+    static int was;
+    if (st == WRITING && !run) {
+        char m[100];
+        int p = disk_updating(m, sizeof m);
+        if (p == 101) { st = READY; klog("update: %s written", ver); toast("Tandem is updated", "Restart to use the new version"); }
+        else if (p < 0) bad(m);
+        redraw = 1;
+    }
+    char ip[16];
+    int on = net_online(ip) == 1;
+    if (on && !was) next_ = ticks + 6000;                                    /* a minute after getting online, then every day; after a failure, in an hour */
+    was = on;
+    if (!on || !upd_auto || run || (int)(ticks - next_) < 0 || st == FOUND || st >= LOADING && st != FAILED) return;
+    next_ = ticks + (st == FAILED ? 360000 : 8640000);
+    upd_check();
+    if (st == FAILED) next_ = ticks + 360000;
+}

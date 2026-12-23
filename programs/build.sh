@@ -19,7 +19,7 @@ clang --target=x86_64-unknown-linux-gnu -O2 -ffreestanding -fno-builtin -fno-sta
 ../tools/lld.sh gnu -m elf_x86_64 -static -e _start $T/life.o -o $O/life && dock "life|Life (Linux)|life|3A7D54"
 if command -v go > /dev/null; then
   pids=()
-  (cd go && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o ../$O/fetch ./fetch) & pids+=($!)
+  (cd go && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w -X main.version=${TANDEM_VERSION:-$(cat ../../VERSION)}${TANDEM_UPDATE_API:+ -X main.api=$TANDEM_UPDATE_API}" -o ../$O/fetch ./fetch) & pids+=($!)
   for t in linux:hello-linux windows:hello.exe darwin:hello-mac; do
     (cd go && CGO_ENABLED=0 GOOS=${t%%:*} GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o ../$O/${t##*:} .) & pids+=($!)
   done

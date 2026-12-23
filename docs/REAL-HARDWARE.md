@@ -58,6 +58,22 @@ Notes for Apple silicon:
 
 Running from the stick changes nothing on the computer. To put Tandem on a disk, see [INSTALL.md](INSTALL.md).
 
+On very dense screens (Retina MacBooks, 4K) Tandem draws everything at twice the size.
+
+## If something doesn't work
+
+Type `hardware save` in the Terminal. It writes a list of what is in the computer to `TANDEM/HARDWARE.TXT` on the
+stick, without serial numbers or full network addresses. That list is what writing a driver starts from.
+`hardware wifi` also asks a Broadcom Wi-Fi chip which one it is (there is no Wi-Fi driver yet).
+
+## If it crashes
+
+![The panic screen](panic.png)
+
+A photo of this screen is the best bug report. The number after the + says where in the kernel it happened; with the
+same version built, `build/efi/x86_64.map` turns it into a function name. `crash now` in the Terminal shows the screen
+on purpose. It can't catch everything: if the picture just freezes, or the screen stays black, say at which point.
+
 ## 3. In the CCL menu
 
 - **Tandem OS**: the normal choice everywhere.

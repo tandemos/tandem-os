@@ -2,7 +2,7 @@
 #include "os.h"
 
 void tandem_main(void) {
-    klog("Tandem OS kernel 1.0 \"Clawd\" on %s - %s", plat_name(), cpu_brand);
+    klog("Tandem OS kernel " TANDEM_VERSION " \"Clawd\" on %s - %s", plat_name(), cpu_brand);
     fs_init();
     gui_register();
     plat_load_apps();
@@ -30,7 +30,7 @@ void tandem_main(void) {
     toast("Agent bridge listening", "COM1 115200 - see Agent Bridge app");
     {
         char ev[200];
-        fmt(ev, sizeof ev, "{\"event\":\"ready\",\"os\":\"Tandem OS 1.0\",\"boot\":\"%s\",\"screen\":[%d,%d]}",
+        fmt(ev, sizeof ev, "{\"event\":\"ready\",\"os\":\"Tandem OS " TANDEM_VERSION "\",\"boot\":\"%s\",\"screen\":[%d,%d]}",
             boot_mode == 0 ? "dual" : boot_mode == 1 ? "tk" : "mach", W, H);
         agent_event(ev);
     }
@@ -49,6 +49,7 @@ void tandem_main(void) {
         netcmd_tick();
         anet_tick();
         disk_tick();
+        upd_tick();
         sched_run();
         { static int was; char ip[16]; int on = net_online(ip) == 1; if (on && !was) toast("Online", ip); if (on != was) { was = on; redraw = 1; } }
         if ((redraw && ticks - lastf >= 2) || ticks - lastf >= 25) {

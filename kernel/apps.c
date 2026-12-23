@@ -134,8 +134,8 @@ static int *cur_cwd(void) {
 static void cmd_uname(int all) {
     int p = cur_pers();
     if (!all) { out(p == PERS_TK ? "TK\n" : "Tandem-Mach\n"); return; }
-    if (p == PERS_TK) out("TK tandem 1.0.0 TK native kernel (tinit) " TANDEM_ARCH "\n");
-    else out("Tandem-Mach tandem 1.0.0 Mach/XNU personality: Mach IPC + BSD layer (launchd) " TANDEM_ARCH "\n");
+    if (p == PERS_TK) out("TK tandem " TANDEM_VERSION " TK native kernel (tinit) " TANDEM_ARCH "\n");
+    else out("Tandem-Mach tandem " TANDEM_VERSION " Mach/XNU personality: Mach IPC + BSD layer (launchd) " TANDEM_ARCH "\n");
     if (has_pers(!p)) outf("  sibling personality also running: %s\n", pers_name(!p));
 }
 static void cmd_ps(void) {
@@ -207,7 +207,7 @@ static void cmd_neofetch(void) {
     u32 up = ticks / 100;
     fmt(info[0], 90, "\x01" "1clawd\x01" "0@\x01" "1tandem");
     fmt(info[1], 90, "\x01" "6--------------");
-    fmt(info[2], 90, "\x01" "1OS\x01" "0: Tandem OS 1.0 \"Clawd\" " TANDEM_ARCH);
+    fmt(info[2], 90, "\x01" "1OS\x01" "0: Tandem OS " TANDEM_VERSION " \"Clawd\" " TANDEM_ARCH);
     fmt(info[3], 90, "\x01" "1Kernels\x01" "0: %s%s%s", has_pers(PERS_TK) ? "TK native" : "", boot_mode == 0 ? " + " : "", has_pers(PERS_MACH) ? "Mach/XNU personality" : "");
     fmt(info[4], 90, "\x01" "1Init\x01" "0: %s%s%s", has_pers(PERS_TK) ? "tinit" : "", boot_mode == 0 ? " + " : "", has_pers(PERS_MACH) ? "launchd" : "");
     fmt(info[5], 90, "\x01" "1Uptime\x01" "0: %u min %u s", up / 60, up % 60);
@@ -264,7 +264,7 @@ static void cmd_help(void) {
         "  \x01" "4files\x01" "0    ls  cd  pwd  cat  echo [text > file]  mkdir  touch  rm  disks  sync\n"
         "  \x01" "4desktop\x01" "0  open <app> [file]  apps  style <name>  wallpaper <0-4>  notify <text>\n"
         "  \x01" "4clawd\x01" "0    clawd say <text> | clawd pet | clawd hide | clawd show\n"
-        "  \x01" "4other\x01" "0    neofetch  agent  whoami  hostname  clear  exit  reboot  shutdown\n");
+        "  \x01" "4other\x01" "0    neofetch  agent  whoami  hostname  clear  exit  update  crash  hardware [save|wifi]  reboot  shutdown\n");
 }
 static int newpath(const char *path, int cwd, int dir, const char *data) {     /* a new file or folder; the folder it goes in must exist */
     char p[128];
@@ -386,6 +386,18 @@ static void run_line(char *line) {
         outf("commands received so far: %u\n", agent_cmds);
     } else if (!scmp(c, "exit")) { if (ot) for (int i = 0; i < MAXW; i++) if (wins[i].used && wins[i].st == ot) { win_close(&wins[i]); ot = 0; return; } }
     else if (!scmp(c, "reboot")) reboot();
+    else if (!scmp(c, "update")) { char b[120]; if (ac > 1 && !scmp(av[1], "check")) upd_check(); upd_describe(b, sizeof b); outf("Tandem " TANDEM_VERSION ". %s\n", b); if (ac < 2) out("update check asks GitHub; Settings > Updates installs it.\n"); }
+    else if (!scmp(c, "hardware")) {
+        Sb s = {0}; int wf = ac > 1 && !scmp(av[1], "wifi");
+        if (!wf) hw_report(&s); else { hw_report(&s); hw_save(s.b, s.n); int at = s.n; hw_wifi(&s); if (s.b) out(s.b + at); }      /* saved before touching the chip, in case that hangs */
+        if (s.b && ac > 1 && (wf || !scmp(av[1], "save"))) out(hw_save(s.b, s.n) ? "Saved on the drive Tandem started from, as TANDEM/HARDWARE.TXT.\nNo serial numbers or full network addresses are in it.\n" : "Couldn't save it. Type hardware and take photos instead.\n");
+        else if (s.b) { out(s.b); out("\nhardware save puts this on the drive Tandem started from.\n"); }
+        kfree(s.b);
+    }
+    else if (!scmp(c, "crash")) {
+        if (ac < 2 || scmp(av[1], "now")) out("This really crashes Tandem, to test the panic screen. Files are saved first.\nTo do it: crash now\n");
+        else { disk_sync(); if (ac > 2) *(volatile u32 *)(uptr)0xFFFFFFF0F0F0F0F0ull = 1; __builtin_trap(); }
+    }
     else if (!scmp(c, "disks")) { Sb s = {0}; disk_describe(&s); if (s.b) out(s.b); kfree(s.b); }
     else if (!scmp(c, "sync")) out(disk_sync() ? "saved\n" : disk_live() ? "Running live: nothing is kept. Open Install Tandem to install it.\n" : "Could not save.\n");
     else if (!scmp(c, "shutdown") || !scmp(c, "poweroff")) poweroff();
@@ -711,6 +723,14 @@ static void settings_draw(Win *w, int ox, int oy, int cw, int ch) {
     fmt(b, sizeof b, on == 1 ? "online as %s" : on ? "no network card or cable" : "connecting...", ip);
     text(ox + 140, y, b, 0x5C544C);
     if (on >= 0) button(w, ox, oy, 420, y - 6 - oy, 100, "Reconnect", 50, 0);
+    y += 34;
+    textb(ox + 20, y, "Updates", 0x2A2522);
+    upd_describe(b, sizeof b);
+    textn(ox + 140, y, b, 38, upd_ready() ? 0x1F6B3A : 0x5C544C);
+    button(w, ox, oy, 460, y - 6 - oy, 110, upd_label(), 60, upd_ready());
+    y += 26;
+    text(ox + 140, y, "You have " TANDEM_VERSION ". Ask GitHub every day:", 0x8A8178);
+    button(w, ox, oy, 460, y - 2 - oy, 110, upd_auto ? "On" : "Off", 61, upd_auto);
 }
 static void settings_click(Win *w, int x, int y) {
     int id = hitat(w, x, y);
@@ -721,6 +741,8 @@ static void settings_click(Win *w, int x, int y) {
         toast("Apps run on", app_runtime ? "Mach/XNU personality via launchd" : "TK native personality via tinit");
     } else if (id == 50) { char e[80]; net_config("dhcp", e, sizeof e); }
     else if (id == 40) clawd_on = !clawd_on;
+    else if (id == 60) upd_press();
+    else if (id == 61) upd_auto = !upd_auto;
     else if (id == 41) clawd_pet();
     redraw = 1;
 }
@@ -930,7 +952,7 @@ static void about_draw(Win *w, int ox, int oy, int cw, int ch) {
     draw_logo(ox + cw / 2 - 40, oy + 22, 80, 0xFFFFFF, 0xF6C8B4);
     draw_clawd(ox + cw - 76, oy + 104, 4, (ticks / 30) & 1, 0, 0);
     texts(ox + cw / 2 - 9 * 12, oy + 166, "Tandem OS", 0x2A2522, 3);
-    textc(ox + cw / 2, oy + 218, "Version 1.0 \"Clawd\"  \xFA  independent, not based on Linux", 0x8A8178);
+    textc(ox + cw / 2, oy + 218, "Version " TANDEM_VERSION " \"Clawd\"  \xFA  independent, not based on Linux", 0x8A8178);
     char b[8][96];
     fmt(b[0], 96, "Kernels      %s", boot_mode == 0 ? "TK native + Mach/XNU personality" : boot_mode == 1 ? "TK native" : "Mach/XNU personality");
     fmt(b[1], 96, "Init         %s", boot_mode == 0 ? "tinit (TK) + launchd (Mach)" : boot_mode == 1 ? "tinit" : "launchd");
@@ -972,7 +994,7 @@ App apps[MAXAPPS] = {
     {"terminal", "Terminal", 0x2B2D3A, 780, 470, term_open, term_draw, 0, 0, term_key, term_close},
     {"files", "Files", 0x3D8BFD, 700, 440, files_open, files_draw, files_click, 0, 0, 0},
     {"notes", "Notes", 0xF5B83D, 620, 460, notes_open, notes_draw, notes_click, 0, notes_key, notes_close},
-    {"settings", "Settings", 0x7A7F8C, 600, 552, 0, settings_draw, settings_click, 0, 0, 0},
+    {"settings", "Settings", 0x7A7F8C, 600, 596, 0, settings_draw, settings_click, 0, 0, 0},
     {"activity", "Activity Monitor", 0x30A46C, 720, 480, act_open, act_draw, act_click, 0, 0, 0},
     {"agent", "Agent Bridge", 0x3E63DD, 660, 500, 0, agent_draw, agent_click, 0, 0, 0},
     {"sketch", "Sketch", 0xD97757, 380, 310, sk_open, sk_draw, sk_click, sk_drag, 0, 0},

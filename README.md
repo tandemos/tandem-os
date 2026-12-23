@@ -1,4 +1,4 @@
-# Tandem OS 1.0 "Clawd"
+# Tandem OS "Clawd"
 
 An independent hobby operating system written from scratch: its own bootloader, its own kernel,
 no Linux, no BSD and no GRUB. It boots from a `.iso` or USB stick on UEFI and BIOS machines, x86-64 and ARM64.
@@ -31,6 +31,7 @@ tools/testall.sh      # boot five kinds of machine and test each
 
 `build.sh` uses `ld.lld` if you have it, else the `lld` inside the Android SDK.
 To boot a real computer, see [docs/REAL-HARDWARE.md](docs/REAL-HARDWARE.md); to install it, [docs/INSTALL.md](docs/INSTALL.md).
+Tandem updates itself from this repository's releases: [docs/UPDATES.md](docs/UPDATES.md).
 
 On a Mac: `brew install nasm qemu lld go` plus Xcode's command line tools. Go is optional (it builds `fetch`, which the
 Web app needs). QEMU is needed to build too: the 8x16 screen font is read from its VGA BIOS; set `FONTROM` if it

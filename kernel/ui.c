@@ -1053,15 +1053,70 @@ void boot_log(const char *s) {
     flip();
     sleep_ticks(4);
 }
-void panic_screen(const char *what, u32 eip, u32 err) {
-    if (!bb) return;
-    unclip();
-    rect(0, 0, W, H, 0x2B0F14);
-    draw_clawd(W / 2 - 48, H / 2 - 170, 8, 0, 1, 1);
-    texts(W / 2 - 19 * 12, H / 2 - 70, "Tandem kernel panic", 0xFFFFFF, 3);
+/* Clawd when it all went wrong. u is one of his pixels, t the time in ms. */
+static void sad_clawd(int cx, int y, int u, u32 t) {
+    static const signed char rain[14] = {-9, -7, -6, -4, -3, -1, 0, 1, 3, 4, 6, 7, 8, 9};
+    int x = cx - 6 * u, sob = (int)(t / 180 % 4 == 1) * u / 4, gy = y + 12 * u;
+    u32 body = 0xB9684E, dark = 0x9A5340, tear = 0x7CC7F5;
+    for (int i = 0; i < 14; i++) {                                           /* his own rain cloud */
+        int d = (int)((t / 3 + (u32)i * 137) % (u32)(12 * u));
+        rect(cx + rain[i] * u - u / 2, y - u + d, u / 4, u * 2 / 3, 0x5C86A8);
+    }
+    for (int i = 0; i < 5; i++) circ(cx + (i - 2) * 3 * u, y - 3 * u + (i & 1 ? -u : 0), (i == 2 ? 9 : 7) * u / 4, 0x6D7078, 255);
+    rrect(cx - 8 * u, y - 3 * u, 16 * u, 2 * u, u, 0x6D7078);
+    for (int r = 0; r < 5; r++) hline(cx - (9 + r) * u, gy + r * u / 5, 2 * (9 + r) * u, 0x3E6E92);        /* the puddle */
+    for (int r = 5; r < 9; r++) hline(cx - (18 - r) * u, gy + r * u / 5, 2 * (18 - r) * u, 0x3E6E92);
+    rect(cx - 13 * u, gy, 26 * u, u, 0x3E6E92); rect(cx - 11 * u, gy + u, 22 * u, u / 2, 0x3E6E92);
+    { int w = (int)(t / 60 % 40) * u / 8; rect(cx - 4 * u - w, gy + u / 3, 2 * w, u / 6 + 1, 0x7FB4D6); }
+    for (int i = 0; i < 4; i++) { static const u8 lx[4] = {2, 4, 7, 9}; rect(x + lx[i] * u, y + 9 * u, u, 3 * u, dark); }
+    rect(x + 2 * u, y + 2 * u + sob, 8 * u, 8 * u - sob, body);
+    rect(x + 2 * u, y + 2 * u + sob, 8 * u, u / 2, 0xC97F66);
+    for (int i = 0; i < 4; i++) { rect(x + u - i * u / 3, y + 6 * u + i * u + sob, u + u / 3, u, dark); rect(x + 10 * u - u / 3 + i * u / 3, y + 6 * u + i * u + sob, u + u / 3, u, dark); }   /* arms hanging down */
+    for (int e = 0; e < 2; e++) {
+        int ex = x + (e ? 7 : 3) * u, ey = y + 4 * u + sob;
+        rect(ex, ey, 2 * u, 2 * u, 0x1B1614);                                /* big wet eyes */
+        rect(ex + u / 4, ey + u / 4, u * 2 / 3, u * 2 / 3, 0xFFFFFF);
+        rect(ex + u * 5 / 4, ey + u, u / 3, u / 3, 0xFFFFFF);
+        rect(ex, ey + 2 * u - u / 3, 2 * u, u / 3, tear);
+        for (int k = 0; k < 8; k++) rect(ex + k * u / 4, ey - u * 3 / 4 - (e ? 7 - k : k) * u / 10, u / 4 + 1, u / 3, 0x4A2318);   /* eyebrows up in the middle */
+        rect(ex + u / 3, ey + 2 * u, u * 4 / 3, gy - ey - 2 * u, 0x5FB3E8);  /* streams of tears */
+        for (int k = 0; k < 5; k++) { int d = (int)((t / 4 + (u32)k * 97 + (u32)e * 40) % (u32)(gy - ey - 3 * u)); rect(ex + u * 2 / 3, ey + 2 * u + d, u / 2, u * 3 / 4, 0xC8EBFF); }
+    }
+    for (int k = -6; k <= 6; k++) rect(cx + k * u / 6 - u / 12, y + 7 * u + sob + k * k * u / 40 + (int)(t / 90 & 1) * (k & 1), u / 5 + 1, u / 2, 0x4A2318);      /* a wobbling lip */
+}
+int panicking;
+#if defined(__i386__)
+static u32 panic_ms(void) { return (u32)(rdtsc() >> 21); }                   /* about right is good enough to cry by */
+#else
+u64 plat_ns(void);
+static u32 panic_ms(void) { return (u32)(plat_ns() / 1000000); }
+#endif
+void panic_plain(void) {                                                     /* when even the panic screen crashes: no text, no Clawd, but not a silent freeze either */
+    for (int y = 0; bb && y < H; y++) { for (int x = 0; x < W; x++) bb[y * W + x] = y / 40 & 1 ? 0x8E1B26 : 0x2B0F14; plat_present_span(bb + y * W, y, 0, W - 1); }
+    plat_present_end();
+}
+void panic_screen(const char *what, const char *detail) {                    /* doesn't return */
+    panicking = 1;
+    gfx_screen();
+    if (!bb) for (;;) ;
+    int u = H >= 760 ? 16 : 12, y = H / 2 - 15 * u;
     char b[120];
-    fmt(b, sizeof b, "%s  (eip %x, error %x)", what, eip, err);
-    textc(W / 2, H / 2, b, 0xFFC9C9);
-    textc(W / 2, H / 2 + 30, "The system has halted. Restart the computer or QEMU.", 0xE0B0B0);
-    flip();
+    if (y < 5 * u) y = 5 * u;
+    for (int first = 1;; first = 0) {
+        u32 t = panic_ms();
+        unclip();
+        rect(0, 0, W, H, 0x1A2030);
+        sad_clawd(W / 2, y, u, t);
+        int ty = y + 15 * u;
+        texts(W / 2 - 15 * 12, ty, "Tandem crashed.", 0xFFFFFF, 3);
+        textc(W / 2, ty + 56, "Clawd is very, very sorry.", 0xA9C4DC);
+        textb(W / 2 - textw(what) / 2, ty + 92, what, 0xFFD9A8);
+        textc(W / 2, ty + 114, detail, 0xFFD9A8);
+        fmt(b, sizeof b, "Tandem " TANDEM_VERSION " " TANDEM_ARCH "  \xFA  %s  \xFA  %s", plat_name(), cpu_brand);
+        textc(W / 2, ty + 136, b, 0x8FA3B8);
+        textc(W / 2, ty + 168, "Take a photo of this, then hold the power button to turn the computer off.", 0xFFFFFF);
+        flip();
+        if (first) klog("PANIC: %s; %s", what, detail);                      /* after drawing: the log could hang */
+        while (panic_ms() - t < 40) ;
+    }
 }

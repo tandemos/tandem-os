@@ -10,6 +10,9 @@ typedef signed char i8;
 typedef __SIZE_TYPE__ size_t;
 typedef __UINTPTR_TYPE__ uptr;
 #define NULL ((void *)0)
+#ifndef TANDEM_VERSION
+#error build.sh sets TANDEM_VERSION from the VERSION file
+#endif
 
 /* ---- platform layer: hw.c (bare-metal i686 PC) or plat_efi.c (UEFI x86_64 / ARM64) ---- */
 u64 cycles(void);                         /* free-running counter, used for CPU accounting */
@@ -135,6 +138,7 @@ int isqrt(int v);
 typedef struct { u32 *bb; int W, H, c[4]; } GfxTarget;
 void gfx_target(GfxTarget *save, u32 *buf, int w, int h);
 void gfx_target_restore(const GfxTarget *save);
+void gfx_screen(void);                  /* back to the real screen, whatever was being drawn */
 void wall_render(int n);
 void wall_blit(void);
 
@@ -259,7 +263,9 @@ int clawd_x(void);
 int clawd_y(void);
 void boot_menu(void);
 void boot_log(const char *s);
-void panic_screen(const char *what, u32 eip, u32 err);
+void panic_screen(const char *what, const char *detail);   /* doesn't return */
+void panic_plain(void);
+extern int panicking;
 
 /* ---- apphost.c (UEFI builds): Tandem apps (.tap = manifest + WebAssembly + assets) ---- */
 int tapp_install(const u8 *pkg, u32 len, const char *origin);
@@ -314,6 +320,21 @@ int disk_sync(void);                    /* save now; 0 if files aren't kept */
 int disk_busy(void);                    /* installing: don't turn off */
 int disk_live(void);                    /* 1 when started from a stick or disc, so files are not kept */
 void disk_describe(Sb *o);
+int disk_canupdate(void);
+void disk_update(char *iso, u32 len);
+int disk_updating(char *why, int n);
+/* ---- update.c: new versions from GitHub (stubs in hw.c) ---- */
+extern int upd_auto;                    /* look for them without being asked */
+void upd_tick(void);
+void upd_check(void);
+void upd_press(void);
+const char *upd_label(void);
+int upd_ready(void);
+void upd_describe(char *b, int n);
+/* ---- efi/probe.c (stubs in hw.c) ---- */
+void hw_report(Sb *o);
+void hw_wifi(Sb *o);
+int hw_save(const char *s, int n);
 void plat_load_apps(void);              /* platform finds .tap packages and calls tapp_install */
 int tapp_count(void);
 

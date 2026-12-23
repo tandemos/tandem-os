@@ -3,17 +3,19 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
+V=${TANDEM_VERSION:-$(cat VERSION)}; export TANDEM_VERSION=$V
+DV="-DTANDEM_VERSION=\"$V\" ${TANDEM_DEFS:-}"
 LLD="tools/lld.sh gnu"
 LLDLINK="tools/lld.sh link"
 
 CFLAGS="--target=i686-elf -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -fno-pic \
  -mno-sse -mno-sse2 -mno-mmx -mno-80387 -O2 -std=gnu11 -Wall -Wextra -Wno-unused-parameter \
- -Wno-sign-compare -Wno-missing-field-initializers -fno-asynchronous-unwind-tables -Ikernel"
+ -Wno-sign-compare -Wno-missing-field-initializers -fno-asynchronous-unwind-tables -Ikernel $DV"
 
 rm -rf build && mkdir -p build/obj build/iso/boot
 nasm -f elf32 kernel/entry.asm -o build/obj/0entry.o
 for f in kernel/*.c; do
-  case "$f" in kernel/wasm.c|kernel/apphost.c|kernel/net.c|kernel/netcmd.c|kernel/web.c|kernel/agentnet.c|kernel/png.c) continue ;; esac   # app runtime: UEFI builds only
+  case "$f" in kernel/wasm.c|kernel/apphost.c|kernel/net.c|kernel/netcmd.c|kernel/web.c|kernel/agentnet.c|kernel/png.c|kernel/update.c) continue ;; esac   # app runtime: UEFI builds only
   clang $CFLAGS -c "$f" -o "build/obj/$(basename "${f%.c}").o"
 done
 $LLD -m elf_i386 -T kernel/link.ld --oformat binary -o build/kernel.bin build/obj/*.o
@@ -28,8 +30,8 @@ printf 'Tandem OS 1.0 "Clawd" - boot this disc on a BIOS/legacy PC or in QEMU.\n
 # UEFI-hosted Tandem kernel for x86_64 and ARM64 (runs on the firmware's drivers)
 build_efi_kernel() {  # $1 clang arch, $2 lld machine, $3 output
   local o=build/efi/$1; mkdir -p $o
-  local pids=() extra=""; [ $1 = x86_64 ] && extra="-mno-red-zone"
-  for f in lib gfx proc ui apps agent main wasm apphost net netcmd web agentnet png; do
+  local pids=() extra=""; [ $1 = x86_64 ] && extra="-mno-red-zone"; extra="$extra $DV"
+  for f in lib gfx proc ui apps agent main wasm apphost net netcmd web agentnet png update; do
     clang --target=$1-unknown-windows -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -fshort-wchar \
       -O2 -std=gnu11 -fno-math-errno -Wall -Wno-unused-parameter -Wno-sign-compare -Wno-missing-field-initializers \
       -Wno-logical-op-parentheses -mno-stack-arg-probe $extra -Ikernel -Ibuild/ccl -c kernel/$f.c -o $o/$f.o
@@ -38,13 +40,17 @@ build_efi_kernel() {  # $1 clang arch, $2 lld machine, $3 output
     -O2 -Wall -Wno-unused-parameter -mno-stack-arg-probe $extra -Ikernel -Ibuild/ccl -c kernel/efi/plat_efi.c -o $o/plat_efi.o
   clang --target=$1-unknown-windows -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -fshort-wchar \
     -O2 -std=gnu11 -Wall -Wno-unused-parameter -Wno-sign-compare -mno-stack-arg-probe $extra -Ikernel -c kernel/efi/disk.c -o $o/disk.o
+  clang --target=$1-unknown-windows -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -fshort-wchar \
+    -O2 -std=gnu11 -Wall -Wno-unused-parameter -Wno-sign-compare -mno-stack-arg-probe $extra -Ikernel -c kernel/efi/trap.c -o $o/trap.o
+  clang --target=$1-unknown-windows -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -fshort-wchar \
+    -O2 -std=gnu11 -Wall -Wno-unused-parameter -Wno-sign-compare -mno-stack-arg-probe $extra -Ikernel -c kernel/efi/probe.c -o $o/probe.o
   for f in kernel/compat/*.c; do
     clang --target=$1-unknown-windows -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -fshort-wchar \
       -O2 -std=gnu11 -fno-math-errno -Wall -Wno-unused-parameter -Wno-sign-compare -Wno-missing-field-initializers -Wno-unused-function \
       -Wno-logical-op-parentheses -Wno-tentative-definition-array -mno-stack-arg-probe $extra -Ikernel -c $f -o $o/c_$(basename ${f%.c}).o & pids+=($!)
   done
   for p in "${pids[@]}"; do wait $p; done
-  $LLDLINK -subsystem:efi_application -entry:efi_main -nodefaultlib -machine:$2 -out:$3 $o/*.o
+  $LLDLINK -subsystem:efi_application -entry:efi_main -nodefaultlib -machine:$2 -map:build/efi/$1.map -out:$3 $o/*.o
 }
 
 # UEFI: CCL bootloader + FAT image with TK and (if built) the real XNU kernel

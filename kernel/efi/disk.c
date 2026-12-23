@@ -250,7 +250,12 @@ static Disk sel, tg;                   /* own copies: the list is rebuilt whenev
 static u64 fatn, at;
 static char msg[110];
 
-static int fail(const char *m) { st = 3; scpy(msg, m, sizeof msg); klog("install: failed: %s", m); redraw = 1; return 0; }
+static int ust;                         /* an update from the network: 0 no, 1 writing, 2 done, 3 failed */
+static char *mem;                       /* ... which is here, all of it */
+static u64 memoff;
+static int fail(const char *m) {
+    if (how >= 3) { ust = 3; st = 0; how = 0; kfree(mem); mem = 0; scpy(msg, m, sizeof msg); return 0; }
+    st = 3; scpy(msg, m, sizeof msg); klog("install: failed: %s", m); redraw = 1; return 0; }
 static u64 srcsize(void) {                                                   /* size of the volume we started from, from its own boot sector */
     static u8 s[4096];
     if (!src || !src->m->Present || src->m->BlockSize > 4096 || !rd(src, src->m->MediaId, 0, s, src->m->BlockSize)) return 0;
@@ -287,6 +292,8 @@ static int same(const Disk *d) {                                             /* 
 static int begin(const Disk *d, int mode) {
     static u8 z[8 * 4096];
     if (st == 1) return 0;
+    how = 0;
+    if (ust == 2) return fail("Tandem was just updated. Restart first. Nothing was changed.");
     how = mode; at = 0; tg = *d; msg[0] = 0; entry = 0;
     u32 n, bs = tg.bs;
     fatn = srcsize();
@@ -417,6 +424,14 @@ static void step(void) {
     if (at < fatn) {
       u64 t0 = plat_ns();
       while (at < fatn && plat_ns() - t0 < 60000000ull) {                      /* short turns, so the desktop stays alive on slow drives */
+        if (mem) {                                                           /* from the network */
+            u64 k = fatn - at < 65536 ? fatn - at : 65536;
+            memcpy(c, mem + memoff + at, (size_t)k);
+            if (how == 3 && !at && !blocksize(c, tg.bs)) { fail("This version doesn't fit this kind of disk."); return; }
+            if (!wr(tg.io, tg.id, pesp + at / tg.bs, c, k)) { fail("The disk couldn't be written. Use a stick to repair it."); return; }
+            at += k;
+            continue;
+        }
         u64 k = fatn - at < 65536 ? fatn - at : 65536, bs = src->m->BlockSize, r = (k + bs - 1) / bs * bs, w = (k + tg.bs - 1) / tg.bs * tg.bs;
         if (!rd(src, src->m->MediaId, at / bs, c, r)) { fail("Tandem couldn't read the drive it started from. Start again."); return; }
         if (!at && !blocksize(c, tg.bs)) { fail("This version of Tandem can't be put on that kind of disk."); return; }
@@ -426,6 +441,7 @@ static void step(void) {
     } else {
         if (tg.io->Flush(tg.io) || (!how && !finish()) || tg.io->Flush(tg.io)) { fail("The disk stopped working near the end. Start again."); return; }
         if (how == 2) { if (!addto()) { fail("The partition table couldn't be changed, so Tandem isn't installed."); return; } bootentry(); }
+        if (how >= 3) { ust = 2; st = 0; how = 0; kfree(mem); mem = 0; redraw = 1; return; }
         st = 2;
         klog("install: finished, %u KiB copied and checked", (u32)(fatn >> 10));
         toast(how == 1 ? "Tandem is updated" : "Tandem is installed", "Take the stick out and restart");
@@ -467,7 +483,7 @@ static u64 mixh(u64 h, const void *p, u32 n) {
     return h ^ h >> 32;
 }
 static u64 state(int n) {
-    u32 s[4] = {(u32)style, (u32)wallp, (u32)clawd_on, (u32)app_runtime};
+    u32 s[4] = {(u32)style, (u32)wallp, (u32)clawd_on | (u32)!upd_auto << 1, (u32)app_runtime};
     u64 h = mixh(1, s, sizeof s);
     for (int k = 0; k < n; k++) {
         FNode *f = &fs[ord[k]];
@@ -499,7 +515,7 @@ static void store(int n, u64 h) {
     SHdr *s = (SHdr *)hb;
     memcpy(s->magic, "TANDFILE", 8);
     s->ver = 1; s->seq = seq + 1; s->len = (u32)(p - b); s->pcrc = crc(b, s->len);
-    s->style = (u32)style; s->wall = (u32)wallp; s->clawd = (u32)clawd_on; s->runtime = (u32)app_runtime;
+    s->style = (u32)style; s->wall = (u32)wallp; s->clawd = (u32)clawd_on | (u32)!upd_auto << 1; s->runtime = (u32)app_runtime;
     s->hcrc = crc(hb, sizeof *s - 4);
     u64 lba = svat + (s->seq & 1) * SLOT / sv->m->BlockSize;                                    /* never the slot holding the newest save */
     int ok = sv->m->MediaId == svid && wr(sv, svid, lba + 4096 / sv->m->BlockSize, b, pad) && !sv->Flush(sv) && wr(sv, svid, lba, hb, 4096) && !sv->Flush(sv);
@@ -586,7 +602,7 @@ void disk_load(void) {                                                       /* 
 void disk_settings(void) {
     if (!haveset) return;
     set_style((int)loadedset[0]); set_wall((int)loadedset[1]);
-    clawd_on = loadedset[2] != 0; app_runtime = loadedset[3] != 0;
+    clawd_on = loadedset[2] & 1; upd_auto = !(loadedset[2] & 2); app_runtime = loadedset[3] != 0;
     savedh = state(collect());
 }
 int disk_sync(void) {                                                        /* save now if anything changed; 0 if files aren't kept */
@@ -595,6 +611,51 @@ int disk_sync(void) {                                                        /* 
     u64 h = state(n);
     if (h != savedh) store(n, h);
     return !svbad;
+}
+/* 2: installed, 1: a stick with nothing but Tandem on it, which can be written over while Tandem runs from memory, 0: neither (a disc) */
+static Disk *running(void) { if (st != 1) scan(); for (int i = 0; i < ndk; i++) if (dk[i].boot) return &dk[i]; return 0; }
+int disk_canupdate(void) {
+    static int known = -1;
+    if (known >= 0) return known;
+    Disk *d = running();
+    u32 n;
+    known = 0;
+    if (!d || d->io->m->ReadOnly) return 0;
+    if (sv) return known = 2;
+    u8 *e = d->bs == 512 ? gpt(d->io, d->id, &n) : 0;
+    int parts = 0;
+    for (u32 i = 0; e && i < n; i++) if (rd32(e + i * 128)) parts += rd64(e + i * 128 + 32) == bootpart() && !memcmp(e + i * 128, T_ESP, 16) ? 1 : 100;
+    kfree(e);
+    return known = parts == 1;
+}
+void disk_update(char *iso, u32 len) {                                       /* takes the memory over */
+    const u8 *p = (const u8 *)iso, *e = p + 1024;
+    u64 a, z;
+    int can = disk_canupdate();
+    Disk *d = running();
+    kfree(mem);
+    mem = iso; ust = 1; at = 0; msg[0] = 0; how = can == 2 ? 3 : 4;
+    if (st == 1) { mem = 0; kfree(iso); ust = 3; how = 0; scpy(msg, "Tandem is being installed.", sizeof msg); return; }
+    if (!can || !d || !same(d)) { fail("The drive Tandem runs from is gone."); return; }
+    if (len < MIB || len % 512 || memcmp(p + 512, "EFI PART", 8) || memcmp(e, T_ESP, 16)) { fail("The download isn't a Tandem disc."); return; }
+    a = rd64(e + 32); z = rd64(e + 40);
+    if (a < 34 || z < a || z >= len / 512 || (z - a + 1) * 512 > ESPN || memcmp(p + a * 512 + 3, "TANDEMCC", 8) || (z - a + 1) % 8) { fail("The download isn't a Tandem disc."); return; }
+    tg = *d;
+    if (how == 3) {
+        u32 n; u64 s = bootpart();
+        u8 *t = gpt(tg.io, tg.id, &n);
+        int ok = t && ours(t, n, tg.bs, &pesp, &pfil) && pesp == s;
+        kfree(t);
+        if (!ok) { fail("The disk's partitions changed."); return; }
+        memoff = a * 512; fatn = (z - a + 1) * 512;
+    } else { pesp = 0; memoff = 0; fatn = len; if (len / 512 > tg.blocks) { fail("The new version doesn't fit on the stick."); return; } }
+    disk_sync();
+    klog("install: updating %s from the network", tg.name);
+    st = 1; redraw = 1;
+}
+int disk_updating(char *m, int n) {                                          /* percent, 101 when it's done, or -1 and why */
+    if (m) scpy(m, msg, n);
+    return ust == 2 ? 101 : ust == 3 ? -1 : fatn ? (int)(at * 100 / fatn) : 0;
 }
 int disk_busy(void) { return st == 1; }
 int disk_live(void) { return !sv; }
@@ -639,7 +700,7 @@ static void ins_draw(Win *w, int ox, int oy, int cw, int ch) {
     int y = oy + 94, x = ox + 22;
     if (st == 1) {
         int bw = cw - 44, pc = (int)(at * 100 / fatn);
-        textb(x, y, how == 1 ? "Updating Tandem..." : "Installing Tandem...", 0x2A2522);
+        textb(x, y, how == 1 || how >= 3 ? "Updating Tandem..." : "Installing Tandem...", 0x2A2522);
         text(x, y + 24, tg.name, 0x6B6258);
         rrect(x, y + 56, bw, 18, 9, 0xE6E0D8);
         if (pc > 3) rrect(x, y + 56, bw * pc / 100, 18, 9, 0xD97757);
