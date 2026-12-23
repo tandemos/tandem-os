@@ -187,7 +187,7 @@ from 2013.
 - On real machines Tandem is UEFI-hosted: it uses the firmware's display, USB input, clock and serial drivers rather than its own.
 - Files live in memory. They are kept only when Tandem is [installed on a disk](docs/INSTALL.md), up to 64 MB.
 - There is no sound. Wi-Fi works on one MacBook Pro model so far, with files from your own macOS: [docs/WIFI.md](docs/WIFI.md).
-- `touchbar wake` (T2 Macs) is an experiment. On a real MacBook it froze the keyboard and trackpad; since 1.1.17 Tandem gives them
+- `touchbar wake` (T2 Macs) is an experiment. On a real MacBook it froze the keyboard and trackpad; since 1.2 Tandem gives them
   back to Apple's driver after 20 seconds without an answer. That is only tested against a pretend T2.
 - The antivirus, [Guard](docs/GUARD.md), only knows malware that is on its list.
 

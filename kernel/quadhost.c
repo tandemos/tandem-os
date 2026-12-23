@@ -332,6 +332,8 @@ static void w_path_rename(Vm *vm, const u64 *args, u64 *ret) { *ret = wfs_rename
 static void w_readdir(Vm *vm, const u64 *args, u64 *ret) { *ret = wfs_readdir(APP, vm, U(0), U(1), U(2), A(3), U(4)); }
 static void w_readlink(Vm *vm, const u64 *args, u64 *ret) { (void)vm; (void)args; *ret = WASI_EINVAL; }
 
+static void w_nosock(Vm *vm, const u64 *args, u64 *ret) { (void)vm; (void)args; *ret = WASI_ENOSYS; }      /* apps have no network yet */
+
 static const HostDef HOSTS[] = {
     /* miniquad */
     {"console_log", h_console}, {"console_error", h_console}, {"console_warn", h_console}, {"console_info", h_console}, {"console_debug", h_console},
@@ -376,6 +378,7 @@ static const HostDef HOSTS[] = {
     {"path_unlink_file", w_path_unlink}, {"path_remove_directory", w_path_rmdir}, {"path_rename", w_path_rename},
     {"path_readlink", w_readlink}, {"clock_time_get", w_clock}, {"random_get", w_random}, {"args_sizes_get", w_args_sizes},
     {"args_get", w_args_get}, {"environ_sizes_get", w_env_sizes}, {"environ_get", w_env_get}, {"proc_exit", w_exit},
+    {"sock_accept", w_nosock}, {"sock_recv", w_nosock}, {"sock_send", w_nosock}, {"sock_shutdown", w_nosock},
     {"sched_yield", w_yield}, {"poll_oneoff", w_poll},
 };
 
