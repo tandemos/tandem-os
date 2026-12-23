@@ -11,6 +11,7 @@
  * launches the app through tinit or launchd like any other app, and accounts its CPU time. */
 #include "os.h"
 #include "wasm.h"
+#include "quadhost.h"
 
 typedef struct {
     char id[32], name[40], ver[16], author[40], desc[96];
@@ -38,6 +39,11 @@ typedef struct {
     u32 last;
     int crashed, quit, mx, my, mb, started;
     char err[100];
+    /* a WASI + OpenGL program (miniquad / macroquad): drawn by the software OpenGL ES driver */
+    int quad;
+    QuadApp qa;
+    GLCtx *gl;
+    int keyup[8], nkeyup, mouseup;
 } AppInst;
 
 /* ---------------------------------------------------------------- package parsing */
@@ -352,6 +358,79 @@ static void push_ev(AppInst *ai, int t, int x, int y, int z) {
     ai->ev[ai->eh][0] = t; ai->ev[ai->eh][1] = x; ai->ev[ai->eh][2] = y; ai->ev[ai->eh][3] = z;
     ai->eh = n;
 }
+/* ---------------------------------------------------------------- WASI + OpenGL programs */
+static double q_now(void *c) { (void)c; return ticks / 100.0; }
+static u64 q_wall(void *c) {
+    (void)c;
+    int y, mo, d, h, mi, se;
+    rtc_date(&y, &mo, &d); rtc_time(&h, &mi, &se);
+    /* days since 1970 (civil from days, Howard Hinnant) */
+    int yy = y - (mo <= 2), era = (yy >= 0 ? yy : yy - 399) / 400, yoe = yy - era * 400;
+    int doy = (153 * (mo + (mo > 2 ? -3 : 9)) + 2) / 5 + d - 1, doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    long long days = (long long)era * 146097 + doe - 719468;
+    return (u64)(days * 86400 + h * 3600 + mi * 60 + se) * 1000000000ull;
+}
+static u32 q_rand(void *c) { (void)c; return rnd(); }
+static void q_log(void *c, const char *s) { AppInst *ai = c; klog("[%s] %s", ai->tap->id, s); }
+static void q_out(void *c, const char *s, int n) {
+    AppInst *ai = c;
+    char b[200]; int k = n < 199 ? n : 199;
+    memcpy(b, s, k); b[k] = 0;
+    while (k && (b[k - 1] == '\n' || b[k - 1] == '\r')) b[--k] = 0;
+    if (k) klog("[%s] %s", ai->tap->id, b);
+}
+/* does this program use WASI or WebGL (rather than the small Tandem API)? */
+static int wants_quad(const u8 *w, u32 n) {
+    for (u32 i = 0; i + 22 < n; i++)
+        if (w[i] == 'w' && !memcmp(w + i, "wasi_snapshot_preview1", 22)) return 1;
+    return 0;
+}
+static int q_call(AppInst *ai, const char *name, u64 a, u64 b, u64 c, int n) {
+    u64 args[3] = {a, b, c};
+    if (ai->crashed) return -1;
+    int r = wasm_call(&ai->vm, name, args, n, 0);
+    if (r == -2 && !ai->qa.exited) crash(ai);
+    return r;
+}
+/* Tandem's key codes -> miniquad's (GLFW-style) ones */
+static u32 q_key(int k) {
+    if (k >= 'a' && k <= 'z') return (u32)(k - 32);
+    if ((k >= 'A' && k <= 'Z') || (k >= '0' && k <= '9') || k == ' ' || k == '\'' || k == ',' || k == '-' || k == '.' || k == '/'
+        || k == ';' || k == '=' || k == '[' || k == '\\' || k == ']' || k == '`') return (u32)k;
+    switch (k) {
+    case '\n': return 257; case 27: return 256; case 8: return 259; case 9: return 258;
+    case 0x101: return 265; case 0x102: return 264; case 0x103: return 263; case 0x104: return 262; case 0x110: return 290;
+    }
+    return 0;
+}
+static void quad_tick(AppInst *ai) {
+    /* keys and buttons Tandem reported as presses come back up a moment later */
+    for (int i = 0; i < ai->nkeyup; i++) q_call(ai, "key_up", (u32)ai->keyup[i], 0, 0, 2);
+    ai->nkeyup = 0;
+    if (ai->mouseup) { ai->mouseup = 0; q_call(ai, "mouse_up", (u32)ai->mx, (u32)ai->my, 0, 3); }
+    if (ai->crashed) return;
+    if (wasm_call(&ai->vm, "frame", 0, 0, 0) == -2) { if (!ai->qa.exited) crash(ai); }
+    if (ai->qa.exited) { ai->quit = 1; return; }
+    if (ai->canvas && ai->gl) glsw_present(ai->gl, ai->canvas, ai->cw, ai->ch);
+    redraw = 1;
+}
+static void quad_open(AppInst *ai) {
+    ai->quad = 1;
+    ai->gl = glsw_new(ai->cw, ai->ch);
+    if (!ai->gl) { scpy(ai->vm.trap, "out of memory for its graphics", sizeof ai->vm.trap); crash(ai); return; }
+    quad_init(&ai->qa, ai->gl, ai->tap->id, 0);
+    ai->qa.ctx = ai; ai->qa.now = q_now; ai->qa.wall = q_wall; ai->qa.rand = q_rand; ai->qa.log = q_log; ai->qa.out = q_out;
+    ai->qa.env[ai->qa.nenv++] = "HOME=/Users/clawd";
+    ai->qa.env[ai->qa.nenv++] = "USER=clawd";
+    ai->qa.env[ai->qa.nenv++] = "TANDEM=1";
+    int nh; const HostDef *h = quad_hosts(&nh);
+    ai->vm.user = &ai->qa;
+    if (wasm_load(&ai->vm, ai->tap->wasm, ai->tap->wasmlen, h, nh)) { crash(ai); return; }
+    ai->vm.budget = 4000000000u;           /* a game's first frame loads everything */
+    klog("apps: %s runs as a WASI + OpenGL program (%dx%d)", ai->tap->id, ai->cw, ai->ch);
+    if (wasm_call(&ai->vm, "_start", 0, 0, 0) == -2 && !ai->qa.exited) { crash(ai); return; }
+}
+
 static void app_tick(Proc *p) {
     Win *w = win_get(p->win);
     if (!w || !w->st) return;
@@ -361,6 +440,7 @@ static void app_tick(Proc *p) {
     u64 dt = (ticks - ai->last) * 10;
     if (dt > 100) dt = 100;
     ai->last = ticks;
+    if (ai->quad) { quad_tick(ai); return; }
     if (wasm_call(&ai->vm, "frame", &dt, 1, 0) == -2) crash(ai);
     ai->mb = 0;
     redraw = 1;
@@ -378,9 +458,13 @@ static void app_open(Win *w, const char *arg) {
     ai->canvas = kmalloc(ai->cw * ai->ch * 4);
     if (ai->canvas) memset32(ai->canvas, 0, ai->cw * ai->ch);
     ai->last = ticks;
-    if (wasm_load(&ai->vm, ai->tap->wasm, ai->tap->wasmlen, api, sizeof api / sizeof api[0])) { crash(ai); return; }
-    ai->vm.user = ai;
-    if (wasm_call(&ai->vm, "start", 0, 0, 0) == -2) { crash(ai); return; }
+    if (wants_quad(ai->tap->wasm, ai->tap->wasmlen)) quad_open(ai);
+    else {
+        if (wasm_load(&ai->vm, ai->tap->wasm, ai->tap->wasmlen, api, sizeof api / sizeof api[0])) { crash(ai); return; }
+        ai->vm.user = ai;
+        if (wasm_call(&ai->vm, "start", 0, 0, 0) == -2) { crash(ai); return; }
+    }
+    if (ai->crashed) return;
     Proc *p = proc_get(w->pid);
     if (p) { p->tick = app_tick; p->state = 0; }
 }
@@ -407,17 +491,34 @@ static void app_click(Win *w, int x, int y) {
     AppInst *ai = w->st;
     if (!ai) return;
     ai->mx = x; ai->my = y; ai->mb = 1;
+    if (ai->quad) {
+        q_call(ai, "mouse_move", (u32)x, (u32)y, 0, 2);
+        q_call(ai, "mouse_down", (u32)x, (u32)y, 0, 3);
+        ai->mouseup = 1;
+        return;
+    }
     push_ev(ai, 2, x, y, 1);
 }
 static void app_drag(Win *w, int x, int y) {
     AppInst *ai = w->st;
     if (!ai) return;
     ai->mx = x; ai->my = y;
+    if (ai->quad) { q_call(ai, "mouse_move", (u32)x, (u32)y, 0, 2); return; }
     push_ev(ai, 4, x, y, 0);
 }
 static void app_key(Win *w, int k) {
     AppInst *ai = w->st;
     if (!ai) return;
+    if (ai->quad) {
+        u32 code = q_key(k);
+        if (code) {
+            q_call(ai, "key_down", code, 0, 0, 3);
+            if (ai->nkeyup < 8) ai->keyup[ai->nkeyup++] = (int)code;
+        }
+        if (k >= 32 && k < 127) q_call(ai, "key_press", (u32)k, 0, 0, 1);
+        else if (k == '\n') q_call(ai, "key_press", 13, 0, 0, 1);
+        return;
+    }
     u32 kk = (u32)k;
     if (kk >= 'A' && kk <= 'Z') kk += 32;
     if (kk < 0x300) {
@@ -430,5 +531,6 @@ static void app_close(Win *w) {
     AppInst *ai = w->st;
     if (!ai) return;
     wasm_free(&ai->vm);
+    if (ai->gl) glsw_free(ai->gl);
     kfree(ai->canvas);
 }

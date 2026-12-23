@@ -13,3 +13,5 @@ tandem-disk.img
 wifi/
 HARDWARE.TXT
 .wrangler/
+# Hollow Hours, built from its own source by tools/hollow_build.sh
+apps/hollow/app.wasm

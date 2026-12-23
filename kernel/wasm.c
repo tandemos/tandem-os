@@ -6,6 +6,7 @@
 
 #define NONE 0xFFFFFFFFu
 #define FUEL 400000000u
+#define WASM_MAXPAGES 16384u
 
 void wasm_trap(Vm *vm, const char *why) { if (!vm->trap[0]) scpy(vm->trap, why, sizeof vm->trap); }
 
@@ -135,7 +136,9 @@ static u64 const_expr(Vm *vm, Rd *r) {
 static void *zalloc(u32 n) { void *p = kmalloc(n ? n : 16); if (p) memset(p, 0, n ? n : 16); return p; }
 
 int wasm_load(Vm *vm, const u8 *wasm, u32 len, const HostDef *host, int nhost) {
+    void *user = vm->user;          /* the host's own data stays attached */
     memset(vm, 0, sizeof *vm);
+    vm->user = user;
     vm->code = wasm; vm->len = len; vm->host = host; vm->nhost = nhost;
     if (len < 8 || memcmp(wasm, "\0asm", 4) || wasm[4] != 1) { wasm_trap(vm, "not a WebAssembly module"); return -1; }
     vm->ends = zalloc(len * 4);
@@ -155,7 +158,7 @@ int wasm_load(Vm *vm, const u8 *wasm, u32 len, const HostDef *host, int nhost) {
             for (u32 i = 0; i < vm->ntypes; i++) {
                 if (rb(&s) != 0x60) { wasm_trap(vm, "bad function type"); break; }
                 u32 np = ru32(&s);
-                if (np > 16) { wasm_trap(vm, "too many parameters"); break; }
+                if (np > 64) { wasm_trap(vm, "too many parameters"); break; }
                 vm->types[i].np = (u8)np;
                 for (u32 k = 0; k < np; k++) vm->types[i].p[k] = rb(&s);
                 u32 nr = ru32(&s);
@@ -165,7 +168,7 @@ int wasm_load(Vm *vm, const u8 *wasm, u32 len, const HostDef *host, int nhost) {
             }
         } else if (id == 2) {
             u32 n = ru32(&s);
-            vm->funcs = zalloc((n + 4096) * sizeof(WFunc));
+            vm->funcs = zalloc((n + 1) * sizeof(WFunc));
             for (u32 i = 0; i < n; i++) {
                 char mod[24], name[40];
                 rname(&s, mod, sizeof mod);
@@ -185,8 +188,11 @@ int wasm_load(Vm *vm, const u8 *wasm, u32 len, const HostDef *host, int nhost) {
             vm->nfuncs = vm->nimports;
         } else if (id == 3) {
             nfdecl = ru32(&s);
-            if (!vm->funcs) vm->funcs = zalloc((nfdecl + 1) * sizeof(WFunc));
-            else if (nfdecl > 4096) { wasm_trap(vm, "too many functions"); break; }
+            /* room for the imports read before and every function declared here */
+            WFunc *all = zalloc((vm->nimports + nfdecl + 1) * sizeof(WFunc));
+            if (!all) { wasm_trap(vm, "out of memory for the functions"); break; }
+            if (vm->funcs) { memcpy(all, vm->funcs, vm->nimports * sizeof(WFunc)); kfree(vm->funcs); }
+            vm->funcs = all;
             for (u32 i = 0; i < nfdecl; i++) { vm->funcs[vm->nimports + i].type = ru32(&s); vm->funcs[vm->nimports + i].host = -1; }
             vm->nfuncs = vm->nimports + nfdecl;
         } else if (id == 4) {
@@ -202,8 +208,9 @@ int wasm_load(Vm *vm, const u8 *wasm, u32 len, const HostDef *host, int nhost) {
             if (ru32(&s) >= 1) {
                 u8 fl = rb(&s);
                 vm->pages = ru32(&s);
-                vm->maxpages = (fl & 1) ? ru32(&s) : 512;
-                if (vm->maxpages > 512) vm->maxpages = 512;
+                /* An app may grow to WASM_MAXPAGES (64 KiB each): 1 GiB, enough for big programs like games. */
+                vm->maxpages = (fl & 1) ? ru32(&s) : WASM_MAXPAGES;
+                if (vm->maxpages > WASM_MAXPAGES) vm->maxpages = WASM_MAXPAGES;
                 if (vm->pages > vm->maxpages) { wasm_trap(vm, "app wants too much memory"); break; }
                 vm->mem = zalloc(vm->pages * 65536);
                 if (!vm->mem) { wasm_trap(vm, "out of memory for the app"); break; }
@@ -262,9 +269,9 @@ int wasm_load(Vm *vm, const u8 *wasm, u32 len, const HostDef *host, int nhost) {
         r.p = sec_end;
     }
     if (vm->trap[0]) return -1;
-    vm->stcap = 65536;
+    vm->stcap = 1u << 20;   /* 8 MiB of values: big programs recurse deeply */
     vm->st = kmalloc(vm->stcap * 8);
-    vm->lcap = 8192;
+    vm->lcap = 1u << 16;
     vm->lb = kmalloc(vm->lcap * sizeof(WLabel));
     if (!vm->st || !vm->lb) { wasm_trap(vm, "out of memory"); return -1; }
     if (start != NONE) {
@@ -307,7 +314,7 @@ static int do_call(Vm *vm, u32 fi) {
     WFunc *f = &vm->funcs[fi];
     if (f->host >= 0) {
         WType *t = &vm->types[f->type];
-        u64 args[16], ret = 0;
+        u64 args[64], ret = 0;
         vm->sp -= t->np;
         for (int i = 0; i < t->np; i++) args[i] = vm->st[vm->sp + i];
         vm->host[f->host].fn(vm, args, &ret);
@@ -336,8 +343,14 @@ static int run(Vm *vm, u32 fi) {
     Rd r = {code, 0, f->end, 0};
     u32 br_depth;
 
+#ifdef WASM_PROFILE
+    extern u64 wasm_prof[];
+#endif
     for (;;) {
         if (!--vm->fuel) TRAP("app is not responding (ran too long)");
+#ifdef WASM_PROFILE
+        wasm_prof[fi]++;
+#endif
         u32 at = pc;
         u8 op = code[pc++];
         switch (op) {
@@ -657,11 +670,26 @@ int wasm_call(Vm *vm, const char *name, const u64 *args, int nargs, u64 *ret) {
         WType *t = &vm->types[vm->funcs[fi].type];
         if (nargs != t->np) { wasm_trap(vm, "export called with the wrong number of arguments"); return -2; }
         vm->sp = 0; vm->lsp = 0; vm->depth = 0;
-        vm->fuel = FUEL;
+        vm->fuel = vm->budget ? vm->budget : FUEL;
         for (int k = 0; k < nargs; k++) vm->st[vm->sp++] = args[k];
         if (do_call(vm, fi)) return -2;
         if (ret) *ret = t->nr ? vm->st[vm->sp - 1] : 0;
         return 0;
     }
     return -1;
+}
+
+/* Grow an app's memory by n pages from outside (the OS handing it data, as memory.grow would).
+ * Returns the old size in pages, or -1. */
+int wasm_grow(Vm *vm, u32 n) {
+    u32 old = vm->pages;
+    if ((u64)old + n > vm->maxpages) return -1;
+    u8 *nm = kmalloc((old + n) * 65536);
+    if (!nm) return -1;
+    if (vm->mem) memcpy(nm, vm->mem, (size_t)old * 65536);
+    memset(nm + (size_t)old * 65536, 0, (size_t)n * 65536);
+    kfree(vm->mem);
+    vm->mem = nm;
+    vm->pages = old + n;
+    return (int)old;
 }

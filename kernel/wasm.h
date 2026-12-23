@@ -6,7 +6,7 @@ typedef struct Vm Vm;
 typedef void (*HostFn)(Vm *vm, const u64 *args, u64 *ret);
 typedef struct { const char *name; HostFn fn; } HostDef;
 
-typedef struct { u8 np, nr; u8 p[16], r; } WType;
+typedef struct { u8 np, nr; u8 p[64], r; } WType;   /* up to 64 parameters (big Rust programs have long ones) */
 typedef struct { u32 type; int host; u32 body, end, nlocals; } WFunc;
 typedef struct { u32 cont, sp; u8 arity, loop; } WLabel;
 
@@ -33,6 +33,7 @@ struct Vm {
     const HostDef *host;
     int nhost, depth;
     u32 fuel;
+    u32 budget;                 /* instructions one call may run before it counts as stuck (0: FUEL) */
     char trap[96];
     void *user;
 };
@@ -42,3 +43,4 @@ int wasm_call(Vm *vm, const char *name, const u64 *args, int nargs, u64 *ret);  
 void wasm_free(Vm *vm);
 u8 *wasm_ptr(Vm *vm, u32 addr, u32 len);       /* pointer into linear memory, or 0 if out of bounds */
 void wasm_trap(Vm *vm, const char *why);
+int wasm_grow(Vm *vm, u32 pages);              /* old size in pages, or -1 */

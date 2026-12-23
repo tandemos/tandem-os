@@ -1,7 +1,7 @@
 id=hollow
 name=Hollow Hours
-version=1.0
-author=Tandem edition of Hollow Hours
+version=8.2
+author=Hollow Hours, the whole game on Tandem
 color=#2A1F33
-window=750x490
-description=One night in the cozy house. Find the fuses before 6 AM.
+window=960x660
+description=The real Hollow Hours: WASI + OpenGL ES, drawn by Tandem's software renderer.
