@@ -30,9 +30,10 @@ static long long rs64(Rd *r) {
     if (sh < 64 && (c & 0x40)) v |= (long long)(~0ull << sh);
     return v;
 }
+static void skipn(Rd *r, u32 n) { if (r->p > r->end || n > r->end - r->p) { r->bad = 1; r->p = r->end; } else r->p += n; }
 static void rname(Rd *r, char *out, int n) {
     u32 l = ru32(r);
-    for (u32 i = 0; i < l; i++) { char c = (char)rb(r); if ((int)i < n - 1) out[i] = c; }
+    for (u32 i = 0; i < l && !r->bad; i++) { char c = (char)rb(r); if ((int)i < n - 1) out[i] = c; }
     out[l < (u32)n - 1 ? l : (u32)n - 1] = 0;
 }
 
@@ -41,8 +42,13 @@ typedef union { u32 i; float f; } UF;
 typedef union { u64 i; double d; } UD;
 static inline float F32(u64 v) { UF u; u.i = (u32)v; return u.f; }
 static inline double F64(u64 v) { UD u; u.i = v; return u.d; }
+#ifdef WASM_ONENAN              /* for tools/wasmtest: the standard leaves open which not-a-number comes out, so comparing engines needs one fixed */
+static inline u64 BF32(float f) { UF u; u.f = f; return f != f ? 0x7FC00000u : u.i; }
+static inline u64 BF64(double d) { UD u; u.d = d; return d != d ? 0x7FF8000000000000ull : u.i; }
+#else
 static inline u64 BF32(float f) { UF u; u.f = f; return u.i; }
 static inline u64 BF64(double d) { UD u; u.d = d; return u.i; }
+#endif
 static double dtrunc(double x) {
     if (x != x) return x;
     double a = x < 0 ? -x : x;
@@ -73,6 +79,7 @@ static int pop64(u64 x) { return pop32((u32)x) + pop32((u32)(x >> 32)); }
 static int skip_imm(Rd *r, u8 op) {
     switch (op) {
     case 0x02: case 0x03: case 0x04: {          /* blocktype: 0x40, a valtype, or s33 type index */
+        if (r->p >= r->end) { r->bad = 1; return 1; }
         u8 b = r->b[r->p];
         if (b == 0x40 || b == 0x7F || b == 0x7E || b == 0x7D || b == 0x7C || b == 0x70 || b == 0x6F) r->p++;
         else rs64(r);
@@ -82,12 +89,12 @@ static int skip_imm(Rd *r, u8 op) {
         ru32(r); return 1;
     case 0x0E: { u32 n = ru32(r); for (u32 i = 0; i <= n && !r->bad; i++) ru32(r); return 1; }
     case 0x11: ru32(r); ru32(r); return 1;
-    case 0x1C: { u32 n = ru32(r); for (u32 i = 0; i < n; i++) rb(r); return 1; }
+    case 0x1C: { u32 n = ru32(r); for (u32 i = 0; i < n && !r->bad; i++) rb(r); return 1; }
     case 0x3F: case 0x40: rb(r); return 1;
     case 0x41: rs32(r); return 1;
     case 0x42: rs64(r); return 1;
-    case 0x43: r->p += 4; return 1;
-    case 0x44: r->p += 8; return 1;
+    case 0x43: skipn(r, 4); return 1;
+    case 0x44: skipn(r, 8); return 1;
     case 0xD0: rb(r); return 1;
     case 0xFC: {
         u32 sub = ru32(r);
@@ -126,8 +133,8 @@ static u64 const_expr(Vm *vm, Rd *r) {
     u64 v = 0;
     if (op == 0x41) v = (u32)rs32(r);
     else if (op == 0x42) v = (u64)rs64(r);
-    else if (op == 0x43) { v = vm->code[r->p] | vm->code[r->p + 1] << 8 | vm->code[r->p + 2] << 16 | (u32)vm->code[r->p + 3] << 24; r->p += 4; }
-    else if (op == 0x44) { for (int i = 7; i >= 0; i--) v = v << 8 | vm->code[r->p + i]; r->p += 8; }
+    else if (op == 0x43) { for (int i = 0; i < 4; i++) v |= (u64)rb(r) << (i * 8); }
+    else if (op == 0x44) { for (int i = 0; i < 8; i++) v |= (u64)rb(r) << (i * 8); }
     else if (op == 0x23) { u32 g = ru32(r); v = g < vm->nglobals ? vm->globals[g] : 0; }
     else wasm_trap(vm, "unsupported constant expression");
     if (rb(r) != 0x0B) wasm_trap(vm, "bad constant expression");
@@ -146,15 +153,19 @@ int wasm_load(Vm *vm, const u8 *wasm, u32 len, const HostDef *host, int nhost) {
     if (!vm->ends || !vm->elses) { wasm_trap(vm, "out of memory"); return -1; }
     for (u32 i = 0; i < len; i++) vm->elses[i] = NONE;
     Rd r = {wasm, 8, len, 0};
-    u32 nfdecl = 0, start = NONE;
+    u32 nfdecl = 0, start = NONE; int last = 0, coded = 0;
     while (r.p < len && !r.bad && !vm->trap[0]) {
         u8 id = rb(&r);
         u32 sz = ru32(&r), sec = r.p, sec_end = r.p + sz;
-        if (sec_end > len) { wasm_trap(vm, "truncated section"); break; }
+        if (r.bad || sz > len - r.p) { wasm_trap(vm, "truncated section"); break; }
+        /* every section comes once, in this order (custom ones, 0, anywhere) */
+        if (id) { int rank = id == 12 ? 19 : id * 2; if (id > 12 || rank <= last) { wasm_trap(vm, "sections out of order"); break; } last = rank; }
         Rd s = {wasm, sec, sec_end, 0};
         if (id == 1) {
             vm->ntypes = ru32(&s);
+            if (vm->ntypes > sz) { vm->ntypes = 0; wasm_trap(vm, "bad type count"); break; }
             vm->types = zalloc(vm->ntypes * sizeof(WType));
+            if (!vm->types) { vm->ntypes = 0; wasm_trap(vm, "out of memory"); break; }
             for (u32 i = 0; i < vm->ntypes; i++) {
                 if (rb(&s) != 0x60) { wasm_trap(vm, "bad function type"); break; }
                 u32 np = ru32(&s);
@@ -168,7 +179,9 @@ int wasm_load(Vm *vm, const u8 *wasm, u32 len, const HostDef *host, int nhost) {
             }
         } else if (id == 2) {
             u32 n = ru32(&s);
+            if (n > sz) { wasm_trap(vm, "bad import count"); break; }
             vm->funcs = zalloc((n + 1) * sizeof(WFunc));
+            if (!vm->funcs) { wasm_trap(vm, "out of memory"); break; }
             for (u32 i = 0; i < n; i++) {
                 char mod[24], name[40];
                 rname(&s, mod, sizeof mod);
@@ -188,6 +201,7 @@ int wasm_load(Vm *vm, const u8 *wasm, u32 len, const HostDef *host, int nhost) {
             vm->nfuncs = vm->nimports;
         } else if (id == 3) {
             nfdecl = ru32(&s);
+            if (nfdecl > sz) { nfdecl = 0; wasm_trap(vm, "bad function count"); break; }
             /* room for the imports read before and every function declared here */
             WFunc *all = zalloc((vm->nimports + nfdecl + 1) * sizeof(WFunc));
             if (!all) { wasm_trap(vm, "out of memory for the functions"); break; }
@@ -201,7 +215,9 @@ int wasm_load(Vm *vm, const u8 *wasm, u32 len, const HostDef *host, int nhost) {
                 u8 fl = rb(&s);
                 vm->ntable = ru32(&s);
                 if (fl & 1) ru32(&s);
+                if (vm->ntable > 10000000) { vm->ntable = 0; wasm_trap(vm, "table too big"); break; }
                 vm->table = zalloc(vm->ntable * 4 + 4);
+                if (!vm->table) { vm->ntable = 0; wasm_trap(vm, "out of memory"); break; }
                 for (u32 i = 0; i < vm->ntable; i++) vm->table[i] = NONE;
             }
         } else if (id == 5) {
@@ -217,11 +233,13 @@ int wasm_load(Vm *vm, const u8 *wasm, u32 len, const HostDef *host, int nhost) {
             }
         } else if (id == 6) {
             vm->nglobals = ru32(&s);
+            if (vm->nglobals > sz) { vm->nglobals = 0; wasm_trap(vm, "bad variable count"); break; }
             vm->globals = zalloc(vm->nglobals * 8);
+            if (!vm->globals) { vm->nglobals = 0; wasm_trap(vm, "out of memory"); break; }
             for (u32 i = 0; i < vm->nglobals; i++) { rb(&s); rb(&s); vm->globals[i] = const_expr(vm, &s); }
         } else if (id == 7) {
             u32 n = ru32(&s);
-            for (u32 i = 0; i < n; i++) {
+            for (u32 i = 0; i < n && !s.bad; i++) {
                 char name[24];
                 rname(&s, name, sizeof name);
                 u8 kind = rb(&s);
@@ -232,23 +250,26 @@ int wasm_load(Vm *vm, const u8 *wasm, u32 len, const HostDef *host, int nhost) {
             start = ru32(&s);
         } else if (id == 9) {
             u32 n = ru32(&s);
-            for (u32 i = 0; i < n; i++) {
+            for (u32 i = 0; i < n && !s.bad; i++) {
                 u32 fl = ru32(&s);
                 if (fl != 0) { wasm_trap(vm, "unsupported element segment"); break; }
                 u32 off = (u32)const_expr(vm, &s), cnt = ru32(&s);
-                for (u32 k = 0; k < cnt; k++) {
+                for (u32 k = 0; k < cnt && !s.bad; k++) {
                     u32 fi = ru32(&s);
-                    if (off + k < vm->ntable) vm->table[off + k] = fi;
+                    if ((u64)off + k < vm->ntable) vm->table[off + k] = fi;
                 }
             }
         } else if (id == 10) {
             u32 n = ru32(&s);
             if (n != nfdecl) { wasm_trap(vm, "function and code counts differ"); break; }
+            coded = 1;
             for (u32 i = 0; i < n; i++) {
                 u32 bsz = ru32(&s), bend = s.p + bsz;
+                if (s.bad || bsz > s.end - s.p) { wasm_trap(vm, "truncated function"); break; }
                 WFunc *f = &vm->funcs[vm->nimports + i];
                 u32 groups = ru32(&s);
-                for (u32 g = 0; g < groups; g++) { f->nlocals += ru32(&s); rb(&s); }
+                for (u32 g = 0; g < groups && !s.bad; g++) { u32 c = ru32(&s); rb(&s); if (c > 50000 || (f->nlocals += c) > 50000) { wasm_trap(vm, "too many local variables"); break; } }
+                if (vm->trap[0] || s.p > bend) { wasm_trap(vm, "truncated function"); break; }
                 f->body = s.p;
                 f->end = bend;
                 s.p = bend;
@@ -256,24 +277,29 @@ int wasm_load(Vm *vm, const u8 *wasm, u32 len, const HostDef *host, int nhost) {
             }
         } else if (id == 11) {
             u32 n = ru32(&s);
-            for (u32 i = 0; i < n; i++) {
+            for (u32 i = 0; i < n && !s.bad; i++) {
                 u32 fl = ru32(&s);
                 if (fl == 2) ru32(&s);
-                if (fl == 1) { u32 l = ru32(&s); s.p += l; continue; }
+                if (fl == 1) { u32 l = ru32(&s); skipn(&s, l); continue; }
                 u32 off = (u32)const_expr(vm, &s), l = ru32(&s);
-                if (!vm->mem || (u64)off + l > (u64)vm->pages * 65536 || s.p + l > sec_end) { wasm_trap(vm, "data segment out of bounds"); break; }
+                if (!vm->mem || (u64)off + l > (u64)vm->pages * 65536 || s.bad || l > sec_end - s.p) { wasm_trap(vm, "data segment out of bounds"); break; }
                 memcpy(vm->mem + off, wasm + s.p, l);
                 s.p += l;
             }
         }
+        if (s.bad) wasm_trap(vm, "truncated section");
         r.p = sec_end;
     }
+    if (!vm->trap[0] && (r.bad || (nfdecl && !coded))) wasm_trap(vm, "truncated program");
+    for (u32 i = 0; i < vm->nfuncs && !vm->trap[0]; i++) if (vm->funcs[i].type >= vm->ntypes) wasm_trap(vm, "bad function type");
+    if (!vm->trap[0] && vm->pages && !vm->mem) wasm_trap(vm, "out of memory for the app");
     if (vm->trap[0]) return -1;
     vm->stcap = 1u << 20;   /* 8 MiB of values: big programs recurse deeply */
     vm->st = kmalloc(vm->stcap * 8);
     vm->lcap = 1u << 16;
     vm->lb = kmalloc(vm->lcap * sizeof(WLabel));
-    if (!vm->st || !vm->lb) { wasm_trap(vm, "out of memory"); return -1; }
+    vm->fast = zalloc((vm->nfuncs + 1) * sizeof(void *));
+    if (!vm->st || !vm->lb || !vm->fast) { wasm_trap(vm, "out of memory"); return -1; }
     if (start != NONE) {
         char nm[8] = "#start";
         if (vm->nexports < 24) { scpy(vm->exports[vm->nexports].name, nm, 24); vm->exports[vm->nexports++].idx = start; }
@@ -283,6 +309,8 @@ int wasm_load(Vm *vm, const u8 *wasm, u32 len, const HostDef *host, int nhost) {
 }
 
 void wasm_free(Vm *vm) {
+    if (vm->fast) for (u32 i = 0; i < vm->nfuncs; i++) if (vm->fast[i]) { kfree(*(void **)((u8 *)vm->fast[i] + 8)); kfree(vm->fast[i]); }
+    kfree(vm->fast);
     kfree(vm->ends); kfree(vm->elses); kfree(vm->types); kfree(vm->funcs); kfree(vm->table);
     kfree(vm->globals); kfree(vm->mem); kfree(vm->st); kfree(vm->lb);
     memset(vm, 0, sizeof *vm);
@@ -332,6 +360,9 @@ static int do_call(Vm *vm, u32 fi) {
     return run(vm, fi);
 }
 
+#if __SIZEOF_POINTER__ == 8 && !defined(WASM_SLOW)
+#include "wasmfast.h"
+#else
 static int run(Vm *vm, u32 fi) {
     WFunc *f = &vm->funcs[fi];
     WType *t = &vm->types[f->type];
@@ -668,6 +699,8 @@ fail:
     vm->depth--;
     return -1;
 }
+
+#endif
 
 /* Programs run on a stack of their own: the one the firmware gives us (often 128 KB) is too small for 300 calls inside each other and
  * a shader on top. */

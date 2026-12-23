@@ -275,6 +275,13 @@ int step_skips(void);
 const char *step_skip(int i);
 
 /* ---- apphost.c (UEFI builds): Tandem apps (.tap = manifest + WebAssembly + assets) ---- */
+int tapp_add(const u8 *d, u32 n, const char *from, char *why, int wn);
+int tapp_remove(const char *id, char *why, int wn);
+void guard_hash(const u8 *d, u32 n, char *hex);       /* SHA-256, 64 letters and a zero */
+void poj_boot(void);                                  /* installs what is in /Packages */
+int root_may(int node);                               /* may the person at the keyboard change this file or folder now? */
+void gpu_describe(Sb *o);
+void fps_cmd(void (*out)(const char *));                /* the fps command */
 void tapp_cmd(int file, void (*out)(const char *));      /* the install command */
 int tapp_install(const u8 *pkg, u32 len, const char *origin);
 /* ---- compat/run.c: Linux, Windows and Mac programs (UEFI builds; stubs in hw.c) ---- */

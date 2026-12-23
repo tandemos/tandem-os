@@ -121,6 +121,7 @@ func main() {
 	file := flag.String("o", "", "save to this file")
 	serve := flag.String("serve", "", "share a folder on this port instead, for example -serve 8080 Documents")
 	upd := flag.Bool("update", false, "used by Settings")
+	pj := flag.Bool("poj", false, "used by poj")
 	flag.Usage = func() {
 		fmt.Fprintln(os.Stderr, "usage: fetch [-i] [-o file] address\n       fetch -serve port [folder]")
 	}
@@ -128,6 +129,13 @@ func main() {
 	if *upd {
 		if err := update(*file); err != nil {
 			fmt.Println("err", err)
+		}
+		return
+	}
+	if *pj {
+		if err := poj(flag.Args()); err != nil {
+			fmt.Println("poj:", err)
+			os.Exit(1)
 		}
 		return
 	}

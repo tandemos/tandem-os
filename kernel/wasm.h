@@ -30,6 +30,7 @@ struct Vm {
     u32 sp, stcap;
     WLabel *lb;
     u32 lsp, lcap;
+    void **fast;                /* every function translated so far (wasmfast.h) */
     const HostDef *host;
     int nhost, depth;
     u32 fuel;

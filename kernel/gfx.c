@@ -159,10 +159,27 @@ void grad(int x, int y, int w, int h, u32 a, u32 b) {
 }
 
 /* ---- text (BIOS 8x16 font, CP437). '\x01'+digit in strings is a colour escape and is skipped ---- */
+#include "smooth.h"
+/* a letter with soft edges, w x h pixels of ink */
+static void soft(int x, int y, const u8 *g, int w, int h, u32 c) {
+    int x0 = x < cx0 ? cx0 - x : 0, x1 = x + w > cx1 ? cx1 - x : w, y0 = y < cy0 ? cy0 - y : 0, y1 = y + h > cy1 ? cy1 - y : h;
+    u32 crb = c & 0xFF00FF, cg = c & 0xFF00;
+    for (int r = y0; r < y1; r++) {
+        u32 *row = bb + (y + r) * W + x; const u8 *in = g + r * w;
+        for (int i = x0; i < x1; i++) {
+            u32 a = in[i], d; if (!a) continue;
+            if (a > 250) { row[i] = c; continue; }
+            a += a >> 7; d = row[i];
+            row[i] = (((d & 0xFF00FF) * (256 - a) + crb * a) >> 8 & 0xFF00FF) | (((d & 0xFF00) * (256 - a) + cg * a) >> 8 & 0xFF00);
+        }
+    }
+}
+static int bold;
 void texts(int x, int y, const char *s, u32 c, int sc) {
     for (; *s; s++) {
         u8 ch = *s;
         if (ch == 1) { if (s[1]) s++; continue; }
+        if (sc < 3 && ch >= 32 && ch < 127) { if (ch > 32) { if (sc == 1) soft(x, y, bold ? smoothb[ch - 32] : smooth[ch - 32], 8, 16, c); else soft(x, y, smooth2[ch - 32], 16, 32, c); } x += 8 * sc; continue; }
         const u8 *g = FONT + ch * 16;
         if (sc == 1 && x >= cx0 && x + 8 <= cx1 && y >= cy0 && y + 16 <= cy1) {
             u32 *row = bb + y * W + x;
@@ -185,7 +202,7 @@ void texts(int x, int y, const char *s, u32 c, int sc) {
     }
 }
 void text(int x, int y, const char *s, u32 c) { texts(x, y, s, c, 1); }
-void textb(int x, int y, const char *s, u32 c) { texts(x, y, s, c, 1); texts(x + 1, y, s, c, 1); }
+void textb(int x, int y, const char *s, u32 c) { bold = 1; texts(x, y, s, c, 1); bold = 0; }
 void textn(int x, int y, const char *s, int n, u32 c) {
     char b[256];
     if (n > 255) n = 255;
@@ -219,6 +236,18 @@ static void hill(int base, int amp, int freq, int ph, u32 c, u32 c2) {
         rect(x, y, 1, 2, mix(0xFFFFFF, c, 40));
     }
 }
+/* like hill, with fine steps, a soft edge, and mist rising from below */
+static int fsin(int a) { a &= 65535; int x = a & 32767, v = (int)((u32)x * (u32)(32768 - x) >> 18); return a & 32768 ? -v : v; }      /* 0..65535 is a whole turn, -1024..1024 */
+static void ridge(int base, int amp, int freq, int ph, u32 top, u32 low) {
+    for (int x = 0; x < W; x++) {
+        int a = (int)((u32)x * 65536u / (u32)W * (u32)freq) + ph * 256;
+        int up = fsin(a) * amp / 4 + fsin(a * 2 + ph * 700) * amp / 12 + fsin(a * 5 + ph * 311) * amp / 60;      /* in 256ths of a pixel */
+        int yy = base * 256 - up, y = yy >> 8, f = yy & 255;
+        if (y < 0) y = 0;
+        if (y < H) pxa(x, y, top, 255 - f);
+        if (y + 1 < H) grad(x, y + 1, 1, H - y - 1, top, low);
+    }
+}
 static void cloud(int x, int y, int s) {
     circ(x, y, s, 0xFFFFFF, 210);
     circ(x + s, y - s / 2, s * 5 / 4, 0xFFFFFF, 210);
@@ -231,20 +260,25 @@ void wall_render(int n) {
     unclip();
     wseed = 1234 + n;
     if (n == 0) {
-        int hz = H * 7 / 10;
-        grad(0, 0, W, hz, 0x0F1A33, 0xE8875F);
-        grad(0, hz, W, H - hz, 0xE8875F, 0xF2B880);
-        for (int i = 0; i < 160; i++) {
-            int x = wr() % W, y = wr() % (H / 2);
-            pxa(x, y, 0xFFFFFF, 220 - y * 400 / H);
+        /* Dusk: a sky of five colours, dithered so it has no stripes, a glowing sun and soft hills in the mist */
+        static const u32 sky[6] = {0x0B1026, 0x1C1D46, 0x4B2F62, 0xA5506A, 0xE98A62, 0xF9C98B};
+        int hz = H * 74 / 100, sx = W * 68 / 100, sy = H * 60 / 100, sr = H / 13;
+        for (int y = 0; y < H; y++) {
+            u32 *row = bb + y * W; int p = y < hz ? y * 1280 / hz : 1279, k = p >> 8, f = p & 255; u32 a = sky[k], b = sky[k + 1];
+            int ch[3]; for (int q = 0; q < 3; q++) { int u = (int)(a >> (16 - q * 8) & 255), v = (int)(b >> (16 - q * 8) & 255); ch[q] = u * 256 + (v - u) * f; }
+            for (int x = 0; x < W; x++) {
+                int dx = x - sx, dy = y - sy, d2 = dx * dx + dy * dy, g = 0, R = H * 45 / 100;
+                if (d2 < R * R) { g = 256 - (int)((u32)d2 / (u32)(R * R / 256 + 1)); if (g < 0) g = 0; g = g * g / 256; }
+                static const u8 B4[16] = {8, 136, 40, 168, 200, 72, 232, 104, 56, 184, 24, 152, 248, 120, 216, 88};
+                int n0 = B4[(y & 3) * 4 + (x & 3)];         /* a regular pattern: random grain made screenshots many times bigger */
+                u32 c = 0; for (int q = 0; q < 3; q++) { static const int glow[3] = {255, 205, 150}; int v = ch[q] + (glow[q] * 256 - ch[q]) * g / 256 * 5 / 8 + n0; if (v < 0) v = 0; if (v > 65535) v = 65535; c = c << 8 | (u32)(v >> 8); }
+                row[x] = c;
+            }
         }
-        int sx = W * 68 / 100, sy = H * 63 / 100, sr = H / 10;
-        circ(sx, sy, sr + 60, 0xF6D7A7, 18);
-        circ(sx, sy, sr + 28, 0xF6D7A7, 40);
-        circ(sx, sy, sr, 0xFBE3B8, 255);
-        hill(H * 70 / 100, H / 14, 2, 40, 0x9A5B6B, 0);
-        hill(H * 79 / 100, H / 12, 3, 100, 0x5E3A55, 0);
-        hill(H * 90 / 100, H / 16, 1, 10, 0x2B1D33, 0);
+        for (int i = 0; i < 190; i++) { int x = wr() % W, y = wr() % (H * 45 / 100), a = 210 - y * 420 / H; if (a > 0) { pxa(x, y, 0xFFFFFF, a); if (i % 9 == 0) { pxa(x + 1, y, 0xFFFFFF, a / 3); pxa(x - 1, y, 0xFFFFFF, a / 3); pxa(x, y + 1, 0xFFFFFF, a / 3); pxa(x, y - 1, 0xFFFFFF, a / 3); } } }
+        circ(sx, sy, sr, 0xFFF0D0, 255);
+        ridge(H * 66 / 100, H / 13, 2, 40, 0xB9657A, 0xD98A7C); ridge(H * 73 / 100, H / 12, 3, 120, 0x7E4468, 0xA35C73);
+        ridge(H * 82 / 100, H / 13, 2, 200, 0x4A2A53, 0x6C3C62); ridge(H * 92 / 100, H / 14, 1, 10, 0x1D142D, 0x2C1C3B);
     } else if (n == 1) {
         grad(0, 0, W, H, 0x0B3D91, 0x62A0EA);
         for (int i = 0; i < 14; i++) circ(wr() % W, wr() % (H * 2 / 3), 30 + wr() % 90, 0xFFFFFF, 14);

@@ -23,7 +23,8 @@ typedef struct {
     u32 wasmlen;
     u32 *icon;
 } TApp;
-static TApp taps[16];
+#define MAXTAP 24
+static TApp taps[MAXTAP];
 static int ntaps;
 int tapp_count(void) { return ntaps; }
 
@@ -46,6 +47,7 @@ typedef struct {
     int keyup[8], nkeyup, mouseup;
     int frames;                    /* the first ones load everything, which can take long */
     u32 fdur;                      /* how long its last frame took, in ticks */
+    u64 fps_t, fps_busy; int fps_n, fps10, fps_ms10;     /* pictures a second and milliseconds for one, both times 10 */
 } AppInst;
 
 /* ---------------------------------------------------------------- package parsing */
@@ -103,10 +105,11 @@ static void app_close(Win *w);
 
 static int replacing; static char inst[100];      /* the install command: may take the place of an app with the same id; what to tell the person */
 int tapp_install(const u8 *data, u32 len, const char *origin) {
-    if (ntaps >= 16 || napps >= APP_FOREIGN) { scpy(inst, "There is no room for more apps.", sizeof inst); return -1; }
+    int slot = 0; while (slot < ntaps && taps[slot].pkg) slot++;            /* a removed app leaves its place */
+    if (slot >= MAXTAP || napps >= APP_FOREIGN) { scpy(inst, "There is no room for more apps.", sizeof inst); return -1; }
     if (len < 8 || memcmp(data, "TAP1", 4)) { klog("apps: %s is not a Tandem app", origin); return -1; }
     if (!guard_app(data, len, origin)) return -1;
-    TApp *t = &taps[ntaps];
+    TApp *t = &taps[slot];
     memset(t, 0, sizeof *t);
     t->pkg = kmalloc(len);
     if (!t->pkg) return -1;
@@ -116,7 +119,7 @@ int tapp_install(const u8 *data, u32 len, const char *origin) {
     u32 ml; int old = -1;
     if (!pkg_file(t, "manifest", &m, &ml) || !pkg_file(t, "app.wasm", &t->wasm, &t->wasmlen)) {
         klog("apps: %s has no manifest or app.wasm", origin);
-        kfree(t->pkg);
+        kfree(t->pkg); t->pkg = 0;
         return -1;
     }
     char v[48];
@@ -132,11 +135,11 @@ int tapp_install(const u8 *data, u32 len, const char *origin) {
     if (v[0]) { t->w = katoi(v); const char *x = v; while (*x && *x != 'x') x++; if (*x) t->h = katoi(x + 1); }
     if (t->w < 160) t->w = 160;
     if (t->h < 120) t->h = 120;
-    if (!t->id[0] || !t->name[0]) { klog("apps: %s manifest needs id and name", origin); kfree(t->pkg); return -1; }
+    if (!t->id[0] || !t->name[0]) { klog("apps: %s manifest needs id and name", origin); kfree(t->pkg); t->pkg = 0; return -1; }
     for (int a = 0; a < napps; a++)
         if (sieq(apps[a].key, t->id)) {
-            if (!replacing || !apps[a].ext) { klog("apps: %s already installed", t->id); scpy(inst, "Tandem already has an app with that id.", sizeof inst); kfree(t->pkg); return -1; }
-            for (int i = 0; i < MAXW; i++) if (wins[i].used && wins[i].app == a) { fmt(inst, sizeof inst, "Close %s first.", apps[a].name); kfree(t->pkg); return -1; }
+            if (!replacing || !apps[a].ext) { klog("apps: %s already installed", t->id); scpy(inst, "Tandem already has an app with that id.", sizeof inst); kfree(t->pkg); t->pkg = 0; return -1; }
+            for (int i = 0; i < MAXW; i++) if (wins[i].used && wins[i].app == a) { fmt(inst, sizeof inst, "Close %s first.", apps[a].name); kfree(t->pkg); t->pkg = 0; return -1; }
             old = a;
         }
     if (old >= 0) { TApp *o = &taps[apps[old].ext - 1]; kfree(o->pkg); kfree(o->icon); *o = *t; memset(t, 0, sizeof *t); t = o; }
@@ -146,7 +149,7 @@ int tapp_install(const u8 *data, u32 len, const char *origin) {
         t->icon = kmalloc(isz);
         if (t->icon) memcpy(t->icon, ic, isz);
     }
-    int ext = old >= 0 ? apps[old].ext : ++ntaps;
+    int ext = old >= 0 ? apps[old].ext : slot + 1; if (ext > ntaps) ntaps = ext;
     App *ap = old >= 0 ? &apps[old] : &apps[napps++];
     memset(ap, 0, sizeof *ap);
     ap->key = t->id;
@@ -356,6 +359,23 @@ void tapp_cmd(int f, void (*out)(const char *)) {                             /*
     if (r) { out(inst); out("\n"); return; }
     fmt(b, sizeof b, napps > n ? "%s is in the dock now, until Tandem restarts.\n" : "Done: the new version took the place of the old one, until Tandem restarts.\n", apps[napps - 1].name); out(b); redraw = 1;
 }
+int tapp_add(const u8 *d, u32 n, const char *from, char *why, int wn) {       /* for poj: install, or replace an older one. 1 if it worked */
+    scpy(inst, "It isn't a Tandem app, or Guard stopped it.", sizeof inst); replacing = 1; int r = tapp_install(d, n, from); replacing = 0; redraw = 1;
+    if (r) scpy(why, inst, wn);
+    return !r;
+}
+int tapp_remove(const char *id, char *why, int wn) {                          /* out of the dock and out of memory. 1 if it worked */
+    int a = 0; while (a < napps && !(apps[a].ext && !scmp(apps[a].key, id))) a++;
+    if (a == napps) return 1;
+    for (int i = 0; i < MAXW; i++) if (wins[i].used && (wins[i].app == a || wins[i].own == a + 1)) { fmt(why, wn, "Close %s first.", apps[a].name); return 0; }
+    TApp *t = &taps[apps[a].ext - 1];
+    char fn[80]; fmt(fn, sizeof fn, "/Applications/%s.tap", t->name); int f = fs_resolve(fn, 0); if (f > 0) fs_del(f);
+    kfree(t->pkg); kfree(t->icon); memset(t, 0, sizeof *t);
+    for (int i = a; i + 1 < napps; i++) apps[i] = apps[i + 1];
+    napps--; memset(&apps[napps], 0, sizeof apps[0]);
+    for (int i = 0; i < MAXW; i++) if (wins[i].used) { if (wins[i].app > a && wins[i].app < APP_FOREIGN) wins[i].app--; if (wins[i].own > a + 1) wins[i].own--; }
+    redraw = 1; return 1;
+}
 static void crash(AppInst *ai) {
     ai->crashed = 1;
     fmt(ai->err, sizeof ai->err, "%s", ai->vm.trap[0] ? ai->vm.trap : "unknown error");
@@ -372,7 +392,7 @@ static void push_ev(AppInst *ai, int t, int x, int y, int z) {
     ai->eh = n;
 }
 /* ---------------------------------------------------------------- WASI + OpenGL programs */
-static double q_now(void *c) { (void)c; return ticks / 100.0; }
+static double q_now(void *c) { (void)c; return (double)plat_ns() / 1e9; }      /* finer than a tick, so movement is smooth */
 static u64 q_wall(void *c) {
     (void)c;
     int y, mo, d, h, mi, se;
@@ -442,14 +462,26 @@ static void quad_tick(AppInst *ai) {
     ai->nkeyup = 0;
     if (ai->mouseup) { ai->mouseup = 0; q_call(ai, "mouse_up", (u32)ai->mx, (u32)ai->my, 0, 3); }
     if (ai->crashed) return;
-    u32 t0 = ticks;
+    u32 t0 = ticks; u64 n0 = plat_ns();
     if (wasm_call(&ai->vm, "frame", 0, 0, 0) == -2) { if (!ai->qa.exited) crash(ai); }
+    u64 n1 = plat_ns();
     ai->fdur = ticks - t0;
+    ai->fps_n++; ai->fps_busy += n1 - n0;
+    if (n1 - ai->fps_t > 1000000000ull) { ai->fps10 = (int)(ai->fps_n * 10000000000ull / (n1 - ai->fps_t)); ai->fps_ms10 = (int)(ai->fps_busy / (u64)ai->fps_n / 100000); ai->fps_t = n1; ai->fps_busy = 0; ai->fps_n = 0; }
     ai->last = ticks;
     if (ai->qa.exited) { ai->quit = 1; return; }
     if (ai->canvas && ai->gl) glsw_present(ai->gl, ai->canvas, ai->cw, ai->ch);
     if (!scmp(ai->tap->id, "hollow")) clawd_look(ai);
     redraw = 1;
+}
+void fps_cmd(void (*out)(const char *)) {                                      /* how fast the running games are */
+    int any = 0; char b[160];
+    for (int i = 0; i < MAXW; i++) {
+        Win *w = &wins[i]; if (!w->used || apps[w->app].ext < 1 || !w->st) continue;
+        AppInst *ai = w->st; if (!ai->quad) continue;
+        any = 1; fmt(b, sizeof b, "%s: %d.%d pictures a second, %d.%d ms to make one, %dx%d\n", ai->tap->name, ai->fps10 / 10, ai->fps10 % 10, ai->fps_ms10 / 10, ai->fps_ms10 % 10, ai->cw, ai->ch); out(b);
+    }
+    if (!any) out("No 3D game is running.\n");
 }
 static void quad_open(AppInst *ai) {
     ai->quad = 1;
@@ -474,8 +506,10 @@ static void app_tick(Proc *p) {
     if (!w || !w->st) return;
     AppInst *ai = w->st;
     if (ai->quit) { win_close(w); return; }
-    /* a slow program waits at least as long as its last frame took: Tandem keeps half the CPU */
-    if (ai->crashed || ticks - ai->last < (ai->quad && ai->fdur > 3 ? ai->fdur : 3)) return;
+    /* About 33 pictures a second are enough: the processor rests in between, which keeps a laptop cool. A program that needs longer than that leaves Tandem a fifth of the time. */
+    u32 gap = 3;
+    if (ai->quad) { gap = ai->fdur < 2 ? 3 - ai->fdur : 1; if (ai->fdur / 4 > gap) gap = ai->fdur / 4; if (w->min) { ai->last = ticks; return; } }
+    if (ai->crashed || ticks - ai->last < gap) return;
     u64 dt = (ticks - ai->last) * 10;
     if (dt > 100) dt = 100;
     ai->last = ticks;

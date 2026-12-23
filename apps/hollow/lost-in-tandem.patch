@@ -1,0 +1,65 @@
+diff --git a/src/title.rs b/src/title.rs
+index a96a751..ff936d4 100644
+--- a/src/title.rs
++++ b/src/title.rs
+@@ -134,6 +134,41 @@ fn idle_line(who: &str) -> &'static str {
+     lines[rand::gen_range(0, lines.len())]
+ }
+ 
++/// On Tandem OS they notice that they woke up in somebody else's operating system. Every launch, and never the same twice in a row.
++const LOST: [&[(&str, &str)]; 7] = [
++    &[("Ember", "Where am I? Never have I seen this. I'm so confused."), ("Atlas", "This isn't macOS. I checked the walls. Twice."), ("Ember", "Then WHAT is it?"), ("Atlas", "The sign outside says Tandem.")],
++    &[("Ember", "Atlas. We're in the weird place again."), ("Atlas", "I know. I brought a flashlight this time."), ("Verse", "Is that orange crab looking at us?")],
++    &[("Ember", "Where am I? ...Oh no. Not this one."), ("Atlas", "No graphics card. The processor is drawing us BY HAND."), ("Ember", "...so that's why my arm took so long.")],
++    &[("Atlas", "Doors locked. Windows... wait. Which windows? Whose windows?"), ("Ember", "I'm so confused."), ("Atlas", "Good. Me too. I thought I was broken.")],
++    &[("Ember", "Two kernels. TWO. Who needs two kernels?"), ("Atlas", "One of them might be infected."), ("Ember", "Don't say that. It can hear us.")],
++    &[("Ember", "I asked the crab where we are. He said 'ta-da'."), ("Atlas", "That isn't an answer."), ("Ember", "He said it very confidently.")],
++    &[("Atlas", "I looked for the generator. I found something called launchd."), ("Ember", "Did you touch it?"), ("Atlas", "...it touched me first.")],
++];
++thread_local!(static LOST_AT: std::cell::Cell<(i32, usize)> = const { std::cell::Cell::new((-1, 0)) });      // which scene (-1 not started, -2 over), next line
++
++/// True while they are busy being confused.
++fn lost(g: &mut Game) -> bool {
++    if reborn::on() || std::env::var("TANDEM").is_err() { return false; }
++    let (scene, line) = LOST_AT.with(|l| l.get());
++    if scene == -2 { return false; }
++    if scene == -1 {
++        if g.title_t < 1.2 { return true; }
++        // How often they have been here: the first time is always the first scene.
++        let file = crate::platform::data_dir().join("tandem-visits");
++        let n: usize = std::fs::read_to_string(&file).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0);
++        let _ = std::fs::create_dir_all(crate::platform::data_dir());
++        let _ = std::fs::write(&file, (n + 1).to_string());
++        LOST_AT.with(|l| l.set(((n % LOST.len()) as i32, 0)));
++        return true;
++    }
++    // The next one answers once the line before had time to be read.
++    if g.title_say.as_ref().is_some_and(|(_, _, t)| *t < 3.6) { return true; }
++    let Some(&(who, what)) = LOST[scene as usize].get(line) else { LOST_AT.with(|l| l.set((-2, 0))); return false; };
++    LOST_AT.with(|l| l.set((scene, line + 1)));
++    talk(g, who, what);
++    true
++}
++
+ /// Starts one of them talking (and speaking, if AI voices are on).
+ fn talk(g: &mut Game, who: &str, line: &str) {
+     if family(g).iter().any(|(n, _)| n == who) {
+@@ -166,7 +201,8 @@ pub fn update(g: &mut Game, dt: f32) -> Option<char> {
+         *t += dt;
+         if *t > 6.0 { g.title_say = None; }
+     }
+-    if g.title_say.is_none() && g.title_t > 3.0 && rand::gen_range(0.0, 1.0) < dt / 5.0 {
++    let confused = lost(g);
++    if !confused && g.title_say.is_none() && g.title_t > 3.0 && rand::gen_range(0.0, 1.0) < dt / 5.0 {
+         let fam = family(g);
+         if !fam.is_empty() {
+             let name = fam[rand::gen_range(0, fam.len())].0.clone();
+@@ -251,7 +287,7 @@ fn finish(g: &mut Game, m: &[(char, String, String)], before: usize, dt: f32, cl
+     } else {
+         g.title_rest += dt;
+     }
+-    if !g.title_reacted && g.title_rest > 0.45 && g.title_t > 0.5 {
++    if !g.title_reacted && !(std::env::var("TANDEM").is_ok() && !reborn::on() && LOST_AT.with(|l| l.get().0) != -2) && g.title_rest > 0.45 && g.title_t > 0.5 {
+         g.title_reacted = true;
+         let (who, line) = reaction(m[g.title_sel].0);
+         talk(g, who, line);

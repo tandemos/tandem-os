@@ -8,7 +8,7 @@
 
 enum { GT_VOID, GT_FLOAT, GT_INT, GT_BOOL, GT_SAMPLER };
 enum { GQ_NONE, GQ_CONST, GQ_ATTRIBUTE, GQ_UNIFORM, GQ_VARYING };
-enum { GLSL_FAST_NONE, GLSL_FAST_TEX, GLSL_FAST_COLORTEX, GLSL_FAST_OPAQUE };
+enum { GLSL_FAST_NONE, GLSL_FAST_TEX, GLSL_FAST_COLORTEX, GLSL_FAST_OPAQUE, GLSL_FAST_VERTEX };
 
 typedef struct { u8 base, rows, cols; u16 arr; } GType;   /* rows = vector size, cols > 1 = matrix */
 

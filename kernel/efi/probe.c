@@ -342,3 +342,22 @@ void bat_report(Sb *o) {
     if (raw.b) sb_add(o, raw.b);
     kfree(raw.b);
 }
+
+/* ---------------------------------------------------------------- graphics cards. Tandem draws with the processor into the screen the card's own firmware
+ * set up, which works with every maker. There are no 3D drivers; this says honestly what is there. */
+void gpu_describe(Sb *o) {
+    static const struct { u32 id; const char *n; } K[] = {{0x80863ea5, "Iris Plus 655"}, {0x80863ea6, "Iris Plus 645"}, {0x80863e9b, "UHD 630"}, {0x80868a53, "Iris Plus"}, {0x80869a49, "Iris Xe"}, {0x10027340, "Radeon Pro 5300M/5500M"},
+        {0x100267ef, "Radeon Pro 555X/560X"}, {0x100267ff, "Radeon RX 550/560"}, {0x100267df, "Radeon RX 470-590"}, {0x1002731f, "Radeon RX 5600/5700"}, {0x100273bf, "Radeon RX 6800/6900"}, {0x1002744c, "Radeon RX 7900"},
+        {0x10de1b81, "GeForce GTX 1070"}, {0x10de1c03, "GeForce GTX 1060"}, {0x10de1f08, "GeForce RTX 2060"}, {0x10de2484, "GeForce RTX 3070"}, {0x10de2684, "GeForce RTX 4090"}, {0x12341111, "virtual screen (QEMU)"}, {0x1af41050, "virtual screen (virtio)"}};
+    EFI_HANDLE *h; UINTN n = handles(&gpci, &h); int k = 0;
+    for (UINTN i = 0; i < n; i++) {
+        void **io; u32 c[4];
+        if (BS->HandleProtocol(h[i], &gpci, (void **)&io) || ((EFI_STATUS (*)(void *, u32, u32, UINTN, void *))io[6])(io, 2, 0, 4, c) || c[2] >> 24 != 3) continue;
+        u32 id = c[0] << 16 | c[0] >> 16, v = id >> 16; const char *nm = "";
+        for (u32 q = 0; q < sizeof K / sizeof *K; q++) if (K[q].id == id) nm = K[q].n;
+        sb_fmt(o, "%s%s%s (%04x:%04x)\n", v == 0x10de ? "NVIDIA" : v == 0x1002 ? "AMD" : v == 0x8086 ? "Intel" : "Graphics card", nm[0] ? " " : "", nm, v, id & 0xFFFF); k++;
+    }
+    if (n) BS->FreePool(h);
+    if (!k) sb_add(o, "The firmware shows no graphics card.\n");
+    sb_fmt(o, "Screen %dx%d through the card's own firmware. 3D is drawn by the processor.\n", W, H);
+}

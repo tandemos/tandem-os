@@ -28,6 +28,7 @@ static void hash(const u8 *d, u32 n, char *hex) {
     blk(h, t); if (l == 128) blk(h, t + 64);
     for (int k = 0; k < 64; k++) hex[k] = "0123456789abcdef"[h[k / 8] >> (28 - k % 8 * 4) & 15]; hex[64] = 0;
 }
+void guard_hash(const u8 *d, u32 n, char *hex) { hash(d, n, hex); }
 static int has(const u8 *d, u32 n, const char *s) { u32 l = (u32)slen(s); for (u32 i = 0; i + l <= n; i++) if (d[i] == (u8)s[0] && !memcmp(d + i, s, l)) return 1; return 0; }
 /* The antivirus test file every scanner agrees to report (eicar.org). It is harmless. Kept scrambled here, or scanners would report Tandem. */
 static int eicar(const u8 *d, u32 n) {
@@ -58,7 +59,7 @@ int guard_look(const u8 *d, u32 n, char *why, int wn) {                      /* 
 /* ---------------------------------------------------------------- folders programs may read but not change */
 static u32 nblock, saidat; static int inq(int n) { int q = fs_child(0, "Quarantine"); for (int i = 0; n > 0 && i < 64; i++, n = fs[n].parent) if (n == q) return 1; return 0; }
 int guard_locked(int n) {
-    static const char *const L[] = {"System", "etc", "Programs", "Applications", "Quarantine", 0};
+    static const char *const L[] = {"System", "etc", "Programs", "Applications", "Quarantine", "Packages", "Accounts", 0};
     for (int i = 0; n > 0 && i < 64; i++, n = fs[n].parent) if (!fs[n].parent) { for (int k = 0; L[k]; k++) if (!scmp(fs[n].name, L[k])) return 1; return 0; }
     return 0;
 }
@@ -70,7 +71,7 @@ int guard_deny(const char *prog, int n) {                                    /* 
 }
 
 int guard_new(const char *prog, int parent, const char *name) {              /* something new in a folder, or a new folder with a name of ours at the top */
-    static const char *const L[] = {"System", "etc", "Programs", "Applications", "Quarantine", 0};
+    static const char *const L[] = {"System", "etc", "Programs", "Applications", "Quarantine", "Packages", "Accounts", 0};
     if (!parent) for (int k = 0; L[k]; k++) if (sieq(name, L[k])) return 1;
     return guard_deny(prog, parent);
 }

@@ -105,6 +105,7 @@ static Win *pick(const char *a0) {
     return 0;
 }
 static int keyname(const char *k) {
+    if (sieq(k, "space")) return ' ';
     if (sieq(k, "enter") || sieq(k, "return")) return '\n';
     if (sieq(k, "esc") || sieq(k, "escape")) return 27;
     if (sieq(k, "tab")) return 9;

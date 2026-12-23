@@ -1,0 +1,7 @@
+id=snake
+name=Snake
+version=1.0
+author=Tandem
+color=#2F7D4F
+window=482x340
+description=Eat, grow, don't bite yourself. Keeps your best score.

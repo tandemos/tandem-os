@@ -173,6 +173,7 @@ void glsw_present(GLCtx *g, u32 *out, int w, int h) {
     for (int y = 0; y < h; y++) {
         int sy = g->h - 1 - (int)((long long)y * g->h / h);
         const u8 *row = g->px + sy * g->w * 4;
+        if (w == g->w) { const u32 *in = (const u32 *)row; u32 *o = out + y * w; for (int x = 0; x < w; x++) { u32 v = in[x]; o[x] = (v & 255) << 16 | (v & 0xFF00) | (v >> 16 & 255); } continue; }
         for (int x = 0; x < w; x++) {
             const u8 *p = row + (int)((long long)x * g->w / w) * 4;
             out[y * w + x] = (u32)p[0] << 16 | (u32)p[1] << 8 | p[2];
@@ -261,13 +262,15 @@ void gl_Clear(GLCtx *g, u32 mask) {
     if (g->scissor) { x0 = clampi(g->sx, 0, t.w); y0 = clampi(g->sy, 0, t.h); x1 = clampi(g->sx + g->sw, 0, t.w); y1 = clampi(g->sy + g->sh, 0, t.h); }
     if ((mask & GL_COLOR_BUFFER_BIT) && t.px) {
         u8 c[4] = {to8(g->clear[0]), to8(g->clear[1]), to8(g->clear[2]), to8(g->clear[3])};
-        for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) {
+        u32 whole; memcpy(&whole, c, 4);
+        if (g->mask[0] && g->mask[1] && g->mask[2] && g->mask[3]) for (int y = y0; y < y1; y++) { u32 *o = (u32 *)t.px + y * t.w; for (int x = x0; x < x1; x++) o[x] = whole; }
+        else for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) {
             u8 *p = t.px + (y * t.w + x) * 4;
             for (int k = 0; k < 4; k++) if (g->mask[k]) p[k] = c[k];
         }
     }
     if ((mask & GL_DEPTH_BUFFER_BIT) && t.depth && g->depthmask)
-        for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) t.depth[y * t.w + x] = g->cleardepth;
+        { float far = g->cleardepth; for (int y = y0; y < y1; y++) { float *o = t.depth + y * t.w; for (int x = x0; x < x1; x++) o[x] = far; } }
 }
 
 void gl_BindFramebuffer(GLCtx *g, u32 target_, u32 id) {
@@ -643,7 +646,9 @@ typedef struct {
     float *vmem, *fmem;
     int x0, y0, x1, y1;            /* clip box */
     int nf;
-    int span;                      /* the fast 2D path applies to this draw */
+    int span;                      /* the fast lane applies to this draw */
+    int fastv, vuv, vcol;          /* the usual vertex shader, run natively: where uv and color go */
+    float m[16]; const Attr *at[3]; const Buffer *vb[3];
 } Draw;
 
 static float fetch1(const u8 *s, u32 type, int norm, int i) {
@@ -661,7 +666,46 @@ static float fetch1(const u8 *s, u32 type, int norm, int i) {
 }
 static int type_size(u32 t) { return t == GL_FLOAT || t == GL_INT || t == GL_UNSIGNED_INT ? 4 : t == GL_SHORT || t == GL_UNSIGNED_SHORT || t == GL_HALF_FLOAT || t == GL_HALF_FLOAT_OES ? 2 : 1; }
 
+/* gl_Position = Projection * Model * vec4(position, 1); color = color0 / 255.0; uv = texcoord; */
+static void setup_vertex(Draw *d) {
+    static const char *names[3] = {"position", "texcoord", "color0"};
+    Program *p = d->p; GLCtx *g = d->g; Vao *vao = curvao(g);
+    d->fastv = 0; d->vuv = d->vcol = -1;
+    if (p->vs->fast != GLSL_FAST_VERTEX) return;
+    GVar *pr = glsl_find(p->vs, "Projection"), *mo = glsl_find(p->vs, "Model"), *uv = glsl_find(p->vs, "uv"), *col = glsl_find(p->vs, "color");
+    if (!pr || !mo || !uv || !col) return;
+    for (int i = 0, o = 0; i < p->nvary; o += p->vary_n[i++]) {
+        if (p->vary_vs[i] == uv->slot && p->vary_n[i] == 2) d->vuv = o; else if (p->vary_vs[i] == col->slot && p->vary_n[i] == 4) d->vcol = o; else return;
+    }
+    for (int k = 0; k < 3; k++) {
+        int a = 0; while (a < p->nattr && scmp(p->attr_name[a], names[k])) a++;
+        if (a == p->nattr) return;
+        const Attr *at = &vao->a[a]; Buffer *b = at->on ? getobj(g, GLO_BUFFER, at->buf) : 0;
+        if (!b || !b->data || at->div || at->size < 1 || (k < 2 && at->type != GL_FLOAT)) return;
+        if (k == 2 && !(at->type == GL_UNSIGNED_BYTE && at->size == 4) && at->type != GL_FLOAT) return;
+        d->at[k] = at; d->vb[k] = b;
+    }
+    const float *P = p->vtpl + pr->slot, *M = p->vtpl + mo->slot;
+    for (int c = 0; c < 4; c++) for (int r = 0; r < 4; r++) { float t = 0; for (int k = 0; k < 4; k++) t += P[k * 4 + r] * M[c * 4 + k]; d->m[c * 4 + r] = t; }
+    d->fastv = 1;
+}
+static void run_vertex_slow(Draw *d, u32 index, u32 inst, Vert *out);
 static void run_vertex(Draw *d, u32 index, u32 inst, Vert *out) {
+    if (!d->fastv) { run_vertex_slow(d, index, inst, out); return; }
+    float in[3][4] = {{0, 0, 0, 1}, {0, 0, 0, 1}, {0, 0, 0, 1}};
+    for (int k = 0; k < 3; k++) {
+        const Attr *at = d->at[k]; int ub = at->type == GL_UNSIGNED_BYTE, n = at->size > 4 ? 4 : at->size; u32 len = (u32)at->size * (ub ? 1 : 4), stride = at->stride ? (u32)at->stride : len;
+        u64 off = at->off + (u64)index * stride;
+        if (off + len > d->vb[k]->size) continue;
+        const u8 *q = d->vb[k]->data + off;
+        if (ub) for (int i = 0; i < n; i++) in[k][i] = at->norm && !at->integer ? q[i] / 255.0f : q[i]; else for (int i = 0; i < n; i++) in[k][i] = ((const float *)q)[i];
+    }
+    const float *m = d->m;
+    for (int r = 0; r < 4; r++) out->pos[r] = m[r] * in[0][0] + m[4 + r] * in[0][1] + m[8 + r] * in[0][2] + m[12 + r];
+    if (d->vuv >= 0) { out->v[d->vuv] = in[1][0]; out->v[d->vuv + 1] = in[1][1]; }
+    if (d->vcol >= 0) for (int i = 0; i < 4; i++) out->v[d->vcol + i] = in[2][i] / 255.0f;
+}
+static void run_vertex_slow(Draw *d, u32 index, u32 inst, Vert *out) {
     Program *p = d->p; GLCtx *g = d->g;
     Vao *vao = curvao(g);
     memcpy(d->vmem, p->vtpl, p->vs->nslots * 4);
@@ -795,6 +839,7 @@ out:
 /* screen-space vertex: x, y in pixels, z in 0..1, 1/w, varyings divided by w */
 typedef struct { float x, y, z, iw; float v[128]; } SVert;
 
+static inline void vcopy(Vert *o, const Vert *v, int nf) { for (int i = 0; i < 4; i++) o->pos[i] = v->pos[i]; for (int i = 0; i < nf; i++) o->v[i] = v->v[i]; }
 static void to_screen(Draw *d, const Vert *in, SVert *o) {
     GLCtx *g = d->g;
     float w = in->pos[3], iw = 1 / w;
@@ -805,75 +850,220 @@ static void to_screen(Draw *d, const Vert *in, SVert *o) {
     for (int i = 0; i < d->nf; i++) o->v[i] = in->v[i] * iw;
 }
 
-/* The common case, made fast: a flat (2D) triangle with a natively run fragment shader, no depth test, drawn
- * with the usual blend or none. Every varying then changes by a fixed step per pixel. */
+/* The fast lane: triangles whose fragment shader is one of the simple shapes run natively (texture x colour), drawn
+ * with the usual blend or none, 2D or 3D, with or without a depth test. Four pixels go at a time: hidden ones are
+ * dropped before anything else is worked out, and a triangle of one plain colour is only filled in. */
+typedef float f4 __attribute__((vector_size(16)));
+typedef int i4 __attribute__((vector_size(16)));
+typedef u8 b4 __attribute__((vector_size(4)));
+typedef u8 b16 __attribute__((vector_size(16)));
+typedef u16 h8 __attribute__((vector_size(16)));
+typedef u8 b8 __attribute__((vector_size(8)));
+typedef u32 w8 __attribute__((vector_size(32)));
+typedef b16 __attribute__((aligned(1), may_alias)) b16u;
+/* 8 colour parts: v * mul / 65536 + add, worked out with 7 bits behind the point */
+static inline __attribute__((always_inline)) h8 mix8(b8 v, h8 mul, h8 add) {
+    h8 a = __builtin_convertvector(v, h8) << 7;
+    return (__builtin_convertvector((__builtin_convertvector(a, w8) * __builtin_convertvector(mul, w8)) >> 16, h8) + add) >> 7;
+}
+static inline __attribute__((always_inline)) b16 mix16(b16 v, h8 mul, h8 add) {
+    h8 l = mix8(__builtin_shufflevector(v, v, 0, 1, 2, 3, 4, 5, 6, 7), mul, add), h = mix8(__builtin_shufflevector(v, v, 8, 9, 10, 11, 12, 13, 14, 15), mul, add), top = {255, 255, 255, 255, 255, 255, 255, 255};
+    l = (l & (h8)(l < top)) | (top & ~(h8)(l < top)); h = (h & (h8)(h < top)) | (top & ~(h8)(h < top));
+    return __builtin_convertvector(__builtin_shufflevector(l, h, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15), b16);
+}
+#define F4(x) ((f4){(x), (x), (x), (x)})
+static inline __attribute__((always_inline)) f4 pick(i4 m, f4 a, f4 b) { return (f4)((m & (i4)a) | (~m & (i4)b)); }
+static inline __attribute__((always_inline)) f4 sat(f4 v) { v = pick(v > F4(0), v, F4(0)); return pick(v < F4(1), v, F4(1)); }   /* not-a-number becomes 0 */
+static inline __attribute__((always_inline)) f4 texel(const u8 *p) { b4 b; __builtin_memcpy(&b, p, 4); return __builtin_convertvector(b, f4); }
+static inline __attribute__((always_inline)) u32 pack(f4 v) { v = pick(v < F4(255), v, F4(255)); b4 b = __builtin_convertvector(__builtin_convertvector(v, i4), b4); u32 r; __builtin_memcpy(&r, &b, 4); return r; }
+
+static f4 tex_at(const Texture *tx, float s, float t) {
+    if (s != s) s = 0;
+    if (t != t) t = 0;
+    float u = s * tx->w - 0.5f, v = t * tx->h - 0.5f;
+    if (u > 1e7f) u = 1e7f; if (u < -1e7f) u = -1e7f;
+    if (v > 1e7f) v = 1e7f; if (v < -1e7f) v = -1e7f;
+    if (tx->magf == GL_NEAREST) {
+        int x = wrap((int)ffloor(u + 0.5f), tx->w, tx->wraps), y = wrap((int)ffloor(v + 0.5f), tx->h, tx->wrapt);
+        return texel(tx->px + (y * tx->w + x) * 4) * F4(1 / 255.0f);
+    }
+    float fu = ffloor(u), fv = ffloor(v);
+    int x0 = (int)fu, y0 = (int)fv, x1 = x0 + 1, y1 = y0 + 1;
+    if (x0 < 0 || x1 >= tx->w) { x0 = wrap(x0, tx->w, tx->wraps); x1 = wrap(x1, tx->w, tx->wraps); }
+    if (y0 < 0 || y1 >= tx->h) { y0 = wrap(y0, tx->h, tx->wrapt); y1 = wrap(y1, tx->h, tx->wrapt); }
+    const u8 *r0 = tx->px + y0 * tx->w * 4, *r1 = tx->px + y1 * tx->w * 4;
+    f4 a = texel(r0 + x0 * 4), b = texel(r0 + x1 * 4), c = texel(r1 + x0 * 4), e = texel(r1 + x1 * 4), au = F4(u - fu), av = F4(v - fv);
+    f4 top = a + (b - a) * au, bot = c + (e - c) * au;
+    return (top + (bot - top) * av) * F4(1 / 255.0f);
+}
+
 static int span_ok(Draw *d) {
     GLCtx *g = d->g; Program *p = d->p;
     if (!p->fs->fast || p->fast_uv < 0 || (p->fs->fast != GLSL_FAST_TEX && p->fast_color < 0)) return 0;
-    if (g->depthtest || !d->t.px || !g->mask[0] || !g->mask[1] || !g->mask[2] || !g->mask[3]) return 0;
-    if (g->blend && !(g->bsrgb == GL_SRC_ALPHA && g->bdrgb == GL_ONE_MINUS_SRC_ALPHA && g->beqrgb == GL_FUNC_ADD && g->beqa == GL_FUNC_ADD)) return 0;
+    if (!d->t.px || !g->mask[0] || !g->mask[1] || !g->mask[2] || !g->mask[3]) return 0;
+    if (g->depthtest && d->t.depth && g->depthfunc != GL_LESS && g->depthfunc != GL_LEQUAL && g->depthfunc != GL_ALWAYS) return 0;
+    if (g->blend && !(g->bsrgb == GL_SRC_ALPHA && g->bdrgb == GL_ONE_MINUS_SRC_ALPHA && g->beqrgb == GL_FUNC_ADD && g->beqa == GL_FUNC_ADD
+        && (g->bsa == GL_ONE || g->bsa == GL_SRC_ALPHA) && (g->bda == GL_ONE_MINUS_SRC_ALPHA || g->bda == GL_ONE || g->bda == GL_ZERO))) return 0;
     return 1;
 }
-static void span_tri(Draw *d, const SVert *a, const SVert *b, const SVert *c, float w0r, float w1r, float w0dx, float w1dx,
-                     float w0dy, float w1dy, int x0, int x1, int y0, int y1) {
+typedef f4 __attribute__((aligned(1), may_alias)) f4u; typedef i4 __attribute__((aligned(1), may_alias)) i4u;
+#ifdef QUADBENCH
+u64 glsw_cnt[8][2];
+#define CNT(k, n) (glsw_cnt[k][0]++, glsw_cnt[k][1] += (n))
+#else
+#define CNT(k, n)
+#endif
+static f4 load4(const float *v, const int *ix) { return (f4){v[ix[0]], v[ix[1]], v[ix[2]], v[ix[3]]}; }
+
+/* one pixel: the texture's colour q times the plain colour k, laid over what is there */
+static inline __attribute__((always_inline)) u32 over(f4 q, f4 k, int opaque, int blend, int fa_one, int fb_isa, int fb_one, const u8 *px) {
+    if (opaque) q[3] = 1;
+    f4 s = sat(q * k);
+    if (!blend) return pack(s * F4(255) + F4(0.5f));
+    float sa = s[3], ia = 1 - sa;
+    return pack(s * (f4){255 * sa, 255 * sa, 255 * sa, fa_one ? 255 : 255 * sa} + texel(px) * (f4){ia, ia, ia, fb_isa ? ia : fb_one ? 1 : 0} + F4(0.5f));
+}
+
+/* where a row runs inside one edge: weight e at pixel 0, changing by s a pixel */
+static inline void edge(double e, double s, float *lo, float *hi) {
+    const double eps = -1e-6;
+    if (s == 0) { if (!(e >= eps)) *hi = -1; return; }
+    float x = (float)((eps - e) / s);
+    if (s > 0) { if (x > *lo) *lo = x; } else if (x < *hi) *hi = x;
+}
+
+static void span_tri(Draw *d, const SVert *a, const SVert *b, const SVert *c, int x0, int x1, int y0, int y1) {
+    /* Set up in double precision: a floor cut off at the eye has corners 100,000 pixels away, and its depth still has to be right to one part in a million. */
+    double ax = a->x, ay = a->y, bx = b->x, by = b->y, cx = c->x, cy = c->y, inv = 1 / ((bx - ax) * (cy - ay) - (cx - ax) * (by - ay));
+    double w0dx = -(cy - by) * inv, w1dx = -(ay - cy) * inv, w0dy = (cx - bx) * inv, w1dy = (ax - cx) * inv, px0 = x0 + 0.5, py0 = y0 + 0.5;
+    double w0r = ((bx - px0) * (cy - py0) - (cx - px0) * (by - py0)) * inv, w1r = ((cx - px0) * (ay - py0) - (ax - px0) * (cy - py0)) * inv;
     GLCtx *g = d->g; Program *p = d->p; Target *t = &d->t;
-    float wc = a->iw ? 1 / a->iw : 0;
-    int ci = p->fast_color, ui = p->fast_uv, hascol = p->fs->fast != GLSL_FAST_TEX, opaque = p->fs->fast == GLSL_FAST_OPAQUE;
-    /* value at weights (w0, w1): c + w0 (a - c) + w1 (b - c) */
-    float dvx[6];
-    int idx[6] = {ui, ui + 1, ci, ci + 1, ci + 2, ci + 3}, nv = hascol ? 6 : 2;
-    for (int i = 0; i < nv; i++) {
-        float A = a->v[idx[i]] * wc, B = b->v[idx[i]] * wc, C = c->v[idx[i]] * wc;
-        dvx[i] = w0dx * (A - C) + w1dx * (B - C);
+    int hascol = p->fs->fast != GLSL_FAST_TEX, opaque = p->fs->fast == GLSL_FAST_OPAQUE, ui = p->fast_uv, ci = p->fast_color;
+    int persp = !(a->iw == b->iw && b->iw == c->iw);
+    /* the texture: found once for the whole triangle. One pixel (or none) is a plain colour. */
+    int unit = (int)p->ftpl[p->fs->fast_sampler];
+    Texture *tx = unit >= 0 && unit < MAXUNITS ? getobj(g, GLO_TEXTURE, g->tex[unit]) : 0;
+    int bad = !tx || !tx->px || tx->w < 1 || tx->h < 1, one = bad || (tx->w == 1 && tx->h == 1);
+    f4 k1 = bad ? (f4){0, 0, 0, 1} : one ? texel(tx->px) * F4(1 / 255.0f) : F4(1);
+    if (opaque) k1[3] = 1;
+    /* colour and texture place, divided by w: C + w0 (A - C) + w1 (B - C) */
+    static const int four[4] = {0, 1, 2, 3};
+    f4 cA = F4(1), cB = cA, cC = cA; int flat = 1;
+    if (hascol) {
+        cA = load4(a->v + ci, four); cB = load4(b->v + ci, four); cC = load4(c->v + ci, four);
+        f4 ra = cA / F4(a->iw), e1 = cB / F4(b->iw) - ra, e2 = cC / F4(c->iw) - ra;
+        for (int k = 0; k < 4; k++) if (!(e1[k] < 4e-4f && e1[k] > -4e-4f && e2[k] < 4e-4f && e2[k] > -4e-4f)) flat = 0;
+        if (flat) { k1 *= ra; hascol = 0; }
     }
-    Texture *tx = getobj(g, GLO_TEXTURE, g->tex[(int)p->ftpl[p->fs->fast_sampler] & (MAXUNITS - 1)]);
-    int one = tx && tx->px && tx->w == 1 && tx->h == 1;
-    float k1[4] = {1, 1, 1, 1};
-    if (one) for (int k = 0; k < 4; k++) k1[k] = tx->px[k] * (1 / 255.0f);
-    int blend = g->blend;
-    int fa_one = g->bsa == GL_ONE, fb_isa = g->bda == GL_ONE_MINUS_SRC_ALPHA, fb_one = g->bda == GL_ONE;
-    const float eps = -1e-6f;
-    for (int y = y0; y < y1; y++, w0r += w0dy, w1r += w1dy) {
-        if (!(y & 7) && plat_ns() > late) return;
-        float w0 = w0r, w1 = w1r;
-        int x = x0;
-        for (; x < x1; x++, w0 += w0dx, w1 += w1dx) if (w0 >= eps && w1 >= eps && 1 - w0 - w1 >= eps) break;
-        int xe = x;
-        { float e0 = w0, e1 = w1; for (; xe < x1; xe++, e0 += w0dx, e1 += w1dx) if (e0 < eps || e1 < eps || 1 - e0 - e1 < eps) break; }
-        if (x >= xe) continue;
-        /* the values where the span starts, then a fixed step per pixel */
-        float v[6];
-        for (int i = 0; i < nv; i++) {
-            float A = a->v[idx[i]] * wc, B = b->v[idx[i]] * wc, C = c->v[idx[i]] * wc;
-            v[i] = w0 * A + w1 * B + (1 - w0 - w1) * C;
+    f4 dA = cA - cC, dB = cB - cC, cdx = F4((float)w0dx) * dA + F4((float)w1dx) * dB;
+    float uA = a->v[ui] - c->v[ui], uB = b->v[ui] - c->v[ui], vA = a->v[ui + 1] - c->v[ui + 1], vB = b->v[ui + 1] - c->v[ui + 1];
+    float udx = w0dx * uA + w1dx * uB, vdx = w0dx * vA + w1dx * vB;
+    double zA = (double)a->z - c->z, zB = (double)b->z - c->z; float zdx = (float)(w0dx * zA + w1dx * zB);
+    float iA = a->iw - c->iw, iB = b->iw - c->iw, idx_ = persp ? w0dx * iA + w1dx * iB : 0;
+    int plain = one && !hascol;
+    int dt = g->depthtest && t->depth, dw = dt && g->depthmask, df = g->depthfunc;
+    /* near and far: only look at every pixel's depth if a corner is outside */
+    int zcheck = dt || a->z < 0 || b->z < 0 || c->z < 0 || a->z > 1 || b->z > 1 || c->z > 1;
+    int blend = g->blend, fa_one = g->bsa == GL_ONE, fb_isa = g->bda == GL_ONE_MINUS_SRC_ALPHA, fb_one = g->bda == GL_ONE;
+    u32 fill = 0; int solid = 0, nothing = 0; h8 mul = {0}, add = {0};
+    if (plain) {
+        f4 s = sat(k1); float sa = s[3], ia = 1 - sa, fa = fa_one ? 1 : sa, fb = fb_isa ? ia : fb_one ? 1 : 0;
+        if (!blend || sa >= 1) { solid = 1; fill = pack(s * F4(255) + F4(0.5f)); }
+        else if (sa <= 0 && fb == 1) { nothing = 1; if (!dw) return; }
+        else for (int k = 0; k < 8; k++) {
+            float m = ((k & 3) == 3 ? fb : ia) * 65536 + 0.5f;
+            mul[k] = (u16)(m > 65535 ? 65535 : m);
+            add[k] = (u16)(((k & 3) == 3 ? sa * fa : s[k & 3] * sa) * 255 * 128 + 64.5f);
         }
-        u8 *px = t->px + (y * t->w + x) * 4;
-        for (; x < xe; x++, px += 4) {
-            float s0, s1, s2, s3;
-            if (one) { s0 = k1[0]; s1 = k1[1]; s2 = k1[2]; s3 = k1[3]; }
-            else { float o[4]; sample(g, (int)p->ftpl[p->fs->fast_sampler], v[0], v[1], 0, o); s0 = o[0]; s1 = o[1]; s2 = o[2]; s3 = o[3]; }
-            if (opaque) s3 = 1;
-            if (hascol) { s0 *= v[2]; s1 *= v[3]; s2 *= v[4]; s3 *= v[5]; }
-            for (int i = 0; i < nv; i++) v[i] += dvx[i];
-            if (s3 <= 0) { if (blend) continue; s3 = 0; }
-            if (s0 > 1) s0 = 1; if (s1 > 1) s1 = 1; if (s2 > 1) s2 = 1; if (s3 > 1) s3 = 1;
-            if (s0 < 0) s0 = 0; if (s1 < 0) s1 = 0; if (s2 < 0) s2 = 0;
-            if (blend) {
-                float ia = 1 - s3;
-                float fa = fa_one ? 1 : s3, fb = fb_isa ? ia : fb_one ? 1 : 0;
-                px[0] = (u8)(s0 * 255 * s3 + px[0] * ia + 0.5f);
-                px[1] = (u8)(s1 * 255 * s3 + px[1] * ia + 0.5f);
-                px[2] = (u8)(s2 * 255 * s3 + px[2] * ia + 0.5f);
-                float na = s3 * fa + px[3] * (1 / 255.0f) * fb;
-                px[3] = (u8)((na > 1 ? 1 : na) * 255 + 0.5f);
-            } else {
-                px[0] = (u8)(s0 * 255 + 0.5f); px[1] = (u8)(s1 * 255 + 0.5f); px[2] = (u8)(s2 * 255 + 0.5f); px[3] = (u8)(s3 * 255 + 0.5f);
+    }
+    const f4 step = {0, 1, 2, 3};
+    for (int y = y0; y < y1; y++) {
+        if (!(y & 7) && plat_ns() > late) return;
+        double w0 = w0r + w0dy * (y - y0), w1 = w1r + w1dy * (y - y0); float lo = 0, hi = (float)(x1 - x0 - 1);
+        edge(w0, w0dx, &lo, &hi); edge(w1, w1dx, &lo, &hi); edge(1 - w0 - w1, -w0dx - w1dx, &lo, &hi);
+        if (!(lo <= hi)) continue;
+        int i0 = (int)lo; if (i0 < lo) i0++;
+        int i1 = (int)hi + 1;                               /* 0 <= i0, i1 <= x1 - x0: lo and hi only ever move inwards */
+        if (i0 >= i1) continue;
+        u8 *row = t->px + (y * t->w + x0) * 4; float *drow = dt ? t->depth + y * t->w + x0 : 0;
+        CNT(solid && !zcheck ? 0 : nothing ? 1 : solid ? 2 : plain ? 3 : one ? 4 : hascol ? 6 : 5, i1 - i0);
+        if (solid && !zcheck) { u32 *o = (u32 *)row; for (int i = i0; i < i1; i++) o[i] = fill; continue; }
+        if (plain && !zcheck && !nothing) {
+            u8 *q = row + i0 * 4; int left = i1 - i0;
+            for (; left >= 4; left -= 4, q += 16) *(b16u *)q = mix16(*(b16u *)q, mul, add);
+            if (left) { i4 v = {0}; for (int l = 0; l < left; l++) v[l] = ((int *)q)[l]; v = (i4)mix16((b16)v, mul, add); for (int l = 0; l < left; l++) ((int *)q)[l] = v[l]; }
+            continue;
+        }
+        float zr = c->z + w0 * zA + w1 * zB, ir = c->iw + w0 * iA + w1 * iB;
+        float ur = c->v[ui] + w0 * uA + w1 * uB, vr = c->v[ui + 1] + w0 * vA + w1 * vB;
+        if (!one && !persp && !hascol && !zcheck && c->iw > 0) {
+            float w = 1 / c->iw, u = ur * w * tx->w - 0.5f, v = vr * w * tx->h - 0.5f, us = udx * w * tx->w, vs = vdx * w * tx->h, ua = u + us * i0, ub = u + us * (i1 - 1), va = v + vs * i0, vb = v + vs * (i1 - 1);
+            int u0 = (int)ffloor(ua + 0.5f), v0 = (int)ffloor(va + 0.5f), n = i1 - i0;
+            #define NEAR(x, y) ((x) - (y) < 0.02f && (x) - (y) > -0.02f)
+            if (ua > -1 && va > -1 && u0 >= 0 && v0 >= 0 && ub < tx->w && v0 < tx->h && u0 + n <= tx->w && NEAR(ua, u0) && NEAR(ub, u0 + n - 1) && NEAR(va, v0) && NEAR(vb, v0)) {
+                const u8 *in = tx->px + (v0 * tx->w + u0) * 4; u8 *q = row + i0 * 4;
+                int asis = k1[0] == 1 && k1[1] == 1 && k1[2] == 1 && k1[3] == 1;
+                for (int l = 0; l < n; ) {
+                    if (asis && n - l >= 4) {
+                        i4 t4 = *(i4u *)(in + l * 4), a4 = t4 & (i4){(int)0xFF000000, (int)0xFF000000, (int)0xFF000000, (int)0xFF000000};
+                        if (opaque || !blend || (a4[0] & a4[1] & a4[2] & a4[3]) == (int)0xFF000000) { if (opaque) t4 |= (i4){(int)0xFF000000, (int)0xFF000000, (int)0xFF000000, (int)0xFF000000}; *(i4u *)(q + l * 4) = t4; l += 4; continue; }
+                        if ((fb_isa || fb_one) && !(a4[0] | a4[1] | a4[2] | a4[3])) { l += 4; continue; }
+                    }
+                    for (int e = l + 4 < n ? l + 4 : n; l < e; l++) *(u32 *)(q + l * 4) = over(texel(in + l * 4) * F4(1 / 255.0f), k1, opaque, blend, fa_one, fb_isa, fb_one, q + l * 4);
+                }
+                continue;
+            }
+        }
+        f4 cr = cC + F4((float)w0) * dA + F4((float)w1) * dB;
+        for (int i = i0; i < i1; i += 4) {
+            int n = i1 - i < 4 ? i1 - i : 4;
+            f4 at = F4((float)i) + step;
+            i4 m = (i4){0, 1, 2, 3} < (i4){n, n, n, n};
+            if (zcheck) {
+                f4 z = F4(zr) + F4(zdx) * at, old = F4(0);
+                m &= (z >= F4(0)) & (z <= F4(1));
+                if (dt) {
+                    if (n == 4) old = *(f4u *)(drow + i); else for (int l = 0; l < n; l++) old[l] = drow[i + l];
+                    if (df == GL_LESS) m &= z < old; else if (df == GL_LEQUAL) m &= z <= old;
+                }
+                if (!(m[0] | m[1] | m[2] | m[3])) continue;
+                if (dw) { old = pick(m, z, old); if (n == 4) *(f4u *)(drow + i) = old; else for (int l = 0; l < n; l++) drow[i + l] = old[l]; }
+                if (nothing) continue;
+            } else if (nothing) break;
+            u8 *px = row + i * 4;
+            if (plain) {
+                i4 now = {0}, out;
+                if (n == 4) now = *(i4u *)px; else for (int l = 0; l < n; l++) now[l] = ((int *)px)[l];
+                if (solid) out = (i4){(int)fill, (int)fill, (int)fill, (int)fill};
+                else {
+                    out = (i4)mix16((b16)now, mul, add);
+                }
+                out = (m & out) | (~m & now);
+                if (n == 4) *(i4u *)px = out; else for (int l = 0; l < n; l++) ((int *)px)[l] = out[l];
+                continue;
+            }
+            f4 wc = F4(1) / (F4(ir) + F4(idx_) * at);
+            for (int l = 0; l < n; l++, px += 4) {
+                if (!m[l]) continue;
+                float w = wc[l], fi = at[l];
+                f4 s = k1;
+                if (!one) { f4 q = tex_at(tx, (ur + udx * fi) * w, (vr + vdx * fi) * w); if (opaque) q[3] = 1; s *= q; }
+                if (hascol) s *= (cr + cdx * F4(fi)) * F4(w);
+                s = sat(s);
+                u32 o;
+                if (blend) {
+                    float sa = s[3], ia = 1 - sa;
+                    if (sa <= 0 && (fb_isa || fb_one)) continue;
+                    o = pack(s * (f4){255 * sa, 255 * sa, 255 * sa, fa_one ? 255 : 255 * sa} + texel(px) * (f4){ia, ia, ia, fb_isa ? ia : fb_one ? 1 : 0} + F4(0.5f));
+                } else o = pack(s * F4(255) + F4(0.5f));
+                *(u32 *)px = o;
             }
         }
     }
 }
 
 static void raster_tri(Draw *d, const SVert *a, const SVert *b, const SVert *c) {
+    CNT(7, 1);
     GLCtx *g = d->g;
     float area = (b->x - a->x) * (c->y - a->y) - (c->x - a->x) * (b->y - a->y);
     if (area == 0 || area != area) return;
@@ -894,10 +1084,10 @@ static void raster_tri(Draw *d, const SVert *a, const SVert *b, const SVert *c) 
     float w1r = ((c->x - px0) * (a->y - py0) - (a->x - px0) * (c->y - py0)) * inv;
     /* flat on screen (2D drawing: every w is the same): no perspective division needed */
     int affine = a->iw == b->iw && b->iw == c->iw;
-    if (affine && d->span) { span_tri(d, a, b, c, w0r, w1r, w0dx, w1dx, w0dy, w1dy, x0, x1, y0, y1); return; }
+    if (d->span) { span_tri(d, a, b, c, x0, x1, y0, y1); return; }
     float vary[128];
     const float eps = -1e-6f;
-    int nf = d->nf;
+    int nf = d->nf, early = g->depthtest && d->t.depth;
     for (int y = y0; y < y1; y++, w0r += w0dy, w1r += w1dy) {
         if (!(y & 7) && plat_ns() > late) return;
         float w0 = w0r, w1 = w1r;
@@ -909,6 +1099,7 @@ static void raster_tri(Draw *d, const SVert *a, const SVert *b, const SVert *c) 
             if (w0 < eps || w1 < eps || w2 < eps) break;          /* triangles are convex: the row is done */
             float z = w0 * a->z + w1 * b->z + w2 * c->z;
             if (z < 0 || z > 1) continue;
+            if (early && !depth_pass(g->depthfunc, z, d->t.depth[y * d->t.w + x])) continue;
             if (affine) {
                 float wc = a->iw ? 1 / a->iw : 0;
                 for (int i = 0; i < nf; i++) vary[i] = (w0 * a->v[i] + w1 * b->v[i] + w2 * c->v[i]) * wc;
@@ -922,27 +1113,39 @@ static void raster_tri(Draw *d, const SVert *a, const SVert *b, const SVert *c) 
     }
 }
 
-/* clip against the near plane (z > -w) and w > 0, then draw as a fan */
-static void draw_tri(Draw *d, const Vert *a, const Vert *b, const Vert *c) {
-    const Vert *in[3] = {a, b, c};
-    Vert buf[8]; int n = 0;
-    for (int i = 0; i < 3; i++) {
-        const Vert *p = in[i], *q = in[(i + 1) % 3];
-        float dp = p->pos[2] + p->pos[3], dq = q->pos[2] + q->pos[3];
-        if (p->pos[3] <= 1e-6f) dp = -1;
-        if (q->pos[3] <= 1e-6f) dq = -1;
-        if (dp >= 0) buf[n++] = *p;
+/* Cut the polygon in[] at one plane: 0 is the near plane (z >= -w), 1 is "in front of the eye" (w > 0). */
+static float side(const Vert *v, int plane) { return plane ? v->pos[3] - 1e-6f : v->pos[2] + v->pos[3]; }
+static int cut(Draw *d, const Vert *const *in, int n, int plane, Vert *out) {
+    int m = 0;
+    for (int i = 0; i < n; i++) {
+        const Vert *p = in[i], *q = in[(i + 1) % n];
+        float dp = side(p, plane), dq = side(q, plane);
+        if (dp >= 0) vcopy(&out[m++], p, d->nf);
         if ((dp >= 0) != (dq >= 0)) {
-            float t = dp / (dp - dq);
-            Vert *o = &buf[n++];
-            for (int k = 0; k < 4; k++) o->pos[k] = p->pos[k] + (q->pos[k] - p->pos[k]) * t;
-            for (int k = 0; k < d->nf; k++) o->v[k] = p->v[k] + (q->v[k] - p->v[k]) * t;
-            if (o->pos[3] <= 1e-6f) o->pos[3] = 1e-6f;
+            /* always from the inside out, so two triangles that share the edge are cut at the very same point */
+            const Vert *a = dp >= 0 ? p : q, *b = dp >= 0 ? q : p; float da = dp >= 0 ? dp : dq, db = dp >= 0 ? dq : dp, t = da / (da - db);
+            Vert *o = &out[m++];
+            for (int k = 0; k < 4; k++) o->pos[k] = a->pos[k] + (b->pos[k] - a->pos[k]) * t;
+            for (int k = 0; k < d->nf; k++) o->v[k] = a->v[k] + (b->v[k] - a->v[k]) * t;
         }
+    }
+    return m;
+}
+static void draw_tri(Draw *d, const Vert *a, const Vert *b, const Vert *c) {
+    const Vert *in[8] = {a, b, c};
+    Vert one[8], two[8]; int n = 3;
+    for (int plane = 0; plane < 2; plane++) {
+        int out = 0;
+        for (int i = 0; i < n; i++) if (!(side(in[i], plane) >= 0)) out++;
+        if (out == n) return;
+        if (!out) continue;
+        Vert *to = plane ? two : one;
+        n = cut(d, in, n, plane, to);
+        for (int i = 0; i < n; i++) in[i] = &to[i];
     }
     if (n < 3) return;
     SVert s[8];
-    for (int i = 0; i < n; i++) to_screen(d, &buf[i], &s[i]);
+    for (int i = 0; i < n; i++) { to_screen(d, in[i], &s[i]); if (!(s[i].iw > 0)) return; }
     for (int i = 1; i + 1 < n; i++) raster_tri(d, &s[0], &s[i], &s[i + 1]);
 }
 
@@ -978,7 +1181,7 @@ static int setup(GLCtx *g, Draw *d) {
         if (g->sx + g->sw < d->x1) d->x1 = g->sx + g->sw; if (g->sy + g->sh < d->y1) d->y1 = g->sy + g->sh;
     }
     if (d->x0 >= d->x1 || d->y0 >= d->y1) return 0;
-    d->span = span_ok(d);
+    d->span = span_ok(d); setup_vertex(d);
     d->vmem = kmalloc((p->vs->nslots + 16) * 4);
     d->fmem = kmalloc((p->fs->nslots + 16) * 4);
     if (d->vmem && d->fmem) return 1;
@@ -987,7 +1190,14 @@ static int setup(GLCtx *g, Draw *d) {
 
 /* a small cache: the same index is shaded once per instance */
 #define VC 64
-static void draw_common(GLCtx *g, u32 mode, int count, const u8 *idx, u32 itype, int first, int instances) {
+static void draw_common2(GLCtx *g, u32 mode, int count, const u8 *idx, u32 itype, int first, int instances);
+#ifdef QUADBENCH
+u64 glsw_time, glsw_px;
+static void draw_common(GLCtx *g, u32 mode, int count, const u8 *idx, u32 itype, int first, int instances) { u64 t = plat_ns(); draw_common2(g, mode, count, idx, itype, first, instances); glsw_time += plat_ns() - t; }
+#else
+#define draw_common draw_common2
+#endif
+static void draw_common2(GLCtx *g, u32 mode, int count, const u8 *idx, u32 itype, int first, int instances) {
     Draw d;
     if (count <= 0 || !setup(g, &d)) return;
     Vert *cache = kmalloc(sizeof(Vert) * VC);
@@ -1007,7 +1217,7 @@ static void draw_common(GLCtx *g, u32 mode, int count, const u8 *idx, u32 itype,
             if (ckey[ix % VC] != ix) { run_vertex(&d, ix, inst, v); ckey[ix % VC] = ix; }
             switch (mode) {
             case GL_TRIANGLES:
-                tri[k++] = *v;
+                vcopy(&tri[k++], v, d.nf);
                 if (k == 3) { draw_tri(&d, &tri[0], &tri[1], &tri[2]); k = 0; }
                 break;
             case GL_TRIANGLE_STRIP:
@@ -1021,7 +1231,7 @@ static void draw_common(GLCtx *g, u32 mode, int count, const u8 *idx, u32 itype,
                 prev_v = *v;
                 break;
             case GL_LINES:
-                tri[k++] = *v;
+                vcopy(&tri[k++], v, d.nf);
                 if (k == 2) { draw_line(&d, &tri[0], &tri[1]); k = 0; }
                 break;
             case GL_LINE_STRIP: case GL_LINE_LOOP:

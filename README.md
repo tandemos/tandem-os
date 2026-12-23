@@ -68,6 +68,8 @@ One file runs on every UEFI build (x86-64 and ARM64). Included:
 - **Hollow Night**: a small top-down edition of it
 - **Hello Tandem**: the SDK sample
 
+More come from the package server: `poj list`, `poj install snake`. The list is signed. [docs/POJ.md](docs/POJ.md)
+
 How to write one: [docs/APP-FORMAT.md](docs/APP-FORMAT.md).
 
 An app can also be a WASI program that draws with OpenGL ES 2 or WebGL 1, such as a game made with macroquad. The processor
@@ -189,10 +191,13 @@ from 2013.
 - There is no sound. Wi-Fi works on one MacBook Pro model so far, with files from your own macOS: [docs/WIFI.md](docs/WIFI.md).
 - `touchbar wake` (T2 Macs) is an experiment. On a real MacBook it froze the keyboard and trackpad; since 1.2 Tandem gives them
   back to Apple's driver after 20 seconds without an answer. That is only tested against a pretend T2.
+- Tandem's own folders can only be changed as [root](docs/POJ.md#root), but there is one user, and root protects files, not memory.
+- No 3D drivers for any graphics card: the processor draws everything. `fps` shows how fast a 3D game runs.
 - The antivirus, [Guard](docs/GUARD.md), only knows malware that is on its list.
 
 ## License
 
+The letters are Geist Mono ([SIL Open Font License](third_party/geist/LICENSE.txt)). The rest is
 [MIT](LICENSE), except `xnu/patches/`, which changes Apple's XNU and is under the
 [Apple Public Source License 2.0](https://opensource.org/license/apsl-2-0-php). Apple's sources aren't included;
 `xnu/build-xnu.sh` downloads them.

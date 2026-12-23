@@ -342,6 +342,15 @@ void kmain(void) {
 
 /* The 32-bit legacy kernel has no FPU setup, so it doesn't run WebAssembly apps (UEFI builds do). */
 void plat_load_apps(void) {}
+/* no Guard here, so no root either (see cmd_root) */
+int guard_locked(int n) { (void)n; return 0; }
+int guard_new(const char *prog, int parent, const char *name) { (void)prog; (void)parent; (void)name; return 0; }
+void guard_hash(const u8 *d, u32 n, char *hex) { (void)d; (void)n; hex[0] = 0; }
+void rand_bytes(void *b, u32 n) { for (u8 *p = b; n--;) *p++ = (u8)rnd(); }
+int tapp_add(const u8 *d, u32 n, const char *from, char *why, int wn) { (void)d; (void)n; (void)from; scpy(why, "Needs the UEFI version of Tandem.", wn); return 0; }
+int tapp_remove(const char *id, char *why, int wn) { (void)id; (void)why; (void)wn; return 1; }
+void gpu_describe(Sb *o) { sb_add(o, "Needs the UEFI version of Tandem.\n"); }
+void fps_cmd(void (*out)(const char *)) { out("Needs the UEFI version of Tandem.\n"); }
 void tapp_cmd(int f, void (*out)(const char *)) { (void)f; out("Needs the UEFI version of Tandem.\n"); }
 int tapp_install(const u8 *pkg, u32 len, const char *origin) { (void)pkg; (void)len; (void)origin; return -1; }
 int tapp_count(void) { return 0; }

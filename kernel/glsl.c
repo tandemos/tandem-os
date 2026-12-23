@@ -753,6 +753,28 @@ static void detect_fast(GShader *sh, P *ps) {
     }
 }
 
+/* Is this the vertex shader nearly every 2D and simple 3D program uses? Then the driver works it out by itself. */
+static int usual_vertex(GShader *sh, const char *src) {
+    static const char *part[3] = {"gl_Position=Projection*Model*vec4(position,1);", "color=color0/255.0;", "uv=texcoord;"};
+    static const struct { const char *n; u8 qual, rows, cols; } want[] = {{"position", GQ_ATTRIBUTE, 3, 1}, {"texcoord", GQ_ATTRIBUTE, 2, 1}, {"color0", GQ_ATTRIBUTE, 4, 1},
+        {"Model", GQ_UNIFORM, 4, 4}, {"Projection", GQ_UNIFORM, 4, 4}, {"uv", GQ_VARYING, 2, 1}, {"color", GQ_VARYING, 4, 1}};
+    for (u32 i = 0; i < sizeof want / sizeof *want; i++) {
+        GVar *v = glsl_find(sh, want[i].n);
+        if (!v || v->qual != want[i].qual || v->ty.base != GT_FLOAT || v->ty.rows != want[i].rows || v->ty.cols != want[i].cols || v->ty.arr) return 0;
+    }
+    char t[160]; int n = 0, seen = 0; const char *p = src, *b = 0;
+    for (; *p; p++) if (*p == '{') { if (b) return 0; b = p + 1; }      /* only main() has a body */
+    if (!b) return 0;
+    for (p = b; *p && *p != '}'; p++) if (*p != ' ' && *p != '\n' && *p != '\t' && *p != '\r') { if (n > 150) return 0; t[n++] = *p; }
+    t[n] = 0;
+    for (p = t; *p; ) {
+        int k = 0;
+        for (; k < 3; k++) { int l = slen(part[k]); if (!(seen & 1 << k) && !memcmp(p, part[k], l)) { seen |= 1 << k; p += l; break; } }
+        if (k == 3) return 0;
+    }
+    return seen == 7;
+}
+
 GShader *glsl_compile(const char *src, int frag) {
     static GShader none = {.log = "out of memory"};
     GShader *sh = kmalloc(sizeof(GShader));
@@ -767,6 +789,7 @@ GShader *glsl_compile(const char *src, int frag) {
     sh->body = translation_unit(ps);
     sh->ok = !sh->log[0];
     detect_fast(sh, ps);
+    if (sh->ok && !frag && usual_vertex(sh, pre)) sh->fast = GLSL_FAST_VERTEX;
     kfree(ps);
     kfree(pre);
     return sh;

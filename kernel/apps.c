@@ -1,6 +1,7 @@
 /* Tandem OS - built-in apps: Terminal, Files, Notes, Settings, Activity Monitor,
  * Agent Bridge, Sketch, About */
 #include "os.h"
+#include "net.h"
 
 enum { A_TERM, A_FILES, A_NOTES, A_SET, A_ACT, A_AGENT, A_SKETCH, A_ABOUT };
 static const u32 tcol[8] = {0xE6E1D8, 0xD97757, 0x8BD17C, 0x7AA2F7, 0xE5C07B, 0xF07178, 0x8A8F98, 0xFFFFFF};
@@ -18,6 +19,7 @@ typedef struct {
     char hist[8][TC];
     int nh, hp;
     int net;                                     /* running ping or nslookup */
+    int ask, agent; char want[TC], pw[TC];       /* asking for the root password: 1 new, 2 again, 3 enter it; an agent typed in this line; what to run then */
     int run, up, esc, ep[8], nep, u8c, u8n;      /* running program; cursor lines above the last; escape and UTF-8 state */
 } Term;
 
@@ -263,6 +265,129 @@ static void cmd_net(int kind, const char *name, int count) {
     netcmd_stop(id, 1);
 }
 static void run_line(char *line);
+static void prompt(Term *t);
+
+/* ---------------------------------------------------------------- root
+ * Tandem's own folders can only be changed as root. Root is for the person at the keyboard: it needs the password, lasts ten minutes, and
+ * counts for nothing an agent typed. The password is kept as a salted fingerprint of many rounds in /Accounts, where programs can't write. */
+#define PWFILE "/Accounts/root"
+#define ROUNDS 60000
+static u32 root_end; static int rootrun, badpw;                              /* rootrun: this line may use it */
+extern int agent_input;
+static int root_live(void) { return root_end && (int)(root_end - ticks) > 0; }
+int root_may(int node) { return !guard_locked(node) || (root_live() && !agent_input && !osb && (!ot || rootrun)); }
+static void pw_hash(const char *salt, const char *pw, char *hex) {
+    char b[240]; fmt(b, sizeof b, "%s|%s", salt, pw); guard_hash((u8 *)b, (u32)slen(b), hex);
+    for (int i = 0; i < ROUNDS; i++) { char c[240]; int n = 0; for (; n < 64; n++) c[n] = hex[n]; for (const char *q = b; *q && n < 239; q++) c[n++] = *q; guard_hash((u8 *)c, (u32)n, hex); }
+}
+static int pw_set(void) { int f = fs_resolve(PWFILE, 0); return f > 0 && fs[f].len >= 97; }
+static void pw_save(const char *pw) {
+    char salt[33], hex[65], line[120]; u8 r[16]; rand_bytes(r, 16);
+    for (int i = 0; i < 16; i++) fmt(salt + i * 2, 3, "%02x", r[i]);
+    pw_hash(salt, pw, hex); fmt(line, sizeof line, "%s %s\n", salt, hex);
+    int d = fs_resolve("/Accounts", 0); if (d < 0) d = fs_new(0, "Accounts", 1, 0);
+    int f = fs_resolve(PWFILE, 0); if (f < 0) f = fs_new(d, "root", 0, 0);
+    if (f > 0) fs_set(f, line, slen(line));
+}
+static int pw_ok(const char *pw) {
+    int f = fs_resolve(PWFILE, 0); char salt[33], hex[65]; int bad = 0;
+    if (!pw_set()) return 0;
+    for (int i = 0; i < 32; i++) salt[i] = fs[f].data[i];
+    salt[32] = 0; pw_hash(salt, pw, hex);
+    for (int i = 0; i < 64; i++) bad |= hex[i] ^ fs[f].data[33 + i];
+    return !bad;
+}
+static void cmd_root(const char *cmd, int change) {
+    if (sizeof(void *) != 8) { out("Needs the UEFI version of Tandem.\n"); return; }
+    if (!ot || agent_input || ot->agent) { out("Only the person at this computer can become root.\n"); return; }
+    if (!scmp(cmd, "off")) { root_end = 0; out("You are clawd again.\n"); return; }
+    scpy(ot->want, cmd, TC);
+    if (root_live() && !change) { if (*cmd) { char l[TC]; scpy(l, cmd, TC); rootrun = 1; run_line(l); rootrun = 0; } else out("You are root already. root off ends it.\n"); return; }
+    if (!pw_set()) { ot->ask = 1; out("Root has no password yet. Choose one, 4 letters or more. You won't see it while typing.\nNew password: "); }
+    else { ot->ask = 3; if (change) scpy(ot->want, "\x02", TC); out("Root password: "); }
+}
+static void pw_line(Term *t, const char *in) {                               /* a password was typed */
+    int a = t->ask; t->ask = 0;
+    if (a == 1) {
+        if (slen(in) < 4) { out("Too short. Nothing was changed.\n"); return; }
+        scpy(t->pw, in, TC); t->ask = 2; out("The same again: "); return;
+    }
+    if (a == 2) { int same = !scmp(t->pw, in); memset(t->pw, 0, TC); if (!same) { out("They aren't the same. Nothing was changed.\n"); return; } pw_save(in); klog("root: a password was set"); }
+    else if (!pw_ok(in)) { badpw++; klog("root: wrong password (%d)", badpw); sleep_ticks(badpw > 3 ? 300 : 80); out("\x01" "5That's not the password.\x01" "0\n"); return; }
+    badpw = 0;
+    if (t->want[0] == 2) { t->want[0] = 0; t->ask = 1; out("New password: "); return; }
+    root_end = (ticks + 60000) | 1; klog("root: unlocked for ten minutes");
+    if (t->want[0]) { char l[TC]; scpy(l, t->want, TC); t->want[0] = 0; rootrun = 1; run_line(l); rootrun = 0; }
+    else out("\x01" "5You are root\x01" "0 for ten minutes: Tandem's own folders can be changed now. \x01" "4root off\x01" "0 ends it.\n");
+}
+static int denied(int node, const char *what) {
+    if (root_may(node)) return 0;
+    outf("%s: this belongs to Tandem. Put \x01" "4sudo\x01" "0 in front to do it as root.\n", what); return 1;
+}
+
+/* ---------------------------------------------------------------- poj, the package installer. programs/go/fetch/poj.go gets the package and
+ * checks the signed list; here its fingerprint is compared once more, and it is installed and kept in /Packages. */
+static struct { int run, n, hid; char l[120], id[24], hash[65]; Term *t; } pj;
+static void poj_take(void) {                                                 /* the line meant for us: id sha256 */
+    int i = 0, k = 0; pj.l[pj.n] = 0;
+    while (pj.l[i] && pj.l[i] != ' ' && k < 23) pj.id[k++] = pj.l[i++];
+    pj.id[k] = 0; if (pj.l[i] == ' ') scpy(pj.hash, pj.l + i + 1, 65);
+}
+static void poj_finish(void) {
+    int f = fs_resolve("/tmp/poj.tap", 0); char hex[65], why[100] = "", p[60];
+    if (!pj.hash[0]) return;
+    if (f <= 0 || !fs[f].data) { out("The download is gone. Try again.\n"); return; }
+    guard_hash((const u8 *)fs[f].data, (u32)fs[f].len, hex);
+    if (scmp(hex, pj.hash)) { fs_del(f); out("\x01" "5The package was changed after it was downloaded. Nothing was installed.\x01" "0\n"); return; }
+    if (tapp_add((const u8 *)fs[f].data, (u32)fs[f].len, pj.id, why, sizeof why)) {
+        int d = fs_resolve("/Packages", 0); if (d < 0) d = fs_new(0, "Packages", 1, 0);
+        fmt(p, sizeof p, "%s.tap", pj.id); int g = fs_child(d, p); if (g < 0) g = fs_new(d, p, 0, 0);
+        if (g > 0) fs_set(g, fs[f].data, fs[f].len);
+        outf("\x01" "2Installed.\x01" "0 It's in the dock, or type: open %s\n", pj.id);
+        if (disk_live()) out("Tandem runs from a stick, so it's gone after a restart.\n");
+    } else outf("%s\n", why);
+    fs_del(f);
+}
+static void poj_out(void *ctx, const char *s, int n) {
+    for (int i = 0; i < n; i++) {
+        if (s[i] == 2) { pj.hid = 1; pj.n = 0; }
+        else if (pj.hid) { if (s[i] == '\n') { pj.hid = 0; poj_take(); } else if (pj.n < 119) pj.l[pj.n++] = s[i]; }
+        else prog_out(ctx, s + i, 1);
+    }
+}
+static void poj_done(void *ctx, int code, const char *err) { Term *so = ot; ot = ctx; pj.run = 0; if (!code && !err) poj_finish(); ot = so; prog_done(ctx, 0, err); }
+void poj_boot(void) {
+    int d = fs_resolve("/Packages", 0); char why[100];
+    for (int i = 1; d > 0 && i < MAXF; i++) if (fs[i].used && fs[i].parent == d && !fs[i].dir && fs[i].data && !tapp_add((const u8 *)fs[i].data, (u32)fs[i].len, fs[i].name, why, sizeof why)) klog("poj: %s: %s", fs[i].name, why);
+}
+static void cmd_poj(int ac, char **av, const char *rest) {
+    char p[80], why[100] = ""; const char *c = ac > 1 ? av[1] : "help";
+    if (!scmp(c, "installed")) {
+        int d = fs_resolve("/Packages", 0), n = 0;
+        for (int i = 1; d > 0 && i < MAXF; i++) if (fs[i].used && fs[i].parent == d) { scpy(p, fs[i].name, sizeof p); int l = slen(p); if (l > 4) p[l - 4] = 0; outf("  %-14s %u KB\n", p, (u32)fs[i].len / 1000); n++; }
+        if (!n) out("Nothing yet. See what there is: poj list\n");
+    } else if (!scmp(c, "remove") && ac > 2) {
+        fmt(p, sizeof p, "/Packages/%s.tap", av[2]); int f = sstr(av[2], "/") ? -1 : fs_resolve(p, 0);
+        if (f <= 0) { outf("%s wasn't installed with poj.\n", av[2]); return; }
+        if (!tapp_remove(av[2], why, sizeof why)) { outf("%s\n", why); return; }
+        fs_del(f); outf("%s is removed.\n", av[2]);
+    } else if (!scmp(c, "list") || (!scmp(c, "search") && ac > 2) || ((!scmp(c, "install") || !scmp(c, "update")) && ac > 2)) {
+        char a[TC + 20], ip[16]; int f = prog_find("fetch", 0);
+        if (pj.run) { out("poj is busy in another Terminal.\n"); return; }
+        if (f <= 0) { out("/Programs/fetch is missing.\n"); return; }
+        if (net_online(ip) != 1) { out("Tandem isn't online. Join Wi-Fi with: wifi\n"); return; }
+        if (!scmp(c, "install") || !scmp(c, "update")) fmt(a, sizeof a, "-poj get %s", av[2]); else fmt(a, sizeof a, "-poj %s", rest);
+        pj.hash[0] = 0; pj.hid = pj.n = 0;
+        if (!ot) {                                                           /* for an agent: wait for it, and take our line out of the answer */
+            Sb s = {0}; prog_capture(f, a, 0, &s);
+            for (char *q = s.b; q && *q; q++) { if (*q == 2) { char *e = q; pj.n = 0; while (*++e && *e != '\n') if (pj.n < 119) pj.l[pj.n++] = *e; poj_take(); *q = 0; } }
+            if (s.b) out(s.b);
+            kfree(s.b); poj_finish(); return;
+        }
+        pj.run = prog_start(f, a, 0, poj_out, ot, poj_done, -1);
+        if (pj.run) ot->run = pj.run; else outf("\x01" "5%s\x01" "0\n", prog_error());
+    } else out("\x01" "1poj\x01" "0 - packages for Tandem\n  poj list            what there is\n  poj search WORD\n  poj install NAME    get it, or its newest version\n  poj installed       what you have\n  poj remove NAME\n");
+}
 static void cmd_help(void) {
     out("\x01" "1Tandem shell\x01" "0 - commands:\n"
         "  \x01" "4system\x01" "0   uname [-a]  ps  kill <pid>  kernel  ports  mem  uptime  date\n"
@@ -271,10 +396,12 @@ static void cmd_help(void) {
         "  \x01" "4programs\x01" "0 run <file> [args], ./<file>, or a name from /Programs (Linux, Windows, Mac)\n"
         "  \x01" "4network\x01" "0  wifi  ifconfig  netstat  ping [-c n] <host>  nslookup <name>  fetch <address>  web <address>\n"
         "           serve <port> [folder]  broadcast on|off\n"
+        "  \x01" "4packages\x01" "0 poj list | search | install | installed | remove\n"
+        "  \x01" "4root\x01" "0     root  sudo <command>  passwd   (to change Tandem's own folders)\n"
         "  \x01" "4files\x01" "0    ls  cd  pwd  cat  echo [text > file]  mkdir  touch  rm  disks  sync\n"
         "  \x01" "4desktop\x01" "0  open <app> [file]  apps  style <name>  wallpaper <0-4>  notify <text>\n"
         "  \x01" "4clawd\x01" "0    clawd say <text> | clawd pet | clawd hide | clawd show\n"
-        "  \x01" "4other\x01" "0    neofetch  agent  whoami  hostname  clear  exit  update  crash  hardware [save|wifi]  reboot  shutdown\n");
+        "  \x01" "4other\x01" "0    neofetch  agent  whoami  hostname  clear  exit  update  crash  hardware [save|wifi]  gpu  fps  battery  reboot  shutdown\n");
 }
 static int newpath(const char *path, int cwd, int dir, const char *data) {     /* a new file or folder; the folder it goes in must exist */
     char p[128];
@@ -284,8 +411,10 @@ static int newpath(const char *path, int cwd, int dir, const char *data) {     /
     char *b = p;
     for (char *q = p; *q; q++) if (*q == '/') b = q + 1;
     if (b > p) { char k = *b; *b = 0; d = fs_resolve(p, cwd); *b = k; }
+    if (d >= 0 && (!root_may(d) || (!d && guard_new("The Terminal", 0, b)))) return -2;
     return d < 0 || !fs[d].dir || !*b ? -1 : fs_new(d, b, dir, data);
 }
+static void newpath_say(const char *c, const char *p, int r) { if (r == -2) outf("%s: %s: that folder belongs to Tandem. Put \x01" "4sudo\x01" "0 in front to do it as root.\n", c, p); else if (r < 0) outf("%s: %s: no such folder\n", c, p); }
 static void run_line(char *line) {
     while (*line == ' ') line++;
     if (!*line) return;
@@ -312,7 +441,7 @@ static void run_line(char *line) {
     if (!scmp(c, "help")) cmd_help();
     else if (!scmp(c, "clear")) { if (ot) { ot->n = 0; tnl(ot); } }
     else if (!scmp(c, "uname")) cmd_uname(ac > 1 && !scmp(av[1], "-a"));
-    else if (!scmp(c, "whoami")) out("clawd\n");
+    else if (!scmp(c, "whoami")) out(rootrun ? "root\n" : "clawd\n");
     else if (!scmp(c, "hostname")) out("tandem\n");
     else if (!scmp(c, "date")) {
         int h, m, s, y, mo, d;
@@ -354,14 +483,15 @@ static void run_line(char *line) {
             char b[TC + 2];
             fmt(b, sizeof b, "%s\n", argrest);
             int f = fs_resolve(rfile, *cwd);
+            if (denied(f < 0 ? -1 : f, rfile)) return;
             if (f < 0) f = newpath(rfile, *cwd, 0, b); else if (f > 0 && !fs[f].dir) fs_set(f, b, slen(b)); else f = -1;
-            outf(f > 0 ? "wrote %s\n" : "%s: no such folder, or it is one\n", rfile);
+            if (f == -2) newpath_say("echo", rfile, f); else outf(f > 0 ? "wrote %s\n" : "%s: no such folder, or it is one\n", rfile);
         } else outf("%s\n", argrest);
-    } else if (!scmp(c, "mkdir") && ac > 1) { if (fs_resolve(av[1], *cwd) >= 0) outf("mkdir: %s: already exists\n", av[1]); else if (newpath(av[1], *cwd, 1, 0) < 0) outf("mkdir: %s: no such folder\n", av[1]); }
-    else if (!scmp(c, "touch") && ac > 1) { if (fs_resolve(av[1], *cwd) < 0 && newpath(av[1], *cwd, 0, "") < 0) outf("touch: %s: no such folder\n", av[1]); }
+    } else if (!scmp(c, "mkdir") && ac > 1) { if (fs_resolve(av[1], *cwd) >= 0) outf("mkdir: %s: already exists\n", av[1]); else newpath_say("mkdir", av[1], newpath(av[1], *cwd, 1, 0)); }
+    else if (!scmp(c, "touch") && ac > 1) { if (fs_resolve(av[1], *cwd) < 0) newpath_say("touch", av[1], newpath(av[1], *cwd, 0, "")); }
     else if (!scmp(c, "rm") && ac > 1) {
         int f = fs_resolve(av[1], *cwd);
-        if (f <= 0) outf("rm: %s: not found\n", av[1]); else fs_del(f);
+        if (f <= 0) outf("rm: %s: not found\n", av[1]); else if (!denied(f, av[1])) fs_del(f);
     } else if (!scmp(c, "open")) {
         if (ac > 1 && (starts(av[1], "http://") || starts(av[1], "https://"))) { Win *w = win_open(app_find("web"), argrest); outf(w ? "opened in Web\n" : "Web isn't available here\n"); return; }
         int a = ac > 1 ? app_find(av[1]) : -1;
@@ -411,6 +541,11 @@ static void run_line(char *line) {
         else { kernel_start((u8 *)fs[f].data, (u32)fs[f].len); out("This computer didn't accept it.\n"); }
     }
     else if (!scmp(c, "guard")) guard_cmd(ac, av, osb || agent_input, out);
+    else if (!scmp(c, "fps")) fps_cmd(out);
+    else if (!scmp(c, "poj")) cmd_poj(ac, av, argrest);
+    else if (!scmp(c, "gpu")) { Sb s = {0}; gpu_describe(&s); if (s.b) out(s.b); kfree(s.b); }
+    else if (!scmp(c, "root") || !scmp(c, "sudo") || !scmp(c, "su")) cmd_root(argrest, 0);
+    else if (!scmp(c, "passwd")) cmd_root("", 1);
     else if (!scmp(c, "install")) { if (ac < 2) out("install FILE.tap   adds a Tandem app, or replaces its older version. To put Tandem on a disk: open install\n"); else tapp_cmd(fs_resolve(av[1], *cwd), out); }
     else if (!scmp(c, "battery")) { Sb s = {0}; bat_report(&s); if (s.b) out(s.b); kfree(s.b); }
     else if (!scmp(c, "wifi")) wifi_cmd(ac, av, argrest, out);
@@ -481,7 +616,8 @@ static void prompt(Term *t) {
     if (starts(p, home)) fmt(shown, sizeof shown, "~%s", p + slen(home)); else scpy(shown, p, sizeof shown);
     t->col = 0;
     char b[200];
-    fmt(b, sizeof b, "\x01" "%cclawd@tandem\x01" "0:\x01" "3%s\x01" "0 %s ", t->pers == PERS_TK ? '1' : '3', shown, t->pers == PERS_TK ? "%" : "$");
+    if (root_live()) fmt(b, sizeof b, "\x01" "5root@tandem\x01" "0:\x01" "3%s\x01" "0 # ", shown);
+    else fmt(b, sizeof b, "\x01" "%cclawd@tandem\x01" "0:\x01" "3%s\x01" "0 %s ", t->pers == PERS_TK ? '1' : '3', shown, t->pers == PERS_TK ? "%" : "$");
     tput(t, b);
 }
 static void term_open(Win *w, const char *arg) {
@@ -525,7 +661,7 @@ static void term_draw(Win *w, int ox, int oy, int cw, int ch) {
     }
     int cy = oy + 5 + (t->n - 1 - t->up - st) * 16;
     char inl[TC + 1];
-    scpy(inl, t->in, sizeof inl); hide_pass(inl);
+    scpy(inl, t->in, sizeof inl); hide_pass(inl); if (t->ask) for (char *q = inl; *q; q++) *q = '*';
     text(ox + 8 + t->x * 8, cy, inl, 0xFFFFFF);
     if ((ticks / 50) % 2 || w != win_focused()) rect(ox + 8 + (t->x + t->il) * 8, cy + 2, 8, 13, w == win_focused() ? 0xD97757 : 0x55505C);
 }
@@ -533,6 +669,12 @@ static void term_key(Win *w, int k) {
     Term *t = w->st;
     if (t->run) { prog_input(t->run, k); return; }
     if (t->net) { if (k == (K_CTRL | 'c')) { tput(t, "^C"); tnl(t); netcmd_stop(t->net, 0); } return; }
+    if (agent_input) { if (t->ask) return; t->agent = 1; }                   /* agents don't get to try passwords, and what they type never runs as root */
+    if (t->ask && (k == '\n' || k == (K_CTRL | 'c'))) {
+        char pw[TC]; scpy(pw, t->in, TC); memset(t->in, 0, TC); t->il = 0; tnl(t); t->agent = 0;
+        if (k != '\n') { t->ask = 0; memset(t->pw, 0, TC); prompt(t); return; }
+        ot = t; pw_line(t, pw); memset(pw, 0, TC); if (ot && !ot->run && !ot->net && !ot->ask) prompt(ot); ot = 0; return;
+    }
     if (k == '\n') {
         t->in[t->il] = 0;
         { char sh[TC]; scpy(sh, t->in, sizeof sh); hide_pass(sh); tput(t, sh); }
@@ -543,9 +685,10 @@ static void term_key(Win *w, int k) {
         scpy(line, t->in, sizeof line);
         t->il = 0;
         t->in[0] = 0;
-        ot = t;
+        ot = t; rootrun = root_live() && !t->agent && !agent_input;
         run_line(line);
-        if (ot && !ot->run && !ot->net) prompt(ot);
+        rootrun = 0; if (ot) ot->agent = 0;
+        if (ot && !ot->run && !ot->net && !ot->ask) prompt(ot);
         ot = 0;
     } else if (k == 8) { if (t->il) t->in[--t->il] = 0; }
     else if (k == K_UP && t->hp > 0 && t->nh - t->hp < 7) { t->hp--; scpy(t->in, t->hist[t->hp % 8], TC); t->il = slen(t->in); }
@@ -555,7 +698,7 @@ static void term_key(Win *w, int k) {
     else if (k >= 32 && k < 127 && t->il < TWRAP - t->x - 1) { t->in[t->il++] = (char)k; t->in[t->il] = 0; }
 }
 
-static void term_close(Win *w) { Term *t = w->st; if (t && t->run) { int r = t->run; t->run = 0; prog_kill(r); } if (t && t->net) netcmd_stop(t->net, 1); }
+static void term_close(Win *w) { Term *t = w->st; if (t && t->run) { int r = t->run; t->run = 0; if (r == pj.run) pj.run = 0; prog_kill(r); } if (t && t->net) netcmd_stop(t->net, 1); }
 
 /* ================================================================ Files */
 typedef struct { int dir, scroll; } Fl;
@@ -654,6 +797,7 @@ static void notes_save(Win *w) {
         }
     }
     int f = fs_resolve(n->path, 0);
+    if (f > 0 && !root_may(f)) { toast("This file belongs to Tandem", "Type root in the Terminal first, then save again"); return; }
     if (f > 0) fs_set(f, n->buf, n->len);
     n->dirty = 0;
     toast("Saved", n->path);

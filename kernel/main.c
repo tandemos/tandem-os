@@ -10,6 +10,7 @@ void tandem_main(void) {
     guard_register();
     if (W >= TBW + 40) tb_register();
     boot_step("saved files", disk_load);
+    boot_step("packages", poj_boot);
     step_report();
 
     boot_menu();
