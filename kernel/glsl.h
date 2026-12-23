@@ -8,7 +8,7 @@
 
 enum { GT_VOID, GT_FLOAT, GT_INT, GT_BOOL, GT_SAMPLER };
 enum { GQ_NONE, GQ_CONST, GQ_ATTRIBUTE, GQ_UNIFORM, GQ_VARYING };
-enum { GLSL_FAST_NONE, GLSL_FAST_TEX, GLSL_FAST_COLORTEX };
+enum { GLSL_FAST_NONE, GLSL_FAST_TEX, GLSL_FAST_COLORTEX, GLSL_FAST_OPAQUE };
 
 typedef struct { u8 base, rows, cols; u16 arr; } GType;   /* rows = vector size, cols > 1 = matrix */
 
@@ -34,7 +34,8 @@ typedef struct GShader {
     u32 pos_slot, fragcolor_slot, fragcoord_slot, pointcoord_slot, frontfacing_slot;
     int uses_discard;
     /* Common shapes recognised at compile time so the driver can run them natively (like a GPU driver would):
-     * GLSL_FAST_TEX: gl_FragColor = texture2D(s, uv);   GLSL_FAST_COLORTEX: gl_FragColor = c * texture2D(s, uv) */
+     * GLSL_FAST_TEX: gl_FragColor = texture2D(s, uv);   GLSL_FAST_COLORTEX: gl_FragColor = c * texture2D(s, uv)
+     * GLSL_FAST_OPAQUE: gl_FragColor = vec4(texture2D(s, uv).rgb, 1.0) * c */
     int fast;
     u32 fast_sampler, fast_uv, fast_color;
     void *arena;                /* every node, freed together */

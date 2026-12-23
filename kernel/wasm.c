@@ -307,6 +307,11 @@ u8 *wasm_ptr(Vm *vm, u32 addr, u32 len) {
 #define FCMP(o) do { float b = F32(POP()), a = F32(POP()); PUSH(a o b); } while (0)
 #define DCMP(o) do { double b = F64(POP()), a = F64(POP()); PUSH(a o b); } while (0)
 
+
+/* Immediates in code: most fit in one LEB128 byte, so that case is read inline (pc stays in a register). */
+#define IMMU(v) do { u8 c_ = code[pc]; if (c_ < 0x80) { pc++; v = c_; } else { r.p = pc; v = ru32(&r); pc = r.p; } } while (0)
+#define IMMS(v) do { u8 c_ = code[pc]; if (c_ < 0x80) { pc++; v = c_ < 0x40 ? (int)c_ : (int)c_ - 0x80; } else { r.p = pc; v = rs32(&r); pc = r.p; } } while (0)
+
 static int run(Vm *vm, u32 fi);
 
 static int do_call(Vm *vm, u32 fi) {
@@ -379,8 +384,8 @@ static int run(Vm *vm, u32 fi) {
             if (vm->lsp - 1 == lbase) goto ret;
             vm->lsp--;
             break;
-        case 0x0C: r.p = pc; br_depth = ru32(&r); pc = r.p; goto branch;
-        case 0x0D: r.p = pc; br_depth = ru32(&r); pc = r.p; if ((u32)POP()) goto branch; break;
+        case 0x0C: IMMU(br_depth); goto branch;
+        case 0x0D: IMMU(br_depth); if ((u32)POP()) goto branch; break;
         case 0x0E: {
             r.p = pc;
             u32 n = ru32(&r), idx = (u32)POP(), sel = 0;
@@ -390,7 +395,7 @@ static int run(Vm *vm, u32 fi) {
         }
         case 0x0F: goto ret;
         case 0x10: {
-            r.p = pc; u32 callee = ru32(&r); pc = r.p;
+            u32 callee; IMMU(callee);
             vm->sp = sp;
             if (do_call(vm, callee)) goto fail;
             sp = vm->sp; mem = vm->mem; memsz = (u64)vm->pages * 65536;
@@ -412,15 +417,15 @@ static int run(Vm *vm, u32 fi) {
         case 0x1A: sp--; break;
         case 0x1C: { r.p = pc; u32 n = ru32(&r); r.p += n; pc = r.p; }   /* fall through */
         case 0x1B: { u32 c = (u32)POP(); u64 b = POP(), a = POP(); PUSH(c ? a : b); break; }
-        case 0x20: r.p = pc; { u32 x = ru32(&r); pc = r.p; PUSH(st[base + x]); } break;
-        case 0x21: r.p = pc; { u32 x = ru32(&r); pc = r.p; st[base + x] = POP(); } break;
-        case 0x22: r.p = pc; { u32 x = ru32(&r); pc = r.p; st[base + x] = TOP(); } break;
-        case 0x23: r.p = pc; { u32 x = ru32(&r); pc = r.p; PUSH(x < vm->nglobals ? vm->globals[x] : 0); } break;
-        case 0x24: r.p = pc; { u32 x = ru32(&r); pc = r.p; u64 v = POP(); if (x < vm->nglobals) vm->globals[x] = v; } break;
+        case 0x20: { u32 x; IMMU(x); PUSH(st[base + x]); } break;
+        case 0x21: { u32 x; IMMU(x); st[base + x] = POP(); } break;
+        case 0x22: { u32 x; IMMU(x); st[base + x] = TOP(); } break;
+        case 0x23: { u32 x; IMMU(x); PUSH(x < vm->nglobals ? vm->globals[x] : 0); } break;
+        case 0x24: { u32 x; IMMU(x); u64 v = POP(); if (x < vm->nglobals) vm->globals[x] = v; } break;
 
         case 0x28: case 0x29: case 0x2A: case 0x2B: case 0x2C: case 0x2D: case 0x2E: case 0x2F:
         case 0x30: case 0x31: case 0x32: case 0x33: case 0x34: case 0x35: {
-            r.p = pc; ru32(&r); u32 off = ru32(&r); pc = r.p;
+            u32 off; IMMU(off); IMMU(off);
             u64 ea = (u64)(u32)POP() + off;
             static const u8 sz[] = {4, 8, 4, 8, 1, 1, 2, 2, 1, 1, 2, 2, 4, 4};
             if (ea + sz[op - 0x28] > memsz) TRAP("memory access out of bounds");
@@ -438,7 +443,7 @@ static int run(Vm *vm, u32 fi) {
             break;
         }
         case 0x36: case 0x37: case 0x38: case 0x39: case 0x3A: case 0x3B: case 0x3C: case 0x3D: case 0x3E: {
-            r.p = pc; ru32(&r); u32 off = ru32(&r); pc = r.p;
+            u32 off; IMMU(off); IMMU(off);
             u64 v = POP();
             u64 ea = (u64)(u32)POP() + off;
             static const u8 sz[] = {4, 8, 4, 8, 1, 2, 1, 2, 4};
@@ -466,7 +471,7 @@ static int run(Vm *vm, u32 fi) {
             PUSH(old);
             break;
         }
-        case 0x41: r.p = pc; PUSH((u32)rs32(&r)); pc = r.p; break;
+        case 0x41: { int v; IMMS(v); PUSH((u32)v); } break;
         case 0x42: r.p = pc; PUSH((u64)rs64(&r)); pc = r.p; break;
         case 0x43: PUSH((u32)code[pc] | (u32)code[pc + 1] << 8 | (u32)code[pc + 2] << 16 | (u32)code[pc + 3] << 24); pc += 4; break;
         case 0x44: { u64 v = 0; for (int i = 7; i >= 0; i--) v = v << 8 | code[pc + i]; pc += 8; PUSH(v); break; }

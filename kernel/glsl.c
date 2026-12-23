@@ -729,8 +729,17 @@ static void detect_fast(GShader *sh, P *ps) {
     if (is_tex(r)) { sh->fast = GLSL_FAST_TEX; sh->fast_sampler = r->list[0]->slot; sh->fast_uv = r->list[1]->slot; return; }
     if (r->kind == N_BIN && r->op == '*') {
         GNode *x = r->a, *y = r->b;
-        if (is_tex(x) && is_var(y, 4)) { GNode *t = x; x = y; y = t; }
+        if ((is_tex(x) || x->kind == N_CTOR) && is_var(y, 4)) { GNode *t = x; x = y; y = t; }
         if (is_var(x, 4) && is_tex(y)) { sh->fast = GLSL_FAST_COLORTEX; sh->fast_color = x->slot; sh->fast_sampler = y->list[0]->slot; sh->fast_uv = y->list[1]->slot; }
+#ifndef NO_OPAQUE
+        /* vec4(texture2D(s, uv).rgb, 1.0) * c */
+        if (is_var(x, 4) && y->kind == N_CTOR && y->n == 2 && y->list[0]->kind == N_SWZ && y->list[0]->nswz == 3
+            && y->list[0]->swz[0] == 0 && y->list[0]->swz[1] == 1 && y->list[0]->swz[2] == 2 && is_tex(y->list[0]->a)
+            && y->list[1]->kind == N_NUM && y->list[1]->num == 1.0f) {
+            GNode *t = y->list[0]->a;
+            sh->fast = GLSL_FAST_OPAQUE; sh->fast_color = x->slot; sh->fast_sampler = t->list[0]->slot; sh->fast_uv = t->list[1]->slot;
+        }
+#endif
     }
 }
 

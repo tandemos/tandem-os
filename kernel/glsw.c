@@ -733,7 +733,8 @@ static void shade(Draw *d, int x, int y, float z, const float *vary, int front) 
         const float *uv = vary + p->fast_uv;
         float tx[4];
         sample(g, (int)p->ftpl[p->fs->fast_sampler], uv[0], uv[1], 0, tx);
-        if (p->fs->fast == GLSL_FAST_COLORTEX) { const float *c = vary + p->fast_color; for (int k = 0; k < 4; k++) tx[k] *= c[k]; }
+        if (p->fs->fast == GLSL_FAST_OPAQUE) tx[3] = 1;
+        if (p->fs->fast != GLSL_FAST_TEX) { const float *c = vary + p->fast_color; for (int k = 0; k < 4; k++) tx[k] *= c[k]; }
         for (int k = 0; k < 4; k++) s[k] = tx[k] < 0 ? 0 : tx[k] > 1 ? 1 : tx[k];
         goto out;
     }
@@ -798,7 +799,7 @@ static void to_screen(Draw *d, const Vert *in, SVert *o) {
  * with the usual blend or none. Every varying then changes by a fixed step per pixel. */
 static int span_ok(Draw *d) {
     GLCtx *g = d->g; Program *p = d->p;
-    if (!p->fs->fast || p->fast_uv < 0 || (p->fs->fast == GLSL_FAST_COLORTEX && p->fast_color < 0)) return 0;
+    if (!p->fs->fast || p->fast_uv < 0 || (p->fs->fast != GLSL_FAST_TEX && p->fast_color < 0)) return 0;
     if (g->depthtest || !d->t.px || !g->mask[0] || !g->mask[1] || !g->mask[2] || !g->mask[3]) return 0;
     if (g->blend && !(g->bsrgb == GL_SRC_ALPHA && g->bdrgb == GL_ONE_MINUS_SRC_ALPHA && g->beqrgb == GL_FUNC_ADD && g->beqa == GL_FUNC_ADD)) return 0;
     return 1;
@@ -807,7 +808,7 @@ static void span_tri(Draw *d, const SVert *a, const SVert *b, const SVert *c, fl
                      float w0dy, float w1dy, int x0, int x1, int y0, int y1) {
     GLCtx *g = d->g; Program *p = d->p; Target *t = &d->t;
     float wc = a->iw ? 1 / a->iw : 0;
-    int ci = p->fast_color, ui = p->fast_uv, hascol = p->fs->fast == GLSL_FAST_COLORTEX;
+    int ci = p->fast_color, ui = p->fast_uv, hascol = p->fs->fast != GLSL_FAST_TEX, opaque = p->fs->fast == GLSL_FAST_OPAQUE;
     /* value at weights (w0, w1): c + w0 (a - c) + w1 (b - c) */
     float dvx[6];
     int idx[6] = {ui, ui + 1, ci, ci + 1, ci + 2, ci + 3}, nv = hascol ? 6 : 2;
@@ -840,6 +841,7 @@ static void span_tri(Draw *d, const SVert *a, const SVert *b, const SVert *c, fl
             float s0, s1, s2, s3;
             if (one) { s0 = k1[0]; s1 = k1[1]; s2 = k1[2]; s3 = k1[3]; }
             else { float o[4]; sample(g, (int)p->ftpl[p->fs->fast_sampler], v[0], v[1], 0, o); s0 = o[0]; s1 = o[1]; s2 = o[2]; s3 = o[3]; }
+            if (opaque) s3 = 1;
             if (hascol) { s0 *= v[2]; s1 *= v[3]; s2 *= v[4]; s3 *= v[5]; }
             for (int i = 0; i < nv; i++) v[i] += dvx[i];
             if (s3 <= 0) { if (blend) continue; s3 = 0; }
