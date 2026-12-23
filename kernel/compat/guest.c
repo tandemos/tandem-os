@@ -462,7 +462,7 @@ int g_mk(Guest *g, const char *p, int dir) {
     if (s) { b[s] = 0; Guest *gg = g; int os = gg->os; par = g_path(gg, b, 0, 0); (void)os; }
     if (par < 0 || !nm[0]) return -E_NOENT;
     if (!fs[par].dir) return -E_NOTDIR;
-    if (guard_deny(g->name, par) || (!par && (sieq(nm, "System") || sieq(nm, "etc") || sieq(nm, "Programs") || sieq(nm, "Applications") || sieq(nm, "Quarantine")))) return -13;
+    if (guard_new(g->name, par, nm)) return -13;
     int f = fs_new(par, nm, dir, dir ? 0 : "");
     return f < 0 ? -28 : f;
 }

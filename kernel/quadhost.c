@@ -115,20 +115,23 @@ static void h_glVADivisor(Vm *vm, const u64 *args, u64 *ret) { gl_VertexAttribDi
 
 static void h_glActiveTexture(Vm *vm, const u64 *args, u64 *ret) { gl_ActiveTexture(GL, U(0)); *ret = 0; }
 static void h_glBindTexture(Vm *vm, const u64 *args, u64 *ret) { gl_BindTexture(GL, U(0), U(1)); *ret = 0; }
-static void h_glPixelStorei(Vm *vm, const u64 *args, u64 *ret) { if (U(0) == 0x0CF5) APP->unpack_align = I(1); *ret = 0; }
+static void h_glPixelStorei(Vm *vm, const u64 *args, u64 *ret) { if (U(0) == 0x0CF5 && (I(1) == 1 || I(1) == 2 || I(1) == 4 || I(1) == 8)) APP->unpack_align = I(1); *ret = 0; }
 static int tex_bytes(u32 w, u32 h, u32 fmt, u32 type, int align) {
     int n = fmt == 0x1908 ? 4 : fmt == 0x1907 ? 3 : fmt == 0x190A ? 2 : 1;
     int b = type == 0x1406 ? 4 : (type == 0x140B || type == 0x8D61 || type == 0x1403) ? 2 : 1;
     int row = w * n * b; if (align > 1) row = (row + align - 1) / align * align;
     return row * h;
 }
+#define TOOBIG(w, h) ((w) < 0 || (h) < 0 || (w) > GLSW_MAXDIM || (h) > GLSW_MAXDIM)      /* so sizes in bytes always fit */
 static void h_glTexImage2D(Vm *vm, const u64 *args, u64 *ret) {
     int w = I(3), h = I(4); u32 fmt = U(6), type = U(7);
+    *ret = 0; if (TOOBIG(w, h)) return;
     u8 *px = U(8) ? P(U(8), tex_bytes(w, h, fmt, type, APP->unpack_align)) : 0;
     gl_TexImage2D(GL, I(1), U(2), w, h, fmt, type, px, APP->unpack_align); *ret = 0;
 }
 static void h_glTexSubImage2D(Vm *vm, const u64 *args, u64 *ret) {
     int w = I(4), h = I(5); u32 fmt = U(6), type = U(7);
+    *ret = 0; if (TOOBIG(w, h)) return;
     u8 *px = U(8) ? P(U(8), tex_bytes(w, h, fmt, type, APP->unpack_align)) : 0;
     gl_TexSubImage2D(GL, I(1), I(2), I(3), w, h, fmt, type, px, APP->unpack_align); *ret = 0;
 }
@@ -142,6 +145,7 @@ static void h_glFramebufferTexture2D(Vm *vm, const u64 *args, u64 *ret) { gl_Fra
 static void h_glFramebufferRenderbuffer(Vm *vm, const u64 *args, u64 *ret) { gl_FramebufferRenderbuffer(GL, U(1), U(3)); *ret = 0; }
 static void h_glCheckFramebufferStatus(Vm *vm, const u64 *args, u64 *ret) { (void)args; *ret = gl_CheckFramebufferStatus(GL); }
 static void h_glReadPixels(Vm *vm, const u64 *args, u64 *ret) {
+    *ret = 0; if (TOOBIG(I(2), I(3))) return;
     int w = I(2), h = I(3); u8 *out = P(U(6), w * h * (U(4) == 0x1907 ? 3 : 4));
     if (out) gl_ReadPixels(GL, I(0), I(1), w, h, U(4), U(5), out);
     *ret = 0;
@@ -158,17 +162,18 @@ static void h_glShaderSource(Vm *vm, const u64 *args, u64 *ret) {
         u32 sp; memcpy(&sp, pp, 4);
         int len = -1;
         if (U(3)) { u8 *lp = P(U(3) + i * 4, 4); if (lp) memcpy(&len, lp, 4); }
-        if (len < 0) { len = 0; while (P(sp + len, 1) && *P(sp + len, 1)) len++; }
-        total += len;
+        if (len < 0) { len = 0; while (len < 1 << 20 && P(sp + len, 1) && *P(sp + len, 1)) len++; }
+        total = len > (1 << 20) - total ? 1 << 20 : total + len;
     }
-    char *src = kmalloc(total + 1); int at = 0;
+    char *src = kmalloc(total + 1); int at = 0; *ret = 0;
+    if (!src) return;
     for (u32 i = 0; i < count && i < 64; i++) {
         u8 *pp = P(U(2) + i * 4, 4); if (!pp) continue;
         u32 sp; memcpy(&sp, pp, 4);
         int len = -1;
         if (U(3)) { u8 *lp = P(U(3) + i * 4, 4); if (lp) memcpy(&len, lp, 4); }
-        if (len < 0) { len = 0; while (P(sp + len, 1) && *P(sp + len, 1)) len++; }
-        u8 *s = P(sp, len); if (s) { memcpy(src + at, s, len); at += len; }
+        if (len < 0) { len = 0; while (len < 1 << 20 && P(sp + len, 1) && *P(sp + len, 1)) len++; }
+        u8 *s = P(sp, len); if (s && len <= total - at) { memcpy(src + at, s, len); at += len; }
     }
     src[at] = 0;
     gl_ShaderSource(GL, U(0), src);
@@ -196,7 +201,7 @@ static void h_glGetAttribLocation(Vm *vm, const u64 *args, u64 *ret) { char n[64
 static void h_glGetUniformLocation(Vm *vm, const u64 *args, u64 *ret) { char n[64]; cstr(vm, U(1), n, 64); *ret = (u32)gl_GetUniformLocation(GL, U(0), n); }
 
 static void unif(Vm *vm, const u64 *args, int comps, int isint) {
-    int count = I(1); if (count < 0) count = 0; if (count * comps > 1024) count = 1024 / comps;
+    int count = I(1); if (count < 0) count = 0; if (count > 1024 / comps) count = 1024 / comps;
     u8 *p = P(U(2), count * comps * 4);
     if (!p) return;
     if (isint) gl_Uniformi(GL, I(0), comps, count, (const int *)p); else gl_Uniformf(GL, I(0), comps, count, (const float *)p);

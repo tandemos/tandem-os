@@ -349,6 +349,7 @@ int guard_start(int n, char *why, int wn);               /* may this program sta
 int guard_app(const u8 *d, u32 n, const char *name);
 int guard_deny(const char *prog, int n);                 /* 1: programs may not change this file or folder */
 int guard_locked(int n);
+int guard_new(const char *prog, int parent, const char *name);
 void guard_cmd(int ac, char **av, int agent, void (*out)(const char *));
 void guard_register(void);
 void guard_icon(int x, int y, int s, u32 c);

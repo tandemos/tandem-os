@@ -64,10 +64,14 @@ Apps launch through launchd or tinit; choose which in Settings.
 Tandem has its own app format, `.tap`: a WebAssembly program plus a manifest, an icon and assets.
 One file runs on every UEFI build (x86-64 and ARM64). Included:
 
-- **Hollow Hours**: one night in the cozy house
+- **Hollow Hours**: the whole [game](https://github.com/jdj212223-ctrl/hollow-hours), in 3D. `tools/hollow_build.sh` builds it from its source
+- **Hollow Night**: a small top-down edition of it
 - **Hello Tandem**: the SDK sample
 
 How to write one: [docs/APP-FORMAT.md](docs/APP-FORMAT.md).
+
+An app can also be a WASI program that draws with OpenGL ES 2 or WebGL 1, such as a game made with macroquad. The processor
+runs its shaders, so 3D is slow. Sound, network and threads aren't there for apps yet.
 
 ## Linux, Windows and Mac programs
 

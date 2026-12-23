@@ -6,6 +6,7 @@
 #include "glsl.h"
 
 typedef struct GLCtx GLCtx;
+#define GLSW_MAXDIM 4096          /* textures, render targets */
 
 GLCtx *glsw_new(int w, int h);
 void glsw_free(GLCtx *g);

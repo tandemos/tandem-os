@@ -151,9 +151,11 @@ GLCtx *glsw_new(int w, int h) {
 }
 void glsw_resize(GLCtx *g, int w, int h) {
     if (w < 1) w = 1; if (h < 1) h = 1;
+    if (w > GLSW_MAXDIM) w = GLSW_MAXDIM; if (h > GLSW_MAXDIM) h = GLSW_MAXDIM;
     kfree(g->px); kfree(g->depth);
     g->w = w; g->h = h;
     g->px = kmalloc(w * h * 4); g->depth = kmalloc(w * h * 4);
+    if (!g->px || !g->depth) { kfree(g->px); kfree(g->depth); g->px = 0; g->depth = 0; g->w = g->h = 0; return; }
     memset(g->px, 0, w * h * 4);
     for (int i = 0; i < w * h; i++) g->depth[i] = 1;
     g->vx = g->vy = 0; g->vw = w; g->vh = h;
@@ -244,8 +246,9 @@ static Target target(GLCtx *g, u32 fbid) {
     else if (cr) { t.w = cr->w; t.h = cr->h; t.px = cr->px; }
     Texture *dt = getobj(g, GLO_TEXTURE, fb->depth_tex);
     Renderbuffer *dr = getobj(g, GLO_RENDERBUFFER, fb->depth_rb);
-    if (dt) { t.depth = dt->depth; if (!t.px) { t.w = dt->w; t.h = dt->h; } }
-    else if (dr) { t.depth = dr->depth; if (!t.px) { t.w = dr->w; t.h = dr->h; } }
+    if (dt) { t.depth = dt->depth; if (!t.px) { t.w = dt->w; t.h = dt->h; } else if (dt->w != t.w || dt->h != t.h) t.depth = 0; }      /* both must have the same size */
+    else if (dr) { t.depth = dr->depth; if (!t.px) { t.w = dr->w; t.h = dr->h; } else if (dr->w != t.w || dr->h != t.h) t.depth = 0; }
+    if (!t.px && !t.depth) t.w = t.h = 0;
     return t;
 }
 
@@ -273,14 +276,16 @@ void gl_BindFramebuffer(GLCtx *g, u32 target_, u32 id) {
     else g->fb_draw = g->fb_read = id;
 }
 void gl_BindRenderbuffer(GLCtx *g, u32 id) { g->rb = id; }
+static float *newdepth(int w, int h) { float *d = kmalloc((w ? w : 1) * (h ? h : 1) * 4); if (d) for (int i = 0; i < w * h; i++) d[i] = 1; return d; }
 static int is_depth_fmt(u32 f) { return f == GL_DEPTH_COMPONENT || f == GL_DEPTH_COMPONENT16 || f == GL_DEPTH_COMPONENT24 || f == GL_DEPTH_COMPONENT32 || f == GL_DEPTH_COMPONENT32F || f == GL_DEPTH24_STENCIL8 || f == GL_DEPTH_STENCIL; }
 void gl_RenderbufferStorage(GLCtx *g, u32 fmt, int w, int h) {
     Renderbuffer *r = getobj(g, GLO_RENDERBUFFER, g->rb);
-    if (!r || w < 1 || h < 1) return;
+    if (!r || w < 1 || h < 1 || w > GLSW_MAXDIM || h > GLSW_MAXDIM) return;
     kfree(r->px); kfree(r->depth); r->px = 0; r->depth = 0;
     r->w = w; r->h = h; r->fmt = fmt;
-    if (is_depth_fmt(fmt)) { r->depth = kmalloc(w * h * 4); for (int i = 0; i < w * h; i++) r->depth[i] = 1; }
-    else { r->px = kmalloc(w * h * 4); memset(r->px, 0, w * h * 4); }
+    if (is_depth_fmt(fmt)) r->depth = newdepth(w, h);
+    else { r->px = kmalloc(w * h * 4); if (r->px) memset(r->px, 0, w * h * 4); }
+    if (!r->px && !r->depth) r->w = r->h = 0;
 }
 void gl_FramebufferTexture2D(GLCtx *g, u32 attach, u32 tex) {
     Framebuffer *fb = getobj(g, GLO_FRAMEBUFFER, g->fb_draw);
@@ -289,7 +294,7 @@ void gl_FramebufferTexture2D(GLCtx *g, u32 attach, u32 tex) {
     else if (attach == GL_DEPTH_ATTACHMENT || attach == GL_DEPTH_STENCIL_ATTACHMENT) {
         fb->depth_tex = tex; fb->depth_rb = 0;
         Texture *t = getobj(g, GLO_TEXTURE, tex);
-        if (t && !t->depth && t->w > 0) { t->depth = kmalloc(t->w * t->h * 4); for (int i = 0; i < t->w * t->h; i++) t->depth[i] = 1; }
+        if (t && !t->depth && t->w > 0) t->depth = newdepth(t->w, t->h);
     }
 }
 void gl_FramebufferRenderbuffer(GLCtx *g, u32 attach, u32 rb) {
@@ -340,18 +345,20 @@ static Buffer *bound(GLCtx *g, u32 target_) { return getobj(g, GLO_BUFFER, targe
 void gl_BufferData(GLCtx *g, u32 target_, u32 size, const void *data) {
     Buffer *b = bound(g, target_);
     if (!b) return;
-    if (b->size != size) { kfree(b->data); b->data = kmalloc(size ? size : 1); b->size = size; }
+    if (b->size != size) { kfree(b->data); b->data = kmalloc(size ? size : 1); b->size = b->data ? size : 0; }
+    if (!b->data) return;
     if (data) memcpy(b->data, data, size); else memset(b->data, 0, size);
 }
 void gl_BufferSubData(GLCtx *g, u32 target_, u32 off, u32 size, const void *data) {
     Buffer *b = bound(g, target_);
-    if (!b || !data || off + size > b->size) return;
+    if (!b || !data || (u64)off + size > b->size) return;
     memcpy(b->data + off, data, size);
 }
 void gl_BindVertexArray(GLCtx *g, u32 id) { g->vao = id; }
 void gl_EnableVertexAttribArray(GLCtx *g, u32 i, int on) { if (i < MAXATTR) curvao(g)->a[i].on = on; }
 void gl_VertexAttribPointer(GLCtx *g, u32 i, int size, u32 type, int norm, int stride, u32 off, int integer) {
     if (i >= MAXATTR) return;
+    if (size < 1 || size > 4 || stride < 0) return;
     Attr *a = &curvao(g)->a[i];
     a->size = size; a->type = type; a->norm = norm; a->stride = stride; a->off = off; a->buf = g->arraybuf; a->integer = integer;
 }
@@ -417,17 +424,17 @@ static void upload(Texture *t, int x, int y, int w, int h, u32 fmt, u32 type, co
 
 void gl_TexImage2D(GLCtx *g, int level, u32 ifmt, int w, int h, u32 fmt, u32 type, const void *px, int align) {
     Texture *t = curtex(g);
-    if (!t || level != 0 || w < 0 || h < 0) return;
+    if (!t || level != 0 || w < 0 || h < 0 || w > GLSW_MAXDIM || h > GLSW_MAXDIM) return;
     if (t->w != w || t->h != h || !t->px) {
         kfree(t->px); kfree(t->depth); t->depth = 0;
         t->w = w; t->h = h;
         t->px = kmalloc((w ? w : 1) * (h ? h : 1) * 4);
+        if (!t->px) { t->w = t->h = 0; return; }
         memset(t->px, 0, (w ? w : 1) * (h ? h : 1) * 4);
     }
     t->fmt = ifmt;
     if (is_depth_fmt(fmt) || is_depth_fmt(ifmt)) {
-        if (!t->depth) t->depth = kmalloc((w ? w : 1) * (h ? h : 1) * 4);
-        for (int i = 0; i < w * h; i++) t->depth[i] = 1;
+        kfree(t->depth); t->depth = newdepth(w, h);
         return;
     }
     if (fmt == GL_RED && ifmt == GL_R8) fmt = GL_RED;
@@ -435,13 +442,13 @@ void gl_TexImage2D(GLCtx *g, int level, u32 ifmt, int w, int h, u32 fmt, u32 typ
 }
 void gl_TexSubImage2D(GLCtx *g, int level, int x, int y, int w, int h, u32 fmt, u32 type, const void *px, int align) {
     Texture *t = curtex(g);
-    if (!t || level != 0) return;
+    if (!t || level != 0 || w < 0 || h < 0 || w > GLSW_MAXDIM || h > GLSW_MAXDIM || x < 0 || y < 0 || x > GLSW_MAXDIM || y > GLSW_MAXDIM) return;
     upload(t, x, y, w, h, fmt, type, px, align);
 }
 void gl_CopyTexImage2D(GLCtx *g, u32 ifmt, int x, int y, int w, int h) {
     Texture *t = curtex(g);
-    if (!t) return;
-    if (t->w != w || t->h != h || !t->px) { kfree(t->px); t->w = w; t->h = h; t->px = kmalloc(w * h * 4); }
+    if (!t || w < 1 || h < 1 || w > GLSW_MAXDIM || h > GLSW_MAXDIM) return;
+    if (t->w != w || t->h != h || !t->px) { kfree(t->px); kfree(t->depth); t->depth = 0; t->w = w; t->h = h; t->px = kmalloc(w * h * 4); if (!t->px) { t->w = t->h = 0; return; } }
     t->fmt = ifmt;
     gl_ReadPixels(g, x, y, w, h, GL_RGBA, GL_UNSIGNED_BYTE, t->px);
 }
@@ -489,7 +496,7 @@ void gl_ShaderSource(GLCtx *g, u32 id, const char *src) {
     if (!s) return;
     kfree(s->src);
     int n = slen(src);
-    s->src = kmalloc(n + 1); memcpy(s->src, src, n + 1);
+    s->src = kmalloc(n + 1); if (s->src) memcpy(s->src, src, n + 1);
 }
 void gl_CompileShader(GLCtx *g, u32 id) {
     Shader *s = getobj(g, GLO_SHADER, id);
@@ -535,8 +542,9 @@ void gl_LinkProgram(GLCtx *g, u32 prog) {
     if (!p->vs->ok) { fmt(p->log, 256, "vertex: %s", p->vs->log); return; }
     if (!p->fs->ok) { fmt(p->log, 256, "fragment: %s", p->fs->log); return; }
     kfree(p->vtpl); kfree(p->ftpl);
-    p->vtpl = kmalloc((p->vs->nslots + 16) * 4); memset(p->vtpl, 0, (p->vs->nslots + 16) * 4);
-    p->ftpl = kmalloc((p->fs->nslots + 16) * 4); memset(p->ftpl, 0, (p->fs->nslots + 16) * 4);
+    p->vtpl = kmalloc((p->vs->nslots + 16) * 4); p->ftpl = kmalloc((p->fs->nslots + 16) * 4);
+    if (!p->vtpl || !p->ftpl) { kfree(p->vtpl); kfree(p->ftpl); p->vtpl = p->ftpl = 0; scpy(p->log, "out of memory", 256); return; }
+    memset(p->vtpl, 0, (p->vs->nslots + 16) * 4); memset(p->ftpl, 0, (p->fs->nslots + 16) * 4);
     p->nattr = 0; p->nvary = 0; p->nfloats = 0; p->nuni = 0;
     for (int i = 0; i < p->vs->nvars; i++) {
         GVar *v = &p->vs->vars[i];
@@ -546,7 +554,7 @@ void gl_LinkProgram(GLCtx *g, u32 prog) {
         } else if (v->qual == GQ_VARYING) {
             GVar *f = 0;
             for (int k = 0; k < p->fs->nvars; k++) if (p->fs->vars[k].qual == GQ_VARYING && !scmp(p->fs->vars[k].name, v->name)) f = &p->fs->vars[k];
-            if (f && p->nvary < MAXVARY) {
+            if (f && p->nvary < MAXVARY && glsl_size(v->ty) == glsl_size(f->ty) && glsl_size(v->ty) <= 64) {
                 p->vary_vs[p->nvary] = v->slot; p->vary_fs[p->nvary] = f->slot; p->vary_n[p->nvary] = glsl_size(v->ty);
                 p->nfloats += glsl_size(v->ty); p->nvary++;
             }
@@ -625,6 +633,8 @@ int gl_GetInteger(GLCtx *g, u32 pname) {
 }
 
 /* ---------------- drawing ---------------- */
+u64 plat_ns(void);
+static u64 late;                  /* when the running draw call has to end */
 
 typedef struct { float pos[4]; float v[128]; } Vert;
 
@@ -665,8 +675,8 @@ static void run_vertex(Draw *d, u32 index, u32 inst, Vert *out) {
         if (!b) continue;
         u32 row = at->div ? inst / at->div : index;
         int ts = type_size(at->type), stride = at->stride ? at->stride : ts * at->size;
-        u32 off = at->off + row * stride;
-        if (off + ts * at->size > b->size) continue;
+        u64 off = at->off + (u64)row * (u32)stride;
+        if (!b->data || !at->size || off + (u64)(ts * at->size) > b->size) continue;
         for (int k = 0; k < at->size && k < 4; k++) dst[k] = fetch1(b->data + off, at->type, at->norm && !at->integer, k);
         /* a mat4 attribute takes four locations: fill the other columns */
         if (p->attr_size[a] == 16) for (int c = 1; c < 4; c++) {
@@ -675,8 +685,8 @@ static void run_vertex(Draw *d, u32 index, u32 inst, Vert *out) {
             if (!ac->on || !bc) continue;
             u32 rc = ac->div ? inst / ac->div : index;
             int sc = ac->stride ? ac->stride : type_size(ac->type) * ac->size;
-            u32 oc = ac->off + rc * sc;
-            if (oc + 16 > bc->size) continue;
+            u64 oc = ac->off + (u64)rc * (u32)sc;
+            if (!bc->data || oc + 4 * (u64)type_size(ac->type) > bc->size) continue;
             for (int k = 0; k < 4; k++) dst[c * 4 + k] = fetch1(bc->data + oc, ac->type, 0, k);
         }
     }
@@ -824,6 +834,7 @@ static void span_tri(Draw *d, const SVert *a, const SVert *b, const SVert *c, fl
     int fa_one = g->bsa == GL_ONE, fb_isa = g->bda == GL_ONE_MINUS_SRC_ALPHA, fb_one = g->bda == GL_ONE;
     const float eps = -1e-6f;
     for (int y = y0; y < y1; y++, w0r += w0dy, w1r += w1dy) {
+        if (!(y & 7) && plat_ns() > late) return;
         float w0 = w0r, w1 = w1r;
         int x = x0;
         for (; x < x1; x++, w0 += w0dx, w1 += w1dx) if (w0 >= eps && w1 >= eps && 1 - w0 - w1 >= eps) break;
@@ -888,6 +899,7 @@ static void raster_tri(Draw *d, const SVert *a, const SVert *b, const SVert *c) 
     const float eps = -1e-6f;
     int nf = d->nf;
     for (int y = y0; y < y1; y++, w0r += w0dy, w1r += w1dy) {
+        if (!(y & 7) && plat_ns() > late) return;
         float w0 = w0r, w1 = w1r;
         /* skip to where the row enters the triangle */
         int x = x0;
@@ -960,6 +972,7 @@ static int setup(GLCtx *g, Draw *d) {
     d->x0 = 0; d->y0 = 0; d->x1 = d->t.w; d->y1 = d->t.h;
     int vx0 = g->vx, vy0 = g->vy, vx1 = g->vx + g->vw, vy1 = g->vy + g->vh;
     if (vx0 > d->x0) d->x0 = vx0; if (vy0 > d->y0) d->y0 = vy0; if (vx1 < d->x1) d->x1 = vx1; if (vy1 < d->y1) d->y1 = vy1;
+    if (d->x1 > d->t.w) d->x1 = d->t.w; if (d->y1 > d->t.h) d->y1 = d->t.h;
     if (g->scissor) {
         if (g->sx > d->x0) d->x0 = g->sx; if (g->sy > d->y0) d->y0 = g->sy;
         if (g->sx + g->sw < d->x1) d->x1 = g->sx + g->sw; if (g->sy + g->sh < d->y1) d->y1 = g->sy + g->sh;
@@ -968,7 +981,8 @@ static int setup(GLCtx *g, Draw *d) {
     d->span = span_ok(d);
     d->vmem = kmalloc((p->vs->nslots + 16) * 4);
     d->fmem = kmalloc((p->fs->nslots + 16) * 4);
-    return d->vmem && d->fmem;
+    if (d->vmem && d->fmem) return 1;
+    kfree(d->vmem); kfree(d->fmem); return 0;
 }
 
 /* a small cache: the same index is shaded once per instance */
@@ -980,11 +994,14 @@ static void draw_common(GLCtx *g, u32 mode, int count, const u8 *idx, u32 itype,
     u32 ckey[VC];
     if (!cache) { kfree(d.vmem); kfree(d.fmem); return; }
     if (instances < 1) instances = 1;
+    u64 stop = plat_ns() + 3000000000ull; late = stop;      /* nothing else in Tandem runs meanwhile, so one call may take 3 seconds at most */
     for (int inst = 0; inst < instances; inst++) {
         for (int i = 0; i < VC; i++) ckey[i] = 0xFFFFFFFFu;
         Vert tri[3]; int k = 0;
         Vert first_v, prev_v; int have_first = 0;
+        if (plat_ns() > stop) break;
         for (int i = 0; i < count; i++) {
+            if (!(i & 15) && plat_ns() > stop) break;
             u32 ix = idx ? (itype == GL_UNSIGNED_INT ? ((const u32 *)idx)[i] : itype == GL_UNSIGNED_SHORT ? ((const u16 *)idx)[i] : idx[i]) : (u32)(first + i);
             Vert *v = &cache[ix % VC];
             if (ckey[ix % VC] != ix) { run_vertex(&d, ix, inst, v); ckey[ix % VC] = ix; }
@@ -1037,7 +1054,8 @@ void gl_DrawElements(GLCtx *g, u32 mode, int count, u32 type, u32 off, int insta
     Buffer *e = getobj(g, GLO_BUFFER, curvao(g)->ebuf);
     if (!e) return;
     int isz = type == GL_UNSIGNED_INT ? 4 : type == GL_UNSIGNED_SHORT ? 2 : 1;
-    if (off + (u64)count * isz > e->size) count = (e->size - off) / isz;
+    if (!e->data || count <= 0 || off >= e->size) return;
+    if (off + (u64)count * isz > e->size) count = (int)((e->size - off) / isz);
     if (count <= 0) return;
     draw_common(g, mode, count, e->data + off, type, 0, instances);
 #ifdef GLSW_STATS

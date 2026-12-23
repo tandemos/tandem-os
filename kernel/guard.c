@@ -69,6 +69,12 @@ int guard_deny(const char *prog, int n) {                                    /* 
     redraw = 1; return 1;
 }
 
+int guard_new(const char *prog, int parent, const char *name) {              /* something new in a folder, or a new folder with a name of ours at the top */
+    static const char *const L[] = {"System", "etc", "Programs", "Applications", "Quarantine", 0};
+    if (!parent) for (int k = 0; L[k]; k++) if (sieq(name, L[k])) return 1;
+    return guard_deny(prog, parent);
+}
+
 /* ---------------------------------------------------------------- quarantine and scanning */
 #define NR 24
 static struct { char path[120], why[80]; int bad; } res[NR]; static int nres, scanned = -1, nmal; static char lastd[40];

@@ -314,19 +314,21 @@ u8 *wasm_ptr(Vm *vm, u32 addr, u32 len) {
 
 static int run(Vm *vm, u32 fi);
 
+/* a function of ours. Kept out of do_call, so its room for arguments isn't taken again at every level of the program's own calls */
+__attribute__((noinline)) static int host_call(Vm *vm, WFunc *f) {
+    WType *t = &vm->types[f->type];
+    u64 args[64], ret = 0;
+    vm->sp -= t->np;
+    for (int i = 0; i < t->np; i++) args[i] = vm->st[vm->sp + i];
+    vm->host[f->host].fn(vm, args, &ret);
+    if (vm->trap[0]) return -1;
+    if (t->nr) vm->st[vm->sp++] = ret;
+    return 0;
+}
 static int do_call(Vm *vm, u32 fi) {
     if (fi >= vm->nfuncs) { wasm_trap(vm, "call to a missing function"); return -1; }
     WFunc *f = &vm->funcs[fi];
-    if (f->host >= 0) {
-        WType *t = &vm->types[f->type];
-        u64 args[64], ret = 0;
-        vm->sp -= t->np;
-        for (int i = 0; i < t->np; i++) args[i] = vm->st[vm->sp + i];
-        vm->host[f->host].fn(vm, args, &ret);
-        if (vm->trap[0]) return -1;
-        if (t->nr) vm->st[vm->sp++] = ret;
-        return 0;
-    }
+    if (f->host >= 0) return host_call(vm, f);
     return run(vm, fi);
 }
 
@@ -667,7 +669,33 @@ fail:
     return -1;
 }
 
+/* Programs run on a stack of their own: the one the firmware gives us (often 128 KB) is too small for 300 calls inside each other and
+ * a shader on top. */
+#define BIGSTACK (2u << 20)
+static u8 *big; static int onbig;
+static void on_stack(void (*fn)(void *), void *arg, void *top) {
+#if defined(__x86_64__) && !defined(__APPLE__)
+    __asm__ volatile("movq %%rsp, %%rbx\n\tmovq %[t], %%rsp\n\tsubq $32, %%rsp\n\tcallq *%[f]\n\tmovq %%rbx, %%rsp" : "+c"(arg) : [f] "r"(fn), [t] "r"(top)
+                     : "rax", "rbx", "rdx", "r8", "r9", "r10", "r11", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "memory", "cc");
+#elif defined(__aarch64__) && !defined(__APPLE__)
+    register void *x0 __asm__("x0") = arg; register void *x9 __asm__("x9") = (void *)fn; register void *x10 __asm__("x10") = top;
+    __asm__ volatile("mov x19, sp\n\tmov sp, x10\n\tblr x9\n\tmov sp, x19" : "+r"(x0), "+r"(x9), "+r"(x10) :
+                     : "x1", "x2", "x3", "x4", "x5", "x6", "x7", "x8", "x11", "x12", "x13", "x14", "x15", "x16", "x17", "x19", "x30", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7",
+                       "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31", "memory", "cc");
+#else
+    (void)top; fn(arg);
+#endif
+}
+typedef struct { Vm *vm; const char *name; const u64 *args; int nargs, r; u64 *ret; } Call;
+static int wasm_call_(Vm *vm, const char *name, const u64 *args, int nargs, u64 *ret);
+static void callit(void *p) { Call *c = p; c->r = wasm_call_(c->vm, c->name, c->args, c->nargs, c->ret); }
 int wasm_call(Vm *vm, const char *name, const u64 *args, int nargs, u64 *ret) {
+    Call c = {vm, name, args, nargs, -2, ret};
+    if (!big) big = kmalloc(BIGSTACK);
+    if (onbig || !big) callit(&c); else { onbig = 1; on_stack(callit, &c, (void *)(((uptr)big + BIGSTACK) & ~(uptr)63)); onbig = 0; }
+    return c.r;
+}
+static int wasm_call_(Vm *vm, const char *name, const u64 *args, int nargs, u64 *ret) {
     for (int i = 0; i < vm->nexports; i++) {
         if (scmp(vm->exports[i].name, name)) continue;
         u32 fi = vm->exports[i].idx;

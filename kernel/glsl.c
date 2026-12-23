@@ -124,7 +124,9 @@ static int is_id(int c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'
 /* Comments out, line continuations out, #version/#extension/#pragma dropped, #define/#ifdef/#if 0/1 handled. */
 static char *preprocess(const char *src, int frag, char *log) {
     int n = slen(src);
-    char *out = kmalloc(n * 2 + 64), *o = out;
+    char *out = kmalloc(n * 2 + 8192), *o = out;
+    if (!out) return 0;
+    char *end = out + n * 2 + 8000;                            /* replaced names can make it longer than the source */
     Macro mac[32]; int nm = 0;
     scpy(mac[nm].name, "GL_ES", 48); scpy(mac[nm++].val, "1", 96);
     scpy(mac[nm].name, "__VERSION__", 48); scpy(mac[nm++].val, "100", 96);
@@ -165,23 +167,23 @@ static char *preprocess(const char *src, int frag, char *log) {
                 while (*l == ' ' || *l == '\t') l++;
                 scpy(mac[nm].name, arg, 48); scpy(mac[nm].val, l, 96); nm++;
             }
-            *o++ = '\n';
+            if (o < end) *o++ = '\n';
             continue;
         }
-        if (off) { *o++ = '\n'; continue; }
+        if (off) { if (o < end) *o++ = '\n'; continue; }
         /* copy, replacing macros */
         for (char *q = l; *q;) {
             if (is_id(*q) && (q == l || !is_id(q[-1]))) {
                 char id[48]; int k = 0; char *s = q; while (is_id(*q) && k < 47) id[k++] = *q++; id[k] = 0;
                 int hit = -1; for (int i = 0; i < nm; i++) if (!scmp(mac[i].name, id)) hit = i;
-                if (hit >= 0) { for (char *v = mac[hit].val; *v; v++) *o++ = *v; }
-                else while (s < q) *o++ = *s++;
-            } else *o++ = *q++;
+                if (hit >= 0) { for (char *v = mac[hit].val; *v; v++) if (o < end) *o++ = *v; }
+                else while (s < q) { if (o < end) *o++ = *s; s++; }
+            } else { if (o < end) *o++ = *q; q++; }
         }
-        *o++ = '\n';
+        if (o < end) *o++ = '\n';
     }
     *o = 0;
-    (void)log;
+    if (o >= end) scpy(log, "the shader is too long", 256);
     return out;
 }
 
@@ -198,7 +200,7 @@ typedef struct {
     int line;
     /* scopes */
     struct { char name[48]; u32 var; int depth; } sym[1024];
-    int nsym, depth;
+    int nsym, depth, nest;                /* nest: how deep the parser is in itself */
     GFunc *funcs;
     GFunc *cur;                /* the function being parsed */
     int loop;
@@ -275,6 +277,7 @@ static GVar *newvar(P *ps, const char *name, GType ty, int qual) {
     if (sh->nvars >= GLSL_MAXVARS) { perr(ps, "too many variables"); return &sh->vars[0]; }
     GVar *v = &sh->vars[sh->nvars];
     scpy(v->name, name, 48); v->ty = ty; v->qual = qual; v->slot = sh->nslots;
+    if (glsl_size(ty) > 65536 || sh->nslots + glsl_size(ty) > 65536) { perr(ps, "too much memory for variables"); v->ty = mkty(GT_FLOAT, 1, 1); v->slot = 0; sh->nvars++; return v; }
     sh->nslots += glsl_size(ty);
     if (ps->nsym < 1024) { scpy(ps->sym[ps->nsym].name, name, 48); ps->sym[ps->nsym].var = sh->nvars; ps->sym[ps->nsym].depth = ps->depth; ps->nsym++; }
     sh->nvars++;
@@ -425,7 +428,10 @@ static GNode *postfix(P *ps) {
     return e;
 }
 
-static GNode *unary(P *ps) {
+static GNode *unary2(P *ps);
+static int deep(P *ps) { if (ps->nest < 200) return 0; perr(ps, "nested too deeply"); next(ps); return 1; }
+static GNode *unary(P *ps) { if (deep(ps)) return nn(ps, N_NOP); ps->nest++; GNode *n = unary2(ps); ps->nest--; return n; }
+static GNode *unary2(P *ps) {
     if (is(ps, "++") || is(ps, "--")) { GNode *p = nn(ps, N_PREINC); p->op = ps->t.s[0]; next(ps); p->a = unary(ps); p->ty = p->a->ty; return p; }
     if (is(ps, "-") || is(ps, "!") || is(ps, "+") || is(ps, "~")) {
         char op = ps->t.s[0]; next(ps);
@@ -495,7 +501,9 @@ static GNode *cond_expr(P *ps) {
     return c;
 }
 
-static GNode *assign_expr(P *ps) {
+static GNode *assign2(P *ps);
+static GNode *assign_expr(P *ps) { if (deep(ps)) return nn(ps, N_NOP); ps->nest++; GNode *n = assign2(ps); ps->nest--; return n; }
+static GNode *assign2(P *ps) {
     GNode *l = cond_expr(ps);
     static const char *aops[] = {"=", "+=", "-=", "*=", "/=", 0};
     for (int i = 0; aops[i]; i++) if (is(ps, aops[i])) {
@@ -564,7 +572,9 @@ static GNode *block(P *ps) {
     return b;
 }
 
-static GNode *statement(P *ps) {
+static GNode *statement2(P *ps);
+static GNode *statement(P *ps) { if (deep(ps)) return nn(ps, N_NOP); ps->nest += 4; GNode *n = statement2(ps); ps->nest -= 4; return n; }
+static GNode *statement2(P *ps) {
     if (is(ps, "{")) return block(ps);
     if (accept(ps, ";")) return nn(ps, N_NOP);
     if (accept(ps, "if")) {
@@ -652,7 +662,7 @@ static GNode *translation_unit(P *ps) {
         else if (accept(ps, "attribute")) q = GQ_ATTRIBUTE;
         else if (accept(ps, "uniform")) q = GQ_UNIFORM;
         else if (accept(ps, "varying")) q = GQ_VARYING;
-        else if (accept(ps, "invariant")) { if (accept(ps, "varying")) q = GQ_VARYING; else { while (!is(ps, ";")) next(ps); next(ps); continue; } }
+        else if (accept(ps, "invariant")) { if (accept(ps, "varying")) q = GQ_VARYING; else { while (!is(ps, ";") && ps->t.k != K_EOF) next(ps); next(ps); continue; } }
         skip_precision(ps);
         if (is(ps, "struct")) { perr(ps, "structs are not supported yet"); break; }
         GType t;
@@ -744,11 +754,14 @@ static void detect_fast(GShader *sh, P *ps) {
 }
 
 GShader *glsl_compile(const char *src, int frag) {
+    static GShader none = {.log = "out of memory"};
     GShader *sh = kmalloc(sizeof(GShader));
+    if (!sh) return &none;
     memset(sh, 0, sizeof *sh);
     sh->frag = frag;
     char *pre = preprocess(src, frag, sh->log);
     P *ps = kmalloc(sizeof(P));
+    if (!ps || !pre) { kfree(ps); kfree(pre); scpy(sh->log, "out of memory", sizeof sh->log); return sh; }
     memset(ps, 0, sizeof *ps);
     ps->p = pre; ps->sh = sh; ps->err = sh->log; ps->line = 1;
     sh->body = translation_unit(ps);
@@ -759,7 +772,7 @@ GShader *glsl_compile(const char *src, int frag) {
     return sh;
 }
 
-void glsl_free(GShader *sh) { if (!sh) return; arena_free(sh->arena); kfree(sh); }
+void glsl_free(GShader *sh) { if (!sh || (!sh->arena && !scmp(sh->log, "out of memory"))) return; arena_free(sh->arena); kfree(sh); }
 
 GVar *glsl_find(GShader *sh, const char *name) {
     for (int i = 0; i < sh->nvars; i++) if (!scmp(sh->vars[i].name, name) && sh->vars[i].qual != GQ_NONE) return &sh->vars[i];
@@ -769,34 +782,41 @@ GVar *glsl_find(GShader *sh, const char *name) {
 
 /* ================= running ================= */
 
-typedef struct { float *mem; GSampleFn sample; void *ctx; int steps; } Run;
+typedef struct { float *mem; GSampleFn sample; void *ctx; int steps, deep; } Run;
+#define STEPS 400000                /* one run of a shader may do this much, */
+#define DEEP 300                    /* and be this deep in expressions and calls */
 enum { X_NORMAL, X_BREAK, X_CONT, X_RET, X_DISCARD };
 
-static void eval(Run *r, GNode *n, float *out);
+static void eval(Run *r, GNode *n, float *out);     /* out has room for 16, always */
+static float *array_base(Run *r, GNode *n, int *len);
 
 /* Where an lvalue lives: up to 16 addresses (a swizzle or a matrix column picks some). */
 static int lval(Run *r, GNode *n, float **addr) {
     switch (n->kind) {
-    case N_VAR: { int k = glsl_size(n->ty); for (int i = 0; i < k; i++) addr[i] = &r->mem[n->slot + i]; return k; }
+    case N_VAR: { int k = glsl_size(n->ty); if (k > 16) k = 16; for (int i = 0; i < k; i++) addr[i] = &r->mem[n->slot + i]; return k; }
     case N_SWZ: {
         float *base[16]; int k = lval(r, n->a, base);
         for (int i = 0; i < n->nswz; i++) addr[i] = base[n->swz[i] < k ? n->swz[i] : 0];
         return n->nswz;
     }
     case N_INDEX: {
-        float *base[64]; int k = lval(r, n->a, base);
-        float iv; eval(r, n->b, &iv);
-        int i = (int)iv, w = glsl_size(n->ty);
+        float iv[16]; eval(r, n->b, iv);
+        int i = iv[0] > 0 && iv[0] < 1e6f ? (int)iv[0] : 0, w = glsl_size(n->ty), len;
+        float *arr = array_base(r, n->a, &len);                     /* arrays can be longer than base[] */
+        if (w > 16 || w < 1) break;
+        if (arr) { if ((i + 1) * w > len) i = len / w - 1; if (i < 0) i = 0; for (int j = 0; j < w; j++) addr[j] = arr + i * w + j; return w; }
+        float *base[16]; int k = lval(r, n->a, base);
+        if (k > 16) k = 16;
         if (i < 0) i = 0;
         if ((i + 1) * w > k) i = k / (w ? w : 1) - 1;
         if (i < 0) i = 0;
-        for (int j = 0; j < w; j++) addr[j] = base[i * w + j];
+        for (int j = 0; j < w; j++) addr[j] = base[i * w + j < k ? i * w + j : 0];
         return w;
     }
     }
     static float junk[16];
     for (int i = 0; i < 16; i++) addr[i] = &junk[i];
-    return glsl_size(n->ty);
+    return 1;
 }
 
 /* index of an array-typed variable: arrays can be bigger than 16 floats, so they are read directly */
@@ -984,21 +1004,28 @@ static void call(Run *r, GNode *n, float *out) {
         float *addr[16]; int k = lval(r, n->list[i], addr);
         for (int j = 0; j < k && j < 16; j++) *addr[j] = r->mem[f->pslot[i] + j];
     }
-    if (f->ret.base != GT_VOID) memcpy(out, &r->mem[f->retslot], glsl_size(f->ret) * 4);
+    if (f->ret.base != GT_VOID) { int s = glsl_size(f->ret); memcpy(out, &r->mem[f->retslot], (s > 16 ? 16 : s) * 4); }
 }
 
+static void eval2(Run *r, GNode *n, float *out);
 static void eval(Run *r, GNode *n, float *out) {
+    if (r->deep >= DEEP || ++r->steps > STEPS) { r->steps = STEPS; for (int i = 0; i < 16; i++) out[i] = 0; return; }
+    r->deep++; eval2(r, n, out); r->deep--;
+}
+static void eval2(Run *r, GNode *n, float *out) {
     switch (n->kind) {
     case N_NUM: out[0] = n->num; return;
     case N_VAR: { int k = glsl_size(n->ty); if (k > 16) k = 16; memcpy(out, &r->mem[n->slot], k * 4); return; }
     case N_SWZ: { float v[16]; eval(r, n->a, v); for (int i = 0; i < n->nswz; i++) out[i] = v[n->swz[i]]; return; }
     case N_INDEX: {
-        float iv; eval(r, n->b, &iv);
-        int i = (int)iv, w = glsl_size(n->ty);
-        int len; float *base = array_base(r, n->a, &len);
+        float iv[16]; eval(r, n->b, iv);
+        int i = iv[0] > 0 && iv[0] < 1e6f ? (int)iv[0] : 0, w = glsl_size(n->ty);
+        int len; if (w > 16 || w < 1) break;
+        float *base = array_base(r, n->a, &len);
         if (base) { if (i < 0) i = 0; if ((i + 1) * w > len) i = len / w - 1; if (i < 0) i = 0; memcpy(out, base + i * w, w * 4); return; }
         float v[16]; eval(r, n->a, v);
         int k = tsize(n->a->ty); if (i < 0) i = 0; if ((i + 1) * w > k) i = k / w - 1; if (i < 0) i = 0;
+        if ((i + 1) * w > 16) i = 0;
         memcpy(out, v + i * w, w * 4);
         return;
     }
@@ -1010,10 +1037,10 @@ static void eval(Run *r, GNode *n, float *out) {
         for (int i = 0; i < w; i++) out[i] = n->op == '-' ? -v[i] : n->op == '!' ? !v[i] : (float)~(int)v[i];
         return;
     }
-    case N_AND: { float v; eval(r, n->a, &v); if (!v) { out[0] = 0; return; } eval(r, n->b, &v); out[0] = v != 0; return; }
-    case N_OR: { float v; eval(r, n->a, &v); if (v) { out[0] = 1; return; } eval(r, n->b, &v); out[0] = v != 0; return; }
+    case N_AND: { float v[16]; eval(r, n->a, v); if (!v[0]) { out[0] = 0; return; } eval(r, n->b, v); out[0] = v[0] != 0; return; }
+    case N_OR: { float v[16]; eval(r, n->a, v); if (v[0]) { out[0] = 1; return; } eval(r, n->b, v); out[0] = v[0] != 0; return; }
     case N_BIN: { float a[16], b[16]; eval(r, n->a, a); eval(r, n->b, b); binop(n->op, a, n->a->ty, b, n->b->ty, n->ty, out); return; }
-    case N_TERN: { float c; eval(r, n->a, &c); eval(r, c ? n->b : n->c, out); return; }
+    case N_TERN: { float c[16]; eval(r, n->a, c); eval(r, c[0] ? n->b : n->c, out); return; }
     case N_SEQ: { float t[16]; eval(r, n->a, t); eval(r, n->b, out); return; }
     case N_ASSIGN: {
         float v[16]; eval(r, n->b, v);
@@ -1047,19 +1074,25 @@ static void eval(Run *r, GNode *n, float *out) {
     for (int i = 0; i < 4; i++) out[i] = 0;
 }
 
+static int exec2(Run *r, GNode *n);
 static int exec(Run *r, GNode *n) {
     if (!n) return X_NORMAL;
+    if (r->deep >= DEEP || ++r->steps > STEPS) return X_DISCARD;
+    r->deep++; int x = exec2(r, n); r->deep--; return x;
+}
+static int exec2(Run *r, GNode *n) {
     switch (n->kind) {
     case N_BLOCK:
         for (int i = 0; i < n->n; i++) { int x = exec(r, n->list[i]); if (x != X_NORMAL) return x; }
         return X_NORMAL;
     case N_EXPR: { float t[16]; eval(r, n->a, t); return X_NORMAL; }
-    case N_IF: { float c; eval(r, n->a, &c); return exec(r, c ? n->b : n->c); }
+    case N_IF: { float c[16]; eval(r, n->a, c); return exec(r, c[0] ? n->b : n->c); }
     case N_FOR: case N_WHILE: case N_DO: {
         if (n->a) exec(r, n->a);
         int first = n->kind == N_DO;
         for (int guard = 0; guard < 100000; guard++) {
-            if (!first && n->b) { float c; eval(r, n->b, &c); if (!c) break; }
+            if (++r->steps > STEPS) return X_DISCARD;
+            if (!first && n->b) { float c[16]; eval(r, n->b, c); if (!c[0]) break; }
             first = 0;
             int x = exec(r, n->d);
             if (x == X_BREAK) break;

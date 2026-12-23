@@ -1,0 +1,7 @@
+id=wasiattack
+name=Attack test
+version=1
+author=Tandem
+color=#444444
+window=300x200
+description=For tools/wasitest.py only

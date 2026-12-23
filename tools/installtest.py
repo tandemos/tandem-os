@@ -103,7 +103,7 @@ def nextto():
     make(full=True); rows, k = offered(); check("not offered when there's no room", 6 not in k and 4 in k, k, rows); agentctl.screenshot(out + "/n1-full.png"); stop()
     make(spoil=True); rows, k = offered(); check("not offered when partitions overlap", 6 not in k and 4 in k, k, rows); stop()
     ent, dg = make(); before = digest(rest)
-    rows, k = offered(); check("offered when there is free space", 6 in k and any("macOS" in r and "Linux" in r and "1.0 GB free" in r for r in rows), k, rows); agentctl.screenshot(out + "/n2-offer.png")
+    rows, k = offered(); check("offered when there is free space", 6 in k and any("macOS" in r and "Linux" in r and "1.0 GB unused" in r for r in rows), k, rows); agentctl.screenshot(out + "/n2-offer.png")
     c("click %d %d" % k[6]); time.sleep(.5); check("an agent can't start it", 6 in controls() and gpt(HD) and len(gpt(HD)) == 4)
     press(*k[6]); t = time.time(); s = ""
     while time.time() - t < 240 and "Installed." not in s and "failed" not in s: time.sleep(.5); s = sh("disks")
