@@ -74,6 +74,9 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .copy:hover { background: #5a4161; }
 .copy:focus-visible { outline-offset: -4px; }
 
+.night { background: var(--night); color: #fff; padding-bottom: clamp(56px, 8vw, 112px); }
+.night a { color: #f4a27f; }
+.night .fine { color: #bdb7cc; }
 .plain { background: var(--mist); padding-block: clamp(56px, 8vw, 104px); }
 .cols, .ways { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px clamp(28px, 4vw, 56px); margin-top: 44px; }
 .cols h3 { padding-bottom: 12px; border-bottom: 3px solid var(--ink); }

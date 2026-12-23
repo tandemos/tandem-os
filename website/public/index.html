@@ -28,6 +28,7 @@
       <a href="#kernels">Kernels</a>
       <a href="#agents">Agents</a>
       <a href="#programs">Programs</a>
+      <a href="#game">Game</a>
       <a href="#status">Status</a>
       <a href="/source">GitHub</a>
     </nav>
@@ -38,8 +39,8 @@
     <h1>An operating system built from scratch</h1>
     <div class="intro">
       <p>Tandem has its own bootloader, its own kernel and its own desktop. There is no Linux underneath. It is free and open source.</p>
-      <p class="actions"><a class="btn" href="/download">Download Tandem 1.1.2</a><a class="btn quiet" href="#start">How to try it</a></p>
-      <p class="fine">ISO image, 21 MB. For 64-bit Intel, AMD and ARM.</p>
+      <p class="actions"><a class="btn" href="/download">Download Tandem 1.2</a><a class="btn quiet" href="#start">How to try it</a></p>
+      <p class="fine">ISO image, 22 MB. For 64-bit Intel, AMD and ARM.</p>
     </div>
   </section>
 
@@ -60,7 +61,7 @@
       <div class="screen" id="screen" role="tabpanel" aria-labelledby="t-tandem">
         <img id="shot" src="/img/tandem.png" width="1280" height="800" alt="The Tandem desktop in Tandem style, with Terminal and Files open" fetchpriority="high">
       </div>
-      <p class="caption">Real screenshots of version 1.1.2. The desktop can look like the one you're used to. Change it any time in Settings, without restarting.</p>
+      <p class="caption">Real screenshots. The desktop can look like the one you're used to. Change it any time in Settings, without restarting.</p>
     </div>
   </section>
 </div>
@@ -104,21 +105,36 @@
   <img src="/img/programs.png" width="1280" height="800" loading="lazy" alt="A Windows paint program and a Mac bubbles program running side by side in Tandem">
 </section>
 
+<section class="night" id="game">
+  <div class="wrap split">
+    <div>
+      <h2>Comes with a horror game</h2>
+      <p>Hollow Hours is a complete 3D game: five nights in one house, with characters who know more than they say. It runs on Tandem's own graphics driver and shader compiler.</p>
+      <p class="fine">The processor draws every picture, so it is slow. There is no sound yet, and the online features don't work on Tandem.</p>
+      <p><a href="https://github.com/jdj212223-ctrl/hollow-hours">Hollow Hours on GitHub</a></p>
+    </div>
+    <img src="/img/hollow.png" width="1024" height="768" loading="lazy" alt="The title screen of Hollow Hours in a window on the Tandem desktop">
+  </div>
+</section>
+
 <section class="plain" id="status">
   <div class="wrap">
     <h2>What works today</h2>
-    <p class="lead">Tandem is a hobby project. Version 1.1.2 was tested in virtual machines, so that is the best place to try it. Don't keep anything important on it.</p>
+    <p class="lead">Tandem is a hobby project. Version 1.2 was tested in virtual machines, so that is the best place to try it. It also starts on one real computer, a 2019 MacBook Pro. Don't keep anything important on it.</p>
     <div class="cols">
       <div><h3>Works</h3><ul>
-        <li>Desktop, windows and 15 apps</li>
+        <li>Desktop, windows and apps</li>
         <li>Wired networking and a text web browser with HTTPS</li>
         <li>Installing to a disk, beside another system or alone</li>
         <li>Updates from Settings</li>
-        <li>Agent control</li></ul></div>
+        <li>Agent control</li>
+        <li>Guard, a small antivirus</li>
+        <li>OpenGL and shaders, drawn by the processor</li></ul></div>
       <div><h3>In development</h3><ul>
-        <li>Real computers: it starts on a 2019 MacBook Pro</li>
-        <li>Wi-Fi, working on that MacBook</li>
-        <li>Battery level, trackpad and Touch Bar</li></ul><p class="fine">Not in the 1.1.2 download.</p></div>
+        <li>More real computers</li>
+        <li>Wi-Fi: works on one MacBook Pro model, if you build Tandem yourself</li>
+        <li>Battery level on MacBooks</li>
+        <li>The Touch Bar and trackpad of Macs with a T2 chip</li></ul></div>
       <div><h3>Not yet</h3><ul>
         <li>Sound</li>
         <li>Bluetooth</li>
@@ -155,8 +171,8 @@
       </article>
     </div>
     <div class="get">
-      <a class="btn" href="/download">Download Tandem 1.1.2</a>
-      <details><summary>Check your download (SHA-256)</summary><div class="code"><pre><code id="sum">85763280ba340d3e487de85debcbd2b04b97aa152ff8c2f475cccb39b5cb87c0</code></pre><button class="copy" data-copy="sum">Copy</button></div></details>
+      <a class="btn" href="/download">Download Tandem 1.2</a>
+      <details><summary>Check your download (SHA-256)</summary><div class="code"><pre><code id="sum">ab987583c9858db893e248eaa7476b5d6a43fef171801d1737146e6b5560f23a</code></pre><button class="copy" data-copy="sum">Copy</button></div></details>
     </div>
   </div>
 </section>
