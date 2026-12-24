@@ -48,6 +48,7 @@ def wait_ready(t=60, skip=True):
 
 if __name__ == "__main__":
     st = wait_ready(); W, H = st["screen"]; bad = 0
+    agentctl.command("open terminal"); time.sleep(0.6)                        # something to drag
     q = Qmp()
     def check(name, ok, *info):
         global bad
