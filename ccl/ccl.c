@@ -535,6 +535,13 @@ static void boot_linux(void) {
 }
 static void do_reboot(void) { ST->RuntimeServices->ResetSystem(0, 0, 0, 0); }
 
+/* shim asks for this before it starts anything: which generation of the program this is, so that a version with a hole can be shut out later */
+__attribute__((section(".sbat"), used)) static const char sbat[] = "sbat,1,SBAT Version,sbat,1,https://github.com/rhboot/shim/blob/main/SBAT.md\nccl,1,Tandem OS,ccl,2,https://github.com/tandemos/tandem-os\n";
+/* Secure Boot on? Then only kernels that shim or the firmware can check may start: the ones that get jumped into directly are left out */
+static int secure(void) {
+    EFI_GUID g = {0x8be4df61, 0x93ca, 0x11d2, {0xaa, 0x0d, 0x00, 0xe0, 0x98, 0x03, 0x2b, 0x8c}}; u8 v = 0; UINTN n = 1; u32 at;
+    return !((EFI_STATUS (*)(const CHAR16 *, EFI_GUID *, u32 *, UINTN *, void *))ST->RuntimeServices->GetVariable)(L"SecureBoot", &g, &at, &n, &v) && v == 1;
+}
 /* ---------------------------------------------------------------- menu */
 typedef struct { const char *name, *sub; void (*boot)(void); } Entry;
 static Entry ents[8]; static int NENT;
@@ -590,7 +597,14 @@ EFI_STATUS efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *st) {
     gop_init();
     if (!gop) { st->ConOut->OutputString(st->ConOut, L"CCL: no graphics output\r\n"); return 1; }
     logkv("framebuffer", gop->Mode->FrameBufferBase);
-    for (int i = 0; i < (int)(sizeof all / sizeof all[0]); i++) if (all[i].boot != boot_linux || there(LINUX_EFI)) ents[NENT++] = all[i];
+    int sec = secure(); if (sec) ser("[ccl] Secure Boot is on\n");
+    for (int i = 0; i < (int)(sizeof all / sizeof all[0]); i++) {
+        if (all[i].boot == boot_linux && !there(LINUX_EFI)) continue;
+#if defined(__x86_64__)
+        if (sec && (all[i].boot == boot_tk || all[i].boot == boot_xnu)) continue;
+#endif
+        ents[NENT++] = all[i];
+    }
     ser("[ccl] menu:");
     for (int i = 0; i < NENT; i++) { char n[4] = {' ', (char)('1' + i), ' ', 0}; ser(n); ser(ents[i].name); ser(","); }
     ser(" default 1 in 5 s\n");

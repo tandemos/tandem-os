@@ -31,6 +31,8 @@ void plat_net_drop(void) { nic = 0; }     /* the Wi-Fi driver takes the chip ove
 static EFI_HANDLE self, bootdev;
 void *disk_init(void *image, void *systab);
 static EFI_SYSTEM_TABLE *ST;
+/* shim asks for this before it starts anything: which generation of the program this is, so that a version with a hole can be shut out later */
+__attribute__((section(".sbat"), used)) static const char sbat[] = "sbat,1,SBAT Version,sbat,1,https://github.com/rhboot/shim/blob/main/SBAT.md\ntandem,1,Tandem OS,tandem,2,https://github.com/tandemos/tandem-os\n";
 static EFI_BOOT_SERVICES *BS;
 static EFI_GOP *gop;
 static u32 *fbd;

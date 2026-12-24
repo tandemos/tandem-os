@@ -66,7 +66,14 @@ if [ "${NO_CCL:-}" != 1 ]; then
   build_efi_kernel x86_64 x64 build/efi/TKX64.EFI
   build_efi_kernel aarch64 arm64 build/efi/TKAA64.EFI
   file build/efi/*.EFI
+  if [ -n "${TANDEM_SIGN:-}" ]; then          # for Secure Boot: shim starts first, then CCL, signed with our key (tools/secureboot/get.sh)
+    sign() { osslsigncode sign -certs "$TANDEM_SIGN/secureboot.crt" -key "$TANDEM_SIGN/secureboot.key" -h sha256 -in "$1" -out "$1.s" > /dev/null && mv "$1.s" "$1"; }
+    for f in build/ccl/BOOTX64.EFI build/ccl/BOOTAA64.EFI build/efi/TKX64.EFI build/efi/TKAA64.EFI; do sign $f; done
+    FILES="EFI/BOOT/BOOTX64.EFI=shim/shimx64.efi EFI/BOOT/BOOTAA64.EFI=shim/shimaa64.efi EFI/BOOT/GRUBX64.EFI=build/ccl/BOOTX64.EFI EFI/BOOT/GRUBAA64.EFI=build/ccl/BOOTAA64.EFI"
+    FILES="$FILES EFI/BOOT/MMX64.EFI=shim/mmx64.efi EFI/BOOT/MMAA64.EFI=shim/mmaa64.efi TANDEM.CER=$TANDEM_SIGN/TANDEM.CER"
+  else
   FILES="EFI/BOOT/BOOTX64.EFI=build/ccl/BOOTX64.EFI EFI/BOOT/BOOTAA64.EFI=build/ccl/BOOTAA64.EFI"
+  fi
   FILES="$FILES TANDEM/TKX64.EFI=build/efi/TKX64.EFI TANDEM/TKAA64.EFI=build/efi/TKAA64.EFI TANDEM/TK.BIN=build/kernel.bin"
   [ -f xnu/out/kernel.release.x86_64 ] && FILES="$FILES TANDEM/KERNEL=xnu/out/kernel.release.x86_64"
   # Tandem apps (.tap): every folder in apps/ is built with the SDK and put in TANDEM/APPS

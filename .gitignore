@@ -19,3 +19,5 @@ apps/hollow/app.wasm
 website/public/poj/
 # the Linux kernel CCL can start: tools/linux/get.sh
 linux/
+# signed by Microsoft and Debian: tools/secureboot/get.sh
+shim/
