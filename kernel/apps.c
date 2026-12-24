@@ -566,6 +566,8 @@ static void run_line(char *line) {
     else if (!scmp(c, "gpu")) { Sb s = {0}; gpu_describe(&s); if (s.b) out(s.b); kfree(s.b); }
     else if (!scmp(c, "root") || !scmp(c, "sudo") || !scmp(c, "su")) cmd_root(argrest, 0);
     else if (!scmp(c, "passwd")) cmd_root("", 1);
+    else if (!scmp(c, "19") || !scmp(c, "nineteen"))                          /* a secret */
+        out("\x01" "4   ,___,\x01" "0\n\x01" "4   (O,O)\x01" "0   Nineteen!\n\x01" "4   /)_)\x01" "0    Nobody can divide it. Athena approves.\n\x01" "4  --\"-\"--\x01" "0\n");
     else if (!scmp(c, "install")) { if (ac < 2) out("install FILE.tap   adds a Tandem app, or replaces its older version. To put Tandem on a disk: open install\n"); else tapp_cmd(fs_resolve(av[1], *cwd), out); }
     else if (!scmp(c, "battery")) { Sb s = {0}; bat_report(&s); if (s.b) out(s.b); kfree(s.b); }
     else if (!scmp(c, "wifi")) wifi_cmd(ac, av, argrest, out);
