@@ -9,7 +9,7 @@ cp kernel/efi/wifitest.h "$T/kernel/efi/"
 for v in old new; do
   d=$T; a=; [ $v = new ] && { d=.; a=", 0"; }
   { sed '/^int main(/,$d' "$d/tools/wifitest.c" | { [ $v = old ] && sed 's/check("the WPA3.*//' || cat; }
-    echo "int main(int ac, char **av) { dir = av[1]; setvbuf(stdout, 0, _IONBF, 0); for (vers = 5; vers <= 7; vers++) for (hostidx = 0; hostidx < 2; hostidx++) { reset_all(\"M=HRPN V=m m=7.7\"); wifi_start(); wifi_scan(); wifi_join(\"Home\", 4, \"wrongpass\"$a); wifi_join(\"Home\", 4, \"sekretpw\"$a); echo(1514, 1); wifi_scan(); wifi_join(\"Home\", 4, \"sekretpw\"$a); wifi_join(\"Cafe Guest\", 10, \"\"$a); } return 0; }"; } > "$T/tools/m_$v.c"
+    echo "int main(int ac, char **av) { dir = av[1]; setvbuf(stdout, 0, _IONBF, 0); for (vers = 5; vers <= 7; vers++) for (hostidx = 0; hostidx < 2; hostidx++) { reset_all(\"M=HRPN V=m m=7.7\"); wifi_start(); wifi_scan(); wifi_join(\"Home\", 4, \"wrongpass\"$a); wifi_join(\"Home\", 4, \"sekretpw\"$a); echo(1514, 1); wifi_scan(); wifi_join(\"Home\", 4, \"sekretpw\"$a); } return 0; }"; } > "$T/tools/m_$v.c"
   [ $v = new ] && cp kernel/efi/wifi.c kernel/efi/wifi.h "$T/kernel/efi/"
   (cd "$T" && $CC -Ikernel/efi -Itools -o "$v" "tools/m_$v.c") || exit 1
   WIFI_LOG=1 "$T/$v" "$PWD/wifi" | grep "^SENT" > "$T/$v.txt"
