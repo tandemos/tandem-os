@@ -152,7 +152,7 @@ static void tap(const GpTex *t, const GpSmp *s, int l, int x, int y, int z, int 
         switch (f) { case 0: d[0] = 1; d[1] = -b; d[2] = -a; break; case 1: d[0] = -1; d[1] = -b; d[2] = a; break; case 2: d[0] = a; d[1] = 1; d[2] = b; break; case 3: d[0] = a; d[1] = -1; d[2] = -b; break; case 4: d[0] = a; d[1] = -b; d[2] = 1; break; default: d[0] = -a; d[1] = -b; d[2] = -1; }
         cubeface(d, &f, uv); z = z / 6 * 6 + f; x = fl(uv[0] * (float)w); y = fl(uv[1] * (float)h); }
     x = wrapi(x, w, cube ? 2 : s->ws); y = t->dim == 1 ? 0 : wrapi(y, h, cube ? 2 : s->wt); if (t->dim == 3) z = wrapi(z, gt_d(t, l), s->wr);
-    if ((x | y | z) < 0) memcpy(o, s->border, 16); else texel(t, l, x, y, z, o);
+    if ((x | y | z) < 0) memcpy(o, s->border, 16); else texel(t, l, x, y, z < gt_d(t, l) * t->layers ? z : 0, o);      /* the shader may think it is another kind of picture */
 }
 static void filt(const GpTex *t, const GpSmp *s, int l, int smooth, const float *uv, int layer, int cube, const float *ref, float *o) {
     float u = uv[0] * (float)gt_w(t, l), v = uv[1] * (float)gt_h(t, l), w = t->dim == 3 ? uv[2] * (float)gt_d(t, l) : 0, c[4];

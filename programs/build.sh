@@ -10,11 +10,16 @@ clang --target=x86_64-pc-windows-gnu -O2 -ffreestanding -fno-builtin -mno-stack-
 ../tools/winlink.py $O/Paint.exe windows $T/paint.obj && dock "Paint.exe|Paint (Windows)|paint|2F7DD1"
 clang --target=x86_64-pc-windows-gnu -O2 -ffreestanding -fno-builtin -mno-stack-arg-probe -c win/clawd3d.c -o $T/clawd3d.obj
 ../tools/winlink.py $O/Clawd3D.exe windows $T/clawd3d.obj && dock "Clawd3D.exe|Clawd 3D (Windows)|clawd3d|C4593A"
+clang --target=x86_64-pc-windows-gnu -O2 -std=gnu11 -w -ffreestanding -fno-builtin -mno-stack-arg-probe -c win/vulkan.c -o $T/vulkan.obj
+../tools/winlink.py $O/Vulkan.exe windows $T/vulkan.obj && dock "Vulkan.exe|Clawd in Vulkan (Windows)|vulkan|6B4FB8"
 if [ "$(uname)" = Darwin ]; then
   MC="clang -arch x86_64 -O2 -fobjc-arc -mmacosx-version-min=11.0 -Wno-unused"
   mkdir -p $O/Bubbles.app/Contents/MacOS
   $MC mac/bubbles.m -framework Cocoa -o $O/Bubbles.app/Contents/MacOS/Bubbles && dock "Bubbles.app|Bubbles (Mac)|bubbles|4A6FC4"
   printf '<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>Bubbles</string><key>CFBundleName</key><string>Bubbles</string></dict></plist>\n' > $O/Bubbles.app/Contents/Info.plist
+  mkdir -p $O/Metal.app/Contents/MacOS
+  $MC mac/metal.m -framework Cocoa -framework Metal -framework MetalKit -o $O/Metal.app/Contents/MacOS/Metal && dock "Metal.app|Clawd in Metal (Mac)|metal|E0A030"
+  printf '<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>Metal</string><key>CFBundleName</key><string>Metal</string></dict></plist>\n' > $O/Metal.app/Contents/Info.plist
   $MC mac/objc.m -framework Foundation -o $T/objctest
 fi
 clang --target=x86_64-unknown-linux-gnu -O2 -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -mcmodel=small -c linux/life.c -o $T/life.o

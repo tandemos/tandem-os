@@ -24,8 +24,8 @@ Ways to start one:
 | | Works | Doesn't |
 |---|---|---|
 | Linux | static programs (Go, musl, plain C): files, threads, signals, epoll, terminal control | programs that need shared libraries (unless you add them), X11/Wayland windows, starting other programs |
-| Windows | console programs, and windows made with user32/gdi32: buttons, text boxes, lists, dialogs, painting | .NET, DirectX, C++ exceptions, extra DLL files, menus and icons (accepted, not drawn) |
-| Mac | command-line programs, Objective-C with ARC and blocks, a basic AppKit (windows, buttons, sliders, text fields, alerts, drawing, timers) | Swift, Interface Builder files, images, Metal, most of Cocoa's thousands of classes |
+| Windows | console programs, and windows made with user32/gdi32: buttons, text boxes, lists, dialogs, painting; [OpenGL 3.3 and Vulkan](GRAPHICS.md) | .NET, DirectX, C++ exceptions, extra DLL files, menus and icons (accepted, not drawn) |
+| Mac | command-line programs, Objective-C with ARC and blocks, a basic AppKit (windows, buttons, sliders, text fields, alerts, drawing, timers), [Metal](GRAPHICS.md) with shaders as text | Swift, Interface Builder files, images, most of Cocoa's thousands of classes |
 
 Sockets work (IPv4). Nothing gets sound (Tandem itself has none), 32-bit and ARM-only programs
 don't run, and AVX isn't supported. Big commercial apps (browsers, Office, Photoshop, games) will not run.
@@ -39,13 +39,13 @@ and it wouldn't bring Cocoa, which Apple doesn't publish.
 
 ## Samples (`programs/`)
 
-Paint (Windows, C), Bubbles (Mac, Objective-C), Life (Linux, C, no libraries), and `hello-linux`,
+Paint (Windows, C), Clawd in Vulkan (Windows, C), Clawd in Metal (Mac, Objective-C), Bubbles (Mac, Objective-C), Life (Linux, C, no libraries), and `hello-linux`,
 `hello.exe` and `hello-mac`, which are one Go file built three times.
 
 ## Code and tests
 
 `kernel/compat/`: `x64.c` CPU, `mem.c` memory, `guest.c` threads and files, `libc.c` C library,
-`linux.c`, `win.c` + `winui.c`, `mac.c` + `cocoa.c`, `gui.c` windows, `run.c` processes.
+`linux.c`, `win.c` + `winui.c`, `mac.c` + `cocoa.c`, `gui.c` windows, `gpu.c` and friends for [3D](GRAPHICS.md), `run.c` processes.
 
 ```bash
 tools/compat-host/build.sh && build/compat-host build/programs/hello.exe   # same code as a Mac command, for quick tests

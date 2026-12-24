@@ -68,6 +68,17 @@ until("clawd@tandem"); c("type run hello.exe\\n"); until("your name?"); c("type 
 check("typing reaches a program", "Nice to meet you, Clawd" in str(c(f"read {w['id']}")), c(f"read {w['id']}"))
 agentctl.screenshot(shots + "/term.png")
 for w in wins(): c(f"close {w['id']}")
+def colours(p):                              # how many different colours a picture has in the middle of the screen
+    d = open(p, "rb").read()
+    if d[:4] == b"\x89PNG":
+        import subprocess, tempfile
+        t = tempfile.mktemp(".bmp"); subprocess.run(["sips", "-s", "format", "bmp", p, "--out", t], capture_output=True); d = open(t, "rb").read()
+    return len(set(d[i:i + 3] for i in range(len(d) // 3, len(d) * 2 // 3, 999)))
+for app, title in (("vulkan", "Clawd in Vulkan"), ("metal", "Clawd in Metal")):      # the 3D engine: shaders, on the real machine's cores
+    c("open " + app); w = wait(title, 15); check(f"{title} opens a window", bool(w), wins())
+    if w:
+        time.sleep(4); a = shots + f"/{app}.png"; agentctl.screenshot(a); time.sleep(1); b = shots + f"/{app}2.png"; agentctl.screenshot(b)
+        check(f"{title} draws and moves", open(a, "rb").read() != open(b, "rb").read() and colours(a) > 25, colours(a)); c(f"close {w['id']}"); time.sleep(.5)
 time.sleep(1)
 check("programs close with their windows", not wins() and "Paint.exe" not in ex("ps"), wins(), ex("ps"))
 sys.exit(1 if bad else 0)

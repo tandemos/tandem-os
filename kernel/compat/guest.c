@@ -201,6 +201,9 @@ static int step(Guest *g, Thr *t, u32 n) {
     case X_THUNK:
         t->c.exc = 0;
         dispatch(g, t);
+#ifdef FUZZ_GO_ON                                        /* tools/gputest/apifuzz.sh: bad pointers don't end the test */
+        t->c.exc = 0;
+#endif
         if (t->c.exc && !g->dead) { crash(g, t); return 0; }
         return !t->blocked;
     case X_SYSCALL: {

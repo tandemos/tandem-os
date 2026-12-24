@@ -83,8 +83,8 @@ UEFI builds also run 64-bit Linux, Windows and Mac programs, including simple wi
 ones. Put your own in `programs/mine/` and rebuild. What works and what doesn't:
 [docs/PROGRAMS.md](docs/PROGRAMS.md).
 
-OpenGL 1.1 works for Windows programs. The processor draws it, so it suits small 3D programs; there is no Vulkan and there
-are no shaders. `tools/gltest/run.sh` compares it with the Mac's own OpenGL.
+**OpenGL 3.3 and Vulkan work for Windows programs, and Metal for Mac programs**, with shaders. The processor draws all of it, so it suits
+small 3D programs. Clawd in Vulkan and Clawd in Metal are in the dock. See [docs/GRAPHICS.md](docs/GRAPHICS.md).
 
 ## Networking
 
