@@ -78,7 +78,7 @@ on purpose. It can't catch everything: if the picture just freezes, or the scree
 ## 3. In the CCL menu
 
 - **Tandem OS**: the normal choice everywhere.
-- **Tandem OS (legacy bare metal)**: x86 only. The 32-bit kernel drives the hardware directly
+- **Tandem (bare metal)**: x86 only. The 32-bit kernel drives the hardware directly
   (PS/2, PIT, COM1). Use it on old PCs or VMs.
 - **XNU**: x86 only and experimental. It boots Apple's open-source kernel partway, then stops with a panic on the screen: it needs Apple's encryption module, which isn't open source.
 

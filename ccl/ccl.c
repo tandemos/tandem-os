@@ -543,104 +543,46 @@ static int secure(void) {
     return !((EFI_STATUS (*)(const CHAR16 *, EFI_GUID *, u32 *, UINTN *, void *))ST->RuntimeServices->GetVariable)(L"SecureBoot", &g, &at, &n, &v) && v == 1;
 }
 /* ---------------------------------------------------------------- menu */
-typedef struct { const char *name, *sub; void (*boot)(void); } Entry;
-static Entry ents[8]; static int NENT;
-static const Entry all[] = {
-    {"Tandem OS", "Tandem desktop on this machine's firmware drivers - USB keyboard + mouse", boot_tandem},
-#if defined(__x86_64__)
-    {"Tandem OS  (legacy bare metal)", "32-bit TK kernel driving the hardware itself - PS/2 input, PIT, COM1", boot_tk},
-    {"XNU  (Darwin 25, Apple open source)", "Real xnu-12377 x86_64 kernel built from source, verbose boot", boot_xnu},
-#endif
-    {"Linux", "The Linux kernel, a separate system. Tandem itself doesn't use it", boot_linux},
-    {"Reboot", "Restart the machine", do_reboot},
-};
-static void draw_menu(int sel, int secs) {
-    grad(0x0F0C16, 0x231A2E);
-    int cx = W / 2, step = NENT > 4 ? 72 : 80, top = H / 2 - 170 - NENT * step / 4;
-    logo(cx - 260, top + 14, 9);
-    text(cx - 150, top + 10, "CCL", 0xFFFFFF, 5);
-    text(cx - 148, top + 96, "the Tandem OS bootloader", 0xB8AFC4, 1);
-    clawd(cx + 150, top + 30, 5, 0);
-    for (int i = 0; i < NENT; i++) {
-        int y = top + 160 + i * step;
-        rrect(cx - 360, y, 720, step - 10, 12, i == sel ? 0xD97757 : 0x2A2433);
-        char num[4] = {(char)('1' + i), '.', 0, 0};
-        text(cx - 336, y + 14, num, 0xFFFFFF, 1);
-        text(cx - 310, y + 14, ents[i].name, 0xFFFFFF, 1);
-        text(cx - 310, y + 38, ents[i].sub, i == sel ? 0xFFE9DF : 0xA79FB3, 1);
-    }
-    char tip[96] = "Up/Down + Enter, or press a number";
-    if (secs >= 0) {
-        char n[8];
-        dec(n, secs);
-        scpy(tip, "Up/Down + Enter, or press a number  -  starting in ", 96);
-        int l = slen(tip);
-        scpy(tip + l, n, 96 - l);
-        l = slen(tip);
-        scpy(tip + l, " s", 96 - l);
-    }
-    textc(cx, top + 180 + NENT * step, tip, 0x8E86A0, 1);
-    char fw[80] = "UEFI firmware: ";
-    int l = slen(fw);
-    for (int i = 0; ST->FirmwareVendor[i] && l < 70; i++) fw[l++] = (char)ST->FirmwareVendor[i];
-    fw[l] = 0;
-    textc(cx, H - 30, fw, 0x5E5670, 1);
-    present();
-}
+#include "menu.h"
 
 EFI_STATUS efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *st) {
     IMG = image; ST = st; BS = st->BootServices;
     BS->SetWatchdogTimer(0, 0, 0, 0);
     EFI_GUID gsio = GUID_SERIAL_IO;
     BS->LocateProtocol(&gsio, 0, (void **)&sio);
-    ser("\n[ccl] CCL bootloader 1.1 - Tandem OS\n");
+    ser("\n[ccl] CCL bootloader 2.0 - Tandem OS\n");
     gop_init();
     if (!gop) { st->ConOut->OutputString(st->ConOut, L"CCL: no graphics output\r\n"); return 1; }
     logkv("framebuffer", gop->Mode->FrameBufferBase);
     int sec = secure(); if (sec) ser("[ccl] Secure Boot is on\n");
-    for (int i = 0; i < (int)(sizeof all / sizeof all[0]); i++) {
-        if (all[i].boot == boot_linux && !there(LINUX_EFI)) continue;
+    add(K_TANDEM, "Tandem OS", "The Tandem desktop")->boot = boot_tandem;
 #if defined(__x86_64__)
-        if (sec && (all[i].boot == boot_tk || all[i].boot == boot_xnu)) continue;
+    if (!sec) { add(K_OLD, "Tandem (bare metal)", "The old 32-bit Tandem, which drives the hardware itself")->boot = boot_tk; if (there(L"\\TANDEM\\KERNEL")) add(K_XNU, "XNU", "Apple's open source kernel, version 25")->boot = boot_xnu; }
 #endif
-        ents[NENT++] = all[i];
-    }
+    if (there(LINUX_EFI)) add(K_LINUX, "Linux", "A Linux kernel with a command line")->boot = boot_linux;
+    find_systems(); read_config(0);
+    if (can_setup()) add(K_SETUP, "Computer setup", "The settings of the computer itself, often called BIOS")->boot = boot_setup;
+    add(K_REBOOT, "Restart", "Start the computer again")->boot = do_reboot;
+    read_config(1);
+    nv = 0; for (int i = 0; i < ne; i++) if (!en[i].hide) { if (cf.def[0] && ieq(en[i].id, cf.def)) sel = nv; vis[nv++] = i; }
+    if (!nv) { en[0].hide = 0; vis[nv++] = 0; }
     ser("[ccl] menu:");
-    for (int i = 0; i < NENT; i++) { char n[4] = {' ', (char)('1' + i), ' ', 0}; ser(n); ser(ents[i].name); ser(","); }
-    ser(" default 1 in 5 s\n");
-    int sel = 0, autob = 1, last = -2;
-    u64 ticks = 0;
+    for (int i = 0; i < nv; i++) { char n[8] = " "; dec(n + 1, (u64)i + 1); ser(n); ser(" "); ser(en[vis[i]].name); ser(","); }
+    { char n[8]; ser(" default "); dec(n, (u64)sel + 1); ser(n); ser(" in "); dec(n, cf.wait < 0 ? 0 : (u64)cf.wait); ser(n); ser(" s\n"); }
+    int autob = cf.wait >= 0, last = -2; u64 ticks = 0;
     for (;;) {
-        int secs = autob ? 5 - (int)(ticks / 20) : -1;
-        if (autob && secs <= 0) break;
-        if (secs != last) { draw_menu(sel, secs); last = secs; }
+        int secs = autob ? cf.wait - (int)(ticks / 20) : -1, go = 0;
+        if (autob && (cf.wait ? secs <= 0 : ticks > 6)) go = 1;
+        if (!go && secs != last && (cf.wait || !autob)) { draw_menu(secs); last = secs; }
         EFI_INPUT_KEY k;
-        if (st->ConIn->ReadKeyStroke(st->ConIn, &k) == EFI_SUCCESS) {
-            autob = 0;
-            if (k.ScanCode == EFI_SCAN_UP && sel > 0) sel--;
-            else if (k.ScanCode == EFI_SCAN_DOWN && sel < NENT - 1) sel++;
-            else if (k.UnicodeChar == '\r' || k.UnicodeChar == '\n') break;
-            else if (k.UnicodeChar >= '1' && k.UnicodeChar < '1' + NENT) { sel = k.UnicodeChar - '1'; draw_menu(sel, -1); break; }
-            draw_menu(sel, -1);
-            last = -1;
+        if (!go && st->ConIn->ReadKeyStroke(st->ConIn, &k) == EFI_SUCCESS) {
+            int c = k.UnicodeChar, per = ((int)W - 60) / 158; if (per > 6) per = 6; if (cf.list) per = 1; if (c >= 'A' && c <= 'Z') c += 32; autob = 0; last = -2;
+            if (k.ScanCode == 4 || (cf.list && k.ScanCode == EFI_SCAN_UP)) sel = sel ? sel - 1 : nv - 1; else if (k.ScanCode == 3 || (cf.list && k.ScanCode == EFI_SCAN_DOWN)) sel = sel < nv - 1 ? sel + 1 : 0;
+            else if (k.ScanCode == EFI_SCAN_UP) { if (sel >= per) sel -= per; else if (nv <= per && sel) sel--; } else if (k.ScanCode == EFI_SCAN_DOWN) { if (sel + per < nv) sel += per; else if (nv <= per && sel < nv - 1) sel++; else if (nv > per) sel = nv - 1; }
+            else if (c == '\r' || c == '\n') go = 1; else if (c >= '1' && c <= '9' && c - '1' < nv) { sel = c - '1'; draw_menu(-1); go = 1; }
+            else if (c == 'c') { customize(); sel = 0; } else if (c == 's') { scpy(cf.def, en[vis[sel]].id, 40); int ok = write_config(); draw_menu(-1); ftc(&f15b, (int)W / 2, (int)H - 52, ok ? "This one starts by itself from now on." : "This drive can't be written, so that can't be kept.", INK); present(); BS->Stall(1500000); }
         }
-        BS->Stall(50000);
-        ticks++;
-    }
-    for (;;) {
-        ents[sel].boot();
-        sel = 0;
-        draw_menu(sel, -1);
-        for (;;) {
-            EFI_INPUT_KEY k;
-            if (st->ConIn->ReadKeyStroke(st->ConIn, &k) == EFI_SUCCESS) {
-                if (k.ScanCode == EFI_SCAN_UP && sel > 0) sel--;
-                else if (k.ScanCode == EFI_SCAN_DOWN && sel < NENT - 1) sel++;
-                else if (k.UnicodeChar == '\r') break;
-                else if (k.UnicodeChar >= '1' && k.UnicodeChar < '1' + NENT) { sel = k.UnicodeChar - '1'; break; }
-                draw_menu(sel, -1);
-            }
-            BS->Stall(20000);
-        }
+        if (go) { now_ = &en[vis[sel]]; if (now_->dev) boot_other(); else now_->boot(); autob = 0; last = -2; ticks = 0; continue; }
+        BS->Stall(50000); ticks++;
     }
 }
