@@ -37,7 +37,7 @@ Q = struct.pack(">HHHHHH", 9, 0, 1, 0, 0, 0) + b"\x04_mcp\x04_tcp\x05local\0" + 
 
 st = pt.wait_ready(); W, H = st["screen"]; q = pt.Qmp()
 def press(x, y): q.abs(x, y, W, H); time.sleep(.15); q.btn(True); time.sleep(.15); q.btn(False); time.sleep(.3)
-ALLOW, DENY = (W // 2 + 102, H // 2 + 63), (W // 2 - 103, H // 2 + 63)
+ALLOW, DENY = (W // 2 + 102, H // 2 + 69), (W // 2 - 103, H // 2 + 69)
 for _ in range(80):
     if "http://tandem-" in str(c("exec broadcast")): break
     time.sleep(.25)
@@ -52,7 +52,7 @@ if wire:
 
 s, h, d = http_("GET", "/"); check("explains itself to a browser", s == 200 and b"claude mcp add" in d, s, d)
 a = Agent("Test agent"); check("an agent can say hello", a.info["serverInfo"]["name"] == "tandem-os", a.info)
-t = json.loads(a.raw("tools/list")[2])["result"]["tools"]; check("lists its tools", len(t) == 4, t)
+t = json.loads(a.raw("tools/list")[2])["result"]["tools"]; check("lists its tools", len(t) == 6, t)
 th, out = bg(lambda: a.tool("tandem_command", command="say I am in")); time.sleep(1.8)
 agentctl.screenshot(shots + "/ask.png")
 check("nothing happens before permission", not out, out)

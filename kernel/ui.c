@@ -883,6 +883,7 @@ static void draw_win(Win *w, int act) {
 static void wake(void) { last_input = ticks; redraw = 1; }
 void ui_key(int k) {
     wake();
+    if (!agent_input) { anet_person(); if (k == 27 && anet_esc()) return; }
     if (setup_on) { setup_key(k); return; }
     if (quick_on && k == 27) { quick_on = 0; return; }
     if (k == K_SUPER) { launcher_set(!launcher_open); return; }
@@ -903,6 +904,7 @@ void ui_move(int x, int y) {
     if (y >= H) y = H - 1;
     if (x == mx && y == my) return;
     mx = x; my = y;
+    if (!agent_input) anet_person();
     redraw = 1;
     if (setup_on) return;
     if (!mb_down) gui_hover();
@@ -924,6 +926,7 @@ void ui_move(int x, int y) {
 }
 void ui_button(int down) {
     wake();
+    if (!agent_input) anet_person();
     if (!down) {
         mb_down = 0;
         gui_release();

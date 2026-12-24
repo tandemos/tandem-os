@@ -20,6 +20,7 @@ one() {  # port mode test
     update) python3 tools/updatetest.py $d $m ;;
     crash*) python3 tools/crashtest.py $d ${m:---bios} ${t#crash} ;;
     agent) python3 tools/agentnettest.py $d ;;
+    takeover) python3 tools/takeovertest.py $d ;;
     ptr) [ "$m" = --utm ] && x= || x=--no-rel; python3 tools/pointertest.py $x ;;
   esac >> $d/log 2>&1 || echo "FAILED: $n" >> $d/log
   [ -z "$q" ] || { kill $q; wait $q; } 2>/dev/null

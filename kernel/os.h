@@ -300,6 +300,9 @@ void gpu_describe(Sb *o);
 /* Linux beside Tandem (linapp.c) */
 int linux_have(void); int linux_state(void); const char *linux_ver(void); const char *linux_start(void); void linux_stop(void); int linux_tick(void);
 void linux_attach(void (*out)(void *, const char *, int), void *ctx); void linux_type(int k); void linux_register(void);
+int ed25519_ok(const u8 *pk, const u8 *sig, const u8 *m, u32 n);
+extern int agent_full;
+void anet_person(void); int anet_esc(void); int anet_full(char *who, int n); void anet_reopen(void); int anet_shut(void); int anet_trusted(void); void anet_forget(void);      /* agents that have taken over: agentnet.c */
 u8 *drive_file(const char *path, u32 *len, u32 max);  /* a file from the drive Tandem started from; max 0: only whether it is there */
 int cores(void); void cores_init(void); void spread(int n, void (*fn)(void *, int), void *arg);      /* the other processor cores (efi/cores.c) */
 void cpu_cmd(void (*out)(const char *));

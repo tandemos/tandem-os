@@ -18,6 +18,7 @@ static void log_add(char dir, const char *s) {
     redraw = 1;
 }
 int agent_input;
+int agent_full;                          /* this command comes from an agent that was handed the whole machine (agentnet.c) */
 void agent_note(char dir, const char *what, const char *who) { char b[120]; fmt(b, sizeof b, "%s  (%s)", what, who); for (char *p = b; *p; p++) if ((u8)*p < 32) *p = ' '; log_add(dir, b); }
 void agent_event(const char *json) { ser_puts(json); ser_puts("\n"); }
 
@@ -219,7 +220,7 @@ void agent_exec(const char *ln, Sb *o) {
         return;
     }
     if (!scmp(cmd, "click")) { click_at(argi(a, 0), argi(a, 1)); ok_str(o, "clicked"); return; }
-    if (!scmp(cmd, "mouse")) { ui_move(argi(a, 0), argi(a, 1)); ok_str(o, "moved"); return; }
+    if (!scmp(cmd, "mouse")) { agent_input = 1; ui_move(argi(a, 0), argi(a, 1)); agent_input = 0; ok_str(o, "moved"); return; }
     if (!scmp(cmd, "drag")) {
         int x1 = argi(a, 0), y1 = argi(a, 1), x2 = argi(a, 2), y2 = argi(a, 3);
         agent_input = 1;

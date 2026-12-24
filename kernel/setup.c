@@ -169,7 +169,7 @@ void setup_draw(void) {
 static void next(void) {
     if (page == P_NAME) { scpy(me.name, nm, sizeof me.name); me_save(); }
     if (page == P_ROOT && !root_has() && pw1[0]) {
-        if (agent_input) return;
+        if (agent_input && !agent_full) return;
         if (slen(pw1) < 4) { scpy(note, "Use 4 letters or more.", sizeof note); return; }
         if (scmp(pw1, pw2)) { scpy(note, "The two passwords aren't the same.", sizeof note); return; }
         root_set(pw1); memset(pw1, 0, sizeof pw1); memset(pw2, 0, sizeof pw2);
@@ -295,7 +295,9 @@ void settings_draw(Win *w, int ox, int oy, int cw, int ch) {
         row(ox, y, cw, "Wi-Fi", "In the Terminal: wifi shows the networks");
     } else if (pane == 3) {
         int st = anet_state(u, sizeof u); row(ox, y, cw, "Agents can find this computer", "They still need you to click Allow"); sw(w, ox, oy, cw - 74, y - oy + 6, st != 0, 45); y += 66;
-        row(ox, y, cw, "Address", st == 1 || st == 3 ? u : "Off, or waiting for a network"); y += 66; fmt(b, sizeof b, "%u since the start", agent_cmds); row(ox, y, cw, "Commands received", b); y += 66; button(w, ox, oy, 220, y - oy, 170, "Open Agent Bridge", 46, 0);
+        row(ox, y, cw, "Address", st == 1 || st == 3 ? u : "Off, or waiting for a network"); y += 66; fmt(b, sizeof b, "%u since the start", agent_cmds); row(ox, y, cw, "Commands received", b); y += 66; button(w, ox, oy, 220, y - oy, 170, "Open Agent Bridge", 46, 0); y += 66;
+        char who[44]; int full = anet_full(who, sizeof who); if (full) fmt(b, sizeof b, "%s has the whole computer", who); else if (anet_shut()) fmt(b, sizeof b, "You took control back. Agents stay out"); else fmt(b, sizeof b, "%d trusted agent%s may take over", anet_trusted(), anet_trusted() == 1 ? "" : "s"); row(ox, y, cw, "Takeover", b);
+        if (full) button(w, ox, oy, cw - 144, y - oy + 6, 120, "Take back", 48, 1); else if (anet_shut()) button(w, ox, oy, cw - 144, y - oy + 6, 120, "Let them in", 49, 0); else if (anet_trusted()) button(w, ox, oy, cw - 144, y - oy + 6, 120, "Trust nobody", 52, 0);
     } else if (pane == 4) {
         row(ox, y, cw, "Root password", root_has() ? "Set. Change it in the Terminal with: passwd" : "Not set. Choose one in the Terminal with: passwd"); y += 66;
         row(ox, y, cw, "Guard", "Checks programs against a list of known malware"); button(w, ox, oy, cw - 124, y - oy + 6, 100, "Open", 47, 0); y += 66; row(ox, y, cw, "System folders", "Only root can change them, and agents can't be root");
@@ -326,6 +328,9 @@ void settings_click(Win *w, int x, int y) {
     else if (id == 40) clawd_on = !clawd_on;
     else if (id == 45) anet_set(!anet_state(u, sizeof u));
     else if (id == 46) win_open(app_find("agent"), 0);
+    else if (id == 48) { if (!agent_input) { anet_esc(); anet_esc(); } }
+    else if (id == 49) { if (!agent_input) anet_reopen(); }
+    else if (id == 52) { if (!agent_input) anet_forget(); }
     else if (id == 47) win_open(app_find("guard"), 0);
     else if (id == 60) upd_press();
     else if (id == 61) upd_auto = !upd_auto;

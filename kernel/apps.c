@@ -276,7 +276,7 @@ static void prompt(Term *t);
 static u32 root_end; static int rootrun, badpw;                              /* rootrun: this line may use it */
 extern int agent_input;
 static int root_live(void) { return root_end && (int)(root_end - ticks) > 0; }
-int root_may(int node) { return !guard_locked(node) || (root_live() && !agent_input && !osb && (!ot || rootrun)); }
+int root_may(int node) { return agent_full || !guard_locked(node) || (root_live() && !agent_input && !osb && (!ot || rootrun)); }
 static void pw_hash(const char *salt, const char *pw, char *hex) {
     char b[240]; fmt(b, sizeof b, "%s|%s", salt, pw); guard_hash((u8 *)b, (u32)slen(b), hex);
     for (int i = 0; i < ROUNDS; i++) { char c[240]; int n = 0; for (; n < 64; n++) c[n] = hex[n]; for (const char *q = b; *q && n < 239; q++) c[n++] = *q; guard_hash((u8 *)c, (u32)n, hex); }
@@ -302,6 +302,7 @@ static int pw_ok(const char *pw) {
 }
 static void cmd_root(const char *cmd, int change) {
     if (sizeof(void *) != 8) { out("Needs the UEFI version of Tandem.\n"); return; }
+    if (agent_full && ot) { if (*cmd && !change) { char l[TC]; scpy(l, cmd, TC); rootrun = 1; run_line(l); rootrun = 0; } return; }
     if (!ot || agent_input || ot->agent) { out("Only the person at this computer can become root.\n"); return; }
     if (!scmp(cmd, "off")) { root_end = 0; out("You are clawd again.\n"); return; }
     scpy(ot->want, cmd, TC);
@@ -553,11 +554,11 @@ static void run_line(char *line) {
         else out("touchbar star APP   what the star button opens, for example: touchbar star notes\ntouchbar find       looks for a MacBook's Touch Bar\ntouchbar wake       turns on the Touch Bar of a MacBook Pro with a T2 chip\ntouchbar sleep      turns it off again\n");
     } else if (!scmp(c, "startkernel") || !scmp(c, "startkernal")) {                                    /* for development: only by a person at this computer */
         int f = ac > 1 ? fs_resolve(av[1], *cwd) : -1;
-        if (osb || agent_input) out("Only the keyboard of this computer can do that.\n");
+        if ((osb || agent_input) && !agent_full) out("Only the keyboard of this computer can do that.\n");
         else if (f <= 0 || fs[f].dir || fs[f].len < 4096) out("usage: startkernel FILE   (a TKX64.EFI)\n");
         else { kernel_start((u8 *)fs[f].data, (u32)fs[f].len); out("This computer didn't accept it.\n"); }
     }
-    else if (!scmp(c, "guard")) guard_cmd(ac, av, osb || agent_input, out);
+    else if (!scmp(c, "guard")) guard_cmd(ac, av, (osb || agent_input) && !agent_full, out);
     else if (!scmp(c, "fps")) fps_cmd(out);
     else if (!scmp(c, "cpu")) cpu_cmd(out);
     else if (!scmp(c, "theme")) theme_cmd(ac, av, out);
@@ -694,7 +695,7 @@ static void term_key(Win *w, int k) {
     if (t->run) { prog_input(t->run, k); return; }
     if (t->lin) { if (k == (K_CTRL | ']') || !linux_state()) { linux_attach(0, 0); prog_done(t, 0, 0); } else linux_type(k); return; }
     if (t->net) { if (k == (K_CTRL | 'c')) { tput(t, "^C"); tnl(t); netcmd_stop(t->net, 0); } return; }
-    if (agent_input) { if (t->ask) return; t->agent = 1; }                   /* agents don't get to try passwords, and what they type never runs as root */
+    if (agent_input && !agent_full) { if (t->ask) return; t->agent = 1; }                   /* agents don't get to try passwords, and what they type never runs as root */
     if (t->ask && (k == '\n' || k == (K_CTRL | 'c'))) {
         char pw[TC]; scpy(pw, t->in, TC); memset(t->in, 0, TC); t->il = 0; tnl(t); t->agent = 0;
         if (k != '\n') { t->ask = 0; memset(t->pw, 0, TC); prompt(t); return; }

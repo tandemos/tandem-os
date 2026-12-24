@@ -413,6 +413,7 @@ void anet_set(int v) { (void)v; }
 int anet_peer(int i, char *b, int n) { (void)i; (void)b; (void)n; return 0; }
 void anet_drop(int i) { (void)i; }
 void anet_draw(void) {}
+void anet_person(void) {} int anet_esc(void) { return 0; } int anet_full(char *w, int n) { (void)w; (void)n; return 0; } void anet_reopen(void) {} int anet_shut(void) { return 0; } int anet_trusted(void) { return 0; } void anet_forget(void) {}
 int anet_click(int x, int y, int r) { (void)x; (void)y; (void)r; return 0; }
 void web_text(Win *w, Sb *o) { (void)w; (void)o; }
 /* ... and no disk driver. */

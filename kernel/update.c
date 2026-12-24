@@ -50,9 +50,9 @@ static void start(const char *args, int s) {
 }
 void upd_check(void) { if (st != LOADING && st != WRITING && st != READY) start("-update", CHECKING); }
 void upd_press(void) {                                                       /* the button in Settings */
-    if (st == READY) { if (!agent_input) reboot(); return; }
+    if (st == READY) { if (!agent_input || agent_full) reboot(); return; }
     if (st != FOUND) { upd_check(); return; }
-    if (agent_input) { toast("Updating needs a person", "An agent tried to press Update"); return; }
+    if (agent_input && !agent_full) { toast("Updating needs a person", "An agent tried to press Update"); return; }
     if (disk_canupdate()) start("-update -o " FILE_, LOADING);
 }
 const char *upd_label(void) { return st == READY ? "Restart" : st == FOUND ? disk_canupdate() ? "Update" : "Check now" : st == CHECKING || st == LOADING || st == WRITING ? "..." : "Check now"; }
