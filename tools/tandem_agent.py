@@ -62,11 +62,18 @@ class Tandem:
             f = find(); at = list(f)[0] if len(f) == 1 else sys.exit("No Tandem found on this network." if not f else "More than one Tandem: pick one with --at " + " or ".join(f"{a} ({n})" for a, n in f.items()))
         self.host, _, p = at.partition(":"); self.port = int(p or 4777); self.k = key(); self.pub = public(self.k); self.n = 0; self.sid = None
         # one connection for all commands: it is kept in a file, and only one command at a time uses it
-        self.f = open(os.path.join(os.path.dirname(KEY), f"session-{re.sub('[^0-9A-Za-z.]', '-', at)}.json"), "a+", opener=lambda p, fl: os.open(p, fl, 0o600)); fcntl.flock(self.f, fcntl.LOCK_EX); self.f.seek(0)
-        try: o = json.loads(self.f.read()); self.sid, self.n = o["sid"], o["n"]; self.rpc("tools/list", {}, 10); self.info = o["info"]
+        self.f = open(os.path.join(os.path.dirname(KEY), f"session-{re.sub('[^0-9A-Za-z.]', '-', at)}.json"), "a+", opener=lambda p, fl: os.open(p, fl, 0o600)); e = time.time() + 2
+        while self.f:                                                          # somebody else, an MCP server for example, may be using it all the time: then take a connection of our own
+            try: fcntl.flock(self.f, fcntl.LOCK_EX | fcntl.LOCK_NB); self.f.seek(0); break
+            except OSError:
+                if time.time() > e: self.f = None
+                else: time.sleep(.1)
+        try: o = json.loads(self.f.read() if self.f else ""); self.sid, self.n = o["sid"], o["n"]; self.rpc("tools/list", {}, 10); self.info = o["info"]
         except (ValueError, KeyError, RuntimeError, OSError): self.hello()
     def hello(self): self.sid = None; self.n = 0; self.info = self.rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": me()}})["result"]; self.keep()
-    def keep(self): self.f.seek(0); self.f.truncate(); self.f.write(json.dumps({"sid": self.sid, "n": self.n, "info": self.info})); self.f.flush()
+    def keep(self):
+        if not self.f: return
+        self.f.seek(0); self.f.truncate(); self.f.write(json.dumps({"sid": self.sid, "n": self.n, "info": self.info})); self.f.flush()
     def rpc(self, method, params, wait=75):
         body = json.dumps({"jsonrpc": "2.0", "id": self.n + 1, "method": method, "params": params}).encode(); h = {"Content-Type": "application/json", "Accept": "application/json"}
         if self.sid:
