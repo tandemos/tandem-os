@@ -91,6 +91,7 @@ static int flow_ok;                       /* 0 no ring for sending yet, 1 asked,
 static int rdone, rstat; static u32 rlen; static u16 rid; static u8 rbuf[CTLSZ];
 static Bss net_[WIFI_MAX]; static int nnet, scandone;
 static int keyed, linked, joinfail;
+static int authfail, can3, mfp, sec;       /* WPA3: refused at the handshake; the chip's program knows it; protected frames are on; which kind we are on */
 static struct { u16 off, len; u8 id; } rxq[64]; static int rxh, rxt;       /* frames for the network code, still in their buffers */
 
 static u32 g32(const u8 *p) { return p[0] | p[1] << 8 | p[2] << 16 | (u32)p[3] << 24; }
@@ -332,7 +333,7 @@ static void post_rx(u32 i) {
 }
 
 /* ---------------------------------------------------------------- what the chip tells us */
-static int rsn_ok(const u8 *ie, u32 n, int *wpa3only) {                      /* 1 when WPA2 with a password is offered */
+static int rsn_ok(const u8 *ie, u32 n, int *wpa3) {                          /* 1 when WPA2 with a password is offered */
     for (u32 i = 0; i + 2 <= n && i + 2 + ie[i + 1] <= n; i += 2 + ie[i + 1]) {
         if (ie[i] != 48) continue;
         const u8 *p = ie + i + 2; u32 l = ie[i + 1], k = 6;
@@ -341,7 +342,7 @@ static int rsn_ok(const u8 *ie, u32 n, int *wpa3only) {                      /* 
         if (k + 2 > l) return 1;
         u32 c = g16l(p + k); k += 2; int psk = 0, sae = 0;
         for (; c && k + 4 <= l; c--, k += 4) if (p[k] == 0 && p[k + 1] == 0x0F && p[k + 2] == 0xAC) { psk |= p[k + 3] == 2; sae |= p[k + 3] == 8; }
-        *wpa3only = sae && !psk; return psk;
+        *wpa3 = sae; return psk;
     }
     return 0;
 }
@@ -371,6 +372,7 @@ static void event(const u8 *p, u32 n) {
         return;
     }
     klog("wifi: event %u status %u reason %u flags %x", ty, st, rs, fl);
+    if (ty == 3) authfail = st != 0;                                         /* WPA3 checks the password here already */
     if (ty == 0 && st) joinfail = (int)st;                                   /* the join itself: not found, refused */
     if (ty == 46) { if (st == 6) keyed = 1; else if (rs) joinfail = 100 + (int)rs; }        /* the password part */
     if (ty == 16) { linked = fl & 1; if (linked) memcpy(bssid, m + 24, 6); }
@@ -456,7 +458,9 @@ static int greet(void) {
     if (!blob("clmload", "CHIP.CLM")) { state = DEAD; return 0; }
     if (!blob("txcapload", "CHIP.TXC")) klog("wifi: going on without %s", "CHIP.TXC");
     if (getv("ver", 256)) { int k = 0; for (; k < 79 && rbuf[k] >= 32 && rbuf[k] < 127; k++) fwver[k] = (char)rbuf[k]; fwver[k] = 0; }
-    u8 ev[16] = {0}; static const u8 on[] = {0, 5, 6, 11, 12, 16, 46, 69};
+    can3 = 0; mfp = 0;                                                       /* what the program can do is a list of words */
+    if (getv("cap", 1024)) for (int i = 0; i < 1020 && rbuf[i]; i++) if ((!i || rbuf[i - 1] == ' ') && !memcmp(rbuf + i, "sae", 3) && (rbuf[i + 3] == ' ' || !rbuf[i + 3])) can3 = 1;
+    u8 ev[16] = {0}; static const u8 on[] = {0, 3, 5, 6, 11, 12, 16, 46, 69};
     for (int i = 0; i < (int)sizeof on; i++) ev[on[i] / 8] |= (u8)(1 << on[i] % 8);
     if (!setv("event_msgs", ev, 16)) { state = DEAD; return fail("the chip won't send events (%d)", rstat); }
     setn("mpc", 0);
@@ -481,24 +485,28 @@ int wifi_scan(void) {
 }
 int wifi_count(void) { return nnet; }
 const Bss *wifi_net(int i) { return i >= 0 && i < nnet ? &net_[i] : 0; }
-int wifi_join(const char *name, int nl, const char *pass) {
-    u8 b[72]; int pl = slen(pass);
+int wifi_join(const char *name, int nl, const char *pass, int want3) {
+    u8 b[140]; int pl = slen(pass);
     const Bss *w = 0;
     if (state == OFF || state == DEAD) return 0;
     for (int i = 0; i < nnet; i++) if (net_[i].len == nl && !memcmp(net_[i].name, name, (size_t)nl)) w = &net_[i];
+    int sae = pl && ((w && w->wpa3 && (want3 || !w->wpa2)) || (!w && want3));
     if (nl < 1 || nl > 32) return fail("that isn't a network name");
     if (pl && (pl < 8 || pl > 63)) return fail("a Wi-Fi password has 8 to 63 characters");
     if (w && w->locked && !pl) return fail("this network needs a password");
-    if (w && w->wpa3) return fail("this network only takes WPA3, which Tandem doesn't know yet");
-    if (w && w->locked && !w->wpa2) return fail("this network uses a kind of security Tandem doesn't know");
+    if (want3 && !sae) return fail("this network doesn't offer WPA3");
+    if (sae && !can3) return fail("this network needs WPA3, and the chip's program can't do that");
+    if (w && w->locked && !w->wpa2 && !w->wpa3) return fail("this network uses a kind of security Tandem doesn't know");
     ask(52, 0, 0, 8);                                                        /* leave the network we are on */
     for (int i = 0; i < 20; i++) { ms(10); wifi_poll(); }
-    keyed = linked = joinfail = 0; flow_ok = 0; state = JOINING;
-    setn("auth", 0); setn("wsec", pl ? 4 : 0); setn("wpa_auth", pl ? 0x80 : 0);
+    keyed = linked = joinfail = authfail = 0; sec = 0; flow_ok = 0; state = JOINING;
+    int ok3 = setn("auth", sae ? 3 : 0); setn("wsec", pl ? 4 : 0); ok3 &= setn("wpa_auth", sae ? 0x40000 : pl ? 0x80 : 0);
+    if (sae || mfp) { ok3 &= setn("mfp", sae ? 2 : 0); mfp = sae; }          /* protected control frames: WPA3 insists on them. After wsec, which clears it */
+    if (sae && !ok3) { state = LOADED; return fail("the chip doesn't take the WPA3 settings (%d)", rstat); }
     if (pl) {
         if (!setn("sup_wpa", 1)) { state = LOADED; return fail("the chip's program can't do passwords by itself (%d)", rstat); }
         memset(b, 0, sizeof b); p16l(b, (u32)pl); p16l(b + 2, 1); memcpy(b + 4, pass, (size_t)pl);
-        int ok = ask(268, b, 68, 0); memset(b, 0, sizeof b); memset(dma + o_io, 0, 72);
+        int ok = ask(268, b, sae ? 132 : 68, 0); memset(b, 0, sizeof b); memset(dma + o_io, 0, 140);    /* the chip does the rest: SAE for WPA3, then the keys */
         if (!ok) { state = LOADED; return fail("the chip refuses the password (%d)", rstat); }
     } else setn("sup_wpa", 0);
     memset(b, 0, sizeof b); p32(b, (u32)nl); memcpy(b + 4, name, (size_t)nl);
@@ -507,7 +515,7 @@ int wifi_join(const char *name, int nl, const char *pass) {
     if (state == DEAD) return 0;
     if (!linked || (pl && !keyed)) {
         int j = joinfail; state = LOADED; ask(52, 0, 0, 8);
-        return fail(j >= 100 || (linked && !keyed) ? "the password is probably wrong (%d)" : j == 3 ? "the network wasn't found (%d)" : j ? "the network said no (%d)" : "joining took too long (%d)", j);
+        return fail(j >= 100 || (linked && !keyed) || (sae && authfail) ? "the password is probably wrong (%d)" : j == 3 ? "the network wasn't found (%d)" : j ? "the network said no (%d)" : "joining took too long (%d)", j);
     }
     u8 *p = slot(H_CTL);                                                     /* a ring for what we send */
     if (!p) { state = LOADED; return fail("the chip is too busy"); }
@@ -516,7 +524,7 @@ int wifi_join(const char *name, int nl, const char *pass) {
     flow_ok = 1; commit(H_CTL); bell();
     for (int i = 0; i < 200 && flow_ok == 1; i++) { ms(10); wifi_poll(); }
     if (flow_ok != 2) { state = LOADED; return fail("joined, but the chip gives no way to send"); }
-    state = ONLINE; why[0] = 0;
+    state = ONLINE; why[0] = 0; sec = sae ? 3 : pl ? 2 : 0;
     return 1;
 }
 /* ---------------------------------------------------------------- frames, for net.c */
@@ -629,7 +637,7 @@ void wifi_cmd(int ac, char **av, const char *rest, void (*out)(const char *)) {
         if (!hw_is("MacBookPro15,2") && !(ac > 1 && !scmp(av[1], "anyway"))) { out("Tandem's Wi-Fi is made for the 13-inch MacBook Pro of 2018 and 2019 with 4 USB-C ports (MacBookPro15,2).\nThe files on this stick are for its radio only.\n"); return; }
         if (!wifi_start()) { saywhy(out); out("Type wifi save, then bring the stick back: the report says how far it got.\n"); return; }
     }
-    int n = ac > 1 ? katoi(av[1]) : 0;
+    int want3 = ac > 2 && !scmp(av[1], "wpa3"), n = ac > 1 + want3 ? katoi(av[1 + want3]) : 0;
     if (n < 1) {
         if (!wifi_scan()) { saywhy(out); return; }
         for (int i = 0; i < nnet; i++) {
@@ -638,19 +646,19 @@ void wifi_cmd(int ac, char **av, const char *rest, void (*out)(const char *)) {
             nm[k] = 0;
             fmt(b, sizeof b, "%2d  %s  %s  %d dBm%s%s\n", i + 1, w->rssi > -60 ? "****" : w->rssi > -70 ? "*** " : w->rssi > -80 ? "**  " : "*   ", w->five ? "5 GHz  " : "2.4 GHz", w->rssi, nm[0] ? "  " : "", nm);
             out(b);
-            if (w->wpa3) out("      only WPA3: not yet\n"); else if (!w->locked) out("      open, no password\n");
+            if (w->wpa3) out(w->wpa2 ? "      WPA2 and WPA3\n" : "      WPA3\n"); else if (!w->locked) out("      open, no password\n");
         }
-        out(nnet ? "\nTo join: wifi NUMBER PASSWORD\n" : "No networks found.\n");
+        out(nnet ? "\nTo join: wifi NUMBER PASSWORD\nWhere a network has both, wifi wpa3 NUMBER PASSWORD insists on WPA3.\n" : "No networks found.\n");
         return;
     }
     const Bss *w = wifi_net(n - 1);
     if (!w) { out("There's no such number. Type wifi for the list.\n"); return; }
-    while (*rest == ' ') rest++;
-    while (*rest && *rest != ' ') rest++;
+    for (int k = 0; k <= want3; k++) { while (*rest == ' ') rest++; while (*rest && *rest != ' ') rest++; }
     while (*rest == ' ') rest++;
     Bss c = *w;
-    if (!wifi_join(c.name, c.len, rest)) { saywhy(out); return; }
+    if (!wifi_join(c.name, c.len, rest, want3)) { saywhy(out); return; }
     net_newcard();
+    if (sec == 3) out("Protected by WPA3.\n");
     out("Joined! The network gives this computer an address in a few seconds: look at the top right, or type ifconfig.\n");
 }
 #endif
@@ -660,6 +668,7 @@ void wifi_describe(Sb *o) {
     if (chip) sb_fmt(o, "chip %x revision %u, %d parts, memory %u KB\n", chip, chiprev, ncore, ramsize >> 10);
     if (mod[0]) sb_fmt(o, "module M=%s V=%s m=%s\n", mod, ven, ver);
     if (share) sb_fmt(o, "messages version %u, flags %x, indexes in %s\n", sflags & 255, sflags, idxsz ? "our memory" : "its memory");
-    if (fwver[0]) sb_fmt(o, "%s\n", fwver);
+    if (fwver[0]) sb_fmt(o, "%s\nWPA3: the chip's program %s\n", fwver, can3 ? "can do it" : "can't do it");
+    if (state == ONLINE) sb_fmt(o, "this network: %s\n", sec == 3 ? "WPA3" : sec == 2 ? "WPA2" : "open, no password");
     if (why[0]) sb_fmt(o, "last problem: %s\n", why);
 }

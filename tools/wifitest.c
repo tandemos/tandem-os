@@ -52,11 +52,12 @@ static void sendev(u32 type, u32 st, u32 rs, u32 fl, const u8 *d, u32 dl) {
     memcpy(p + 72, d, dl);
     u8 m[24] = {0x0E}; memcpy(m + 4, &id, 4); m[12] = (u8)(72 + dl); m[13] = (u8)((72 + dl) >> 8); put(0, m);
 }
+static u32 s_auth, s_wsec, s_wpa, s_mfp, pmkin; static int nosae;
 static void bssev(const char *n, int rssi, int prot, int akm, int five) {
-    u8 d[12 + 128 + 24]; memset(d, 0, sizeof d); u32 l = 128 + (prot ? 22 : 0); u8 *b = d + 12;
+    u8 d[12 + 128 + 28]; memset(d, 0, sizeof d); u32 il = akm == 10 ? 26 : 22, l = 128 + (prot ? il : 0);         /* akm 10: both 2 and 8 */ u8 *b = d + 12;
     d[10] = 1; b[0] = 109; b[4] = (u8)l; memcpy(b + 8, "\2AP\0\0\1", 6); b[16] = prot ? 0x11 : 1; b[18] = (u8)strlen(n); memcpy(b + 19, n, strlen(n));
     b[72] = five ? 42 : 6; b[73] = five ? 0xC0 : 0x10; b[78] = (u8)rssi; b[79] = 0xFF; b[88] = five ? 36 : 6;
-    if (prot) { b[116] = 128; b[120] = 22; u8 ie[22] = {48, 20, 1, 0, 0, 15, 172, 4, 1, 0, 0, 15, 172, 4, 1, 0, 0, 15, 172, (u8)akm, 0, 0}; memcpy(b + 128, ie, 22); }
+    if (prot) { b[116] = 128; b[120] = (u8)il; u8 ie[26] = {48, (u8)(il - 2), 1, 0, 0, 15, 172, 4, 1, 0, 0, 15, 172, 4, akm == 10 ? 2 : 1, 0, 0, 15, 172, akm == 10 ? 2 : (u8)akm, 0, 0}; if (akm == 10) { static const u8 e[] = {0, 15, 172, 8, 0x80, 0}; memcpy(ie + 20, e, 6); } memcpy(b + 128, ie, il); }
     sendev(69, 8, 0, 0, d, 12 + l);
 }
 static void ctl(const u8 *m) {
@@ -70,22 +71,26 @@ static void ctl(const u8 *m) {
     if (m[0] != 9) { printf("FAIL unknown message %x\n", m[0]); exit(1); }
     u32 cmd = g32(m + 8), in = g16l(m + 14), outl = g16l(m + 16); u64 a; memcpy(&a, m + 24, 8); u8 *q = hp(a, in); int st = 0; u8 out[8192] = {0}; u32 ol = outl; const char *n = (const char *)q;
     pend = 0;
-    if (cmd == 262) { if (!strcmp(n, "cur_etheraddr")) memcpy(out, "\2\3\4\5\6\7", 6); else if (!strcmp(n, "ver")) strcpy((char *)out, "wl0: pretend chip 9.30\n"); else st = -23; }
+    if (cmd == 262) { if (!strcmp(n, "cur_etheraddr")) memcpy(out, "\2\3\4\5\6\7", 6); else if (!strcmp(n, "ver")) strcpy((char *)out, "wl0: pretend chip 9.30\n"); else if (!strcmp(n, "cap")) strcpy((char *)out, nosae ? "sta wme sae-ap mfp " : "sta wme sae-ap sae mfp "); else st = -23; }
     else if (cmd == 263) {
         const u8 *v = q + strlen(n) + 1;
         if (!strcmp(n, "clmload")) { u32 f = g16l(v), l = g32(v + 4); static u32 sum; if (f & 2) sum = 0; sum += l; if (12 + l + 8 > in) st = -2; if (f & 4) { clm = 1; u32 want = 0; free(file_load("CHIP.CLM", &want)); if (sum != want) { puts("FAIL the channel rules arrived cut off"); exit(1); } } }
         else if (!strcmp(n, "escan")) { if (!up || !clm) st = -4; else if (g32(v) != 1 || g16l(v + 4) != 1 || g32(v + 68)) { puts("FAIL scan question"); exit(1); } else pend = 1; }
         else if (!strcmp(n, "sup_wpa")) haskey = 0;
+        else if (!strcmp(n, "auth")) s_auth = g32(v); else if (!strcmp(n, "wsec")) { s_wsec = g32(v); s_mfp = 0; } else if (!strcmp(n, "wpa_auth")) s_wpa = g32(v); else if (!strcmp(n, "mfp")) s_mfp = g32(v);
     } else if (cmd == 2) up = 1;
-    else if (cmd == 268) { gotpl = (int)g16l(q); memcpy(gotpass, q + 4, 64); if (g16l(q + 2) != 1) st = -2; }
-    else if (cmd == 26) { if (g32(q) == 4 && !memcmp(q + 4, "Home", 4)) pend = badpass || gotpl != 8 || memcmp(gotpass, "sekretpw", 8) ? 3 : 2; else pend = 4; }
+    else if (cmd == 268) { gotpl = (int)g16l(q); pmkin = in; memcpy(gotpass, q + 4, 64); if (g16l(q + 2) != 1) st = -2; }
+    else if (cmd == 26) { if (g32(q) == 4 && !memcmp(q + 4, "Home", 4)) pend = badpass || gotpl != 8 || memcmp(gotpass, "sekretpw", 8) ? 3 : s_auth || s_wpa != 0x80 || s_mfp || s_wsec != 4 || pmkin != 68 ? 4 : 2;
+        else if ((g32(q) == 8 && !memcmp(q + 4, "New WPA3", 8)) || (g32(q) == 4 && !memcmp(q + 4, "Both", 4))) pend = s_auth != 3 || s_wpa != 0x40000 || s_mfp != 2 || s_wsec != 4 || pmkin != 132 ? 4 : gotpl != 9 || memcmp(gotpass, "whatever1", 9) ? 5 : 2;
+        else pend = 4; }
     if (!nc) { puts("FAIL no buffer for a reply"); exit(1); }
     u32 bi = cid[0]; memmove(cid, cid + 1, (size_t)--nc * 4); memcpy(hp(HB + o_ctl + (bi - 1) * CTLSZ, ol), out, ol);
     u8 ack[24] = {0x0A}; put(0, ack);
     u8 r[24] = {0x0C}; memcpy(r + 4, &bi, 4); r[8] = (u8)st; r[9] = (u8)(st >> 8); r[12] = (u8)ol; r[13] = (u8)(ol >> 8); r[14] = m[12]; r[15] = m[13]; memcpy(r + 16, m + 8, 4); put(0, r);
-    if (pend == 1) { bssev("Home", -71, 1, 2, 0); bssev("Home", -50, 1, 2, 1); bssev("Cafe Guest", -80, 0, 0, 0); bssev("New WPA3", -60, 1, 8, 1); sendev(69, 0, 0, 0, 0, 0); }
+    if (pend == 1) { bssev("Home", -71, 1, 2, 0); bssev("Home", -50, 1, 2, 1); bssev("Cafe Guest", -80, 0, 0, 0); bssev("New WPA3", -60, 1, 8, 1); bssev("Both", -65, 1, 10, 1); sendev(69, 0, 0, 0, 0, 0); }
     if (pend == 2) { sendev(0, 0, 0, 0, 0, 0); sendev(16, 0, 0, 1, 0, 0); sendev(46, 5, 0, 0, 0, 0); sendev(46, 6, 0, 0, 0, 0); joined = 1; }
     if (pend == 3) { sendev(16, 0, 0, 1, 0, 0); sendev(46, 5, 15, 0, 0, 0); sendev(6, 0, 15, 0, 0, 0); }
+    if (pend == 5) { sendev(3, 1, 15, 0, 0, 0); sendev(0, 1, 0, 0, 0, 0); }    /* WPA3 refuses a wrong password before joining */
     if (pend == 4) sendev(0, 3, 0, 0, 0, 0);
 }
 static void work(void) {
@@ -151,23 +156,29 @@ int main(int ac, char **av) {
         check("starts", wifi_start()); if (state != LOADED) { puts(why); return 1; }
         check("reads the module", !strcmp(mod, "HRPN") && !strcmp(ven, "m") && !strcmp(ver, "7.7"));
         check("knows its address", !memcmp(mac, "\2\3\4\5\6\7", 6));
-        int ok = 1; for (int i = 0; i < 30; i++) ok &= wifi_scan(); check("looks around 30 times", ok && wifi_count() == 3);
-        check("strongest first, no doubles", !strcmp(net_[0].name, "Home") && net_[0].rssi == -50 && net_[0].five && net_[0].wpa2 && !strcmp(net_[2].name, "Cafe Guest") && !net_[2].locked);
-        check("won't try WPA3", !wifi_join("New WPA3", 8, "whatever1") && strstr(why, "WPA3"));
-        check("notices a missing network", !wifi_join("Gone", 4, "sekretpw") && strstr(why, "wasn't found"));
-        check("notices a wrong password", !wifi_join("Home", 4, "wrongpass") && strstr(why, "password"));
-        check("short password", !wifi_join("Home", 4, "abc"));
-        check("joins", wifi_join("Home", 4, "sekretpw") && wifi_online());
+        int ok = 1; for (int i = 0; i < 30; i++) ok &= wifi_scan(); check("looks around 30 times", ok && wifi_count() == 4);
+        check("strongest first, no doubles", !strcmp(net_[0].name, "Home") && net_[0].rssi == -50 && net_[0].five && net_[0].wpa2 && !strcmp(net_[3].name, "Cafe Guest") && !net_[3].locked);
+        check("tells WPA2, WPA3 and both apart", !net_[0].wpa3 && net_[1].wpa3 && !net_[1].wpa2 && net_[2].wpa2 && net_[2].wpa3);
+        check("joins WPA3", wifi_join("New WPA3", 8, "whatever1", 0) && sec == 3 && echo(500, 3)); if (state != ONLINE) puts(why);
+        check("WPA3 with a wrong password", !wifi_join("New WPA3", 8, "whatever2", 0) && strstr(why, "password"));
+        check("asks for WPA3 where there's both", wifi_join("Both", 4, "whatever1", 1) && sec == 3 && echo(60, 4));
+        check("no WPA3 where there is none", !wifi_join("Home", 4, "sekretpw", 1) && strstr(why, "doesn't offer"));
+        int l3 = 0; for (u32 i = 0; i + 8 < hused; i++) l3 |= !memcmp(host + i, "whatever", 8); check("the WPA3 password isn't left in shared memory", !l3);
+        check("notices a missing network", !wifi_join("Gone", 4, "sekretpw", 0) && strstr(why, "wasn't found"));
+        check("notices a wrong password", !wifi_join("Home", 4, "wrongpass", 0) && strstr(why, "password"));
+        check("short password", !wifi_join("Home", 4, "abc", 0));
+        check("joins", wifi_join("Home", 4, "sekretpw", 0) && wifi_online());
         if (!wifi_online()) puts(why);
         ok = 1; for (int i = 0; i < 5000; i++) ok &= echo(i % 3 ? 60 + i % 1454 : 1514, i); check("5000 frames there and back, unharmed", ok);
         check("scans while online", wifi_scan() && wifi_online());
         sendev(16, 0, 0, 0, 0, 0); wifi_poll(); check("notices when the network goes away", !wifi_online());
-        check("joins again", wifi_join("Home", 4, "sekretpw") && echo(100, 1));
+        check("joins again", wifi_join("Home", 4, "sekretpw", 0) && echo(100, 1));
         /* no password kept around */
         int left = 0; for (u32 i = 0; i + 8 < hused; i++) left |= !memcmp(host + i, "sekretpw", 8); check("the password isn't left in shared memory", !left);
     }
     vers = 6; hostidx = 0;
     puts("== trouble");
+    reset_all(hr); nosae = 1; wifi_start(); wifi_scan(); check("a chip that can't do WPA3 says so", !wifi_join("New WPA3", 8, "whatever1", 0) && strstr(why, "can't do that")); check("and still does WPA2", wifi_join("Home", 4, "sekretpw", 0)); nosae = 0;
     reset_all("M=HRPN V=q m=9.9"); check("settings missing: says which", !wifi_start() && strstr(why, "HRPN-q-9.9.TXT")); puts(why);
     reset_all(hr); silent = 1; check("program doesn't start", !wifi_start() && strstr(why, "doesn't start")); silent = 0;
     reset_all(hr); corrupt = 1; check("program damaged on the way", !wifi_start() && strstr(why, "didn't arrive")); corrupt = 0;

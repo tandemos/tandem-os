@@ -25,10 +25,13 @@ Not confirmed on a real Mac yet. Typing `wifi` in Terminal ends that connection 
 |---|---|
 | `wifi` | starts the chip and lists the networks nearby |
 | `wifi 2 password` | joins the second one (the password shows as stars, and isn't saved) |
+| `wifi wpa3 2 password` | the same, but insists on WPA3 where a network offers both |
 | `wifi status` | what the chip said about itself, and the last problem |
 | `wifi save` | writes that and the hardware list to `TANDEM/HARDWARE.TXT` on the stick, for bug reports |
 
-WPA2 and open networks work; WPA3-only and company networks (user name and password) don't.
+WPA2, WPA3 and open networks; company networks (user name and password) don't work. WPA2 works on a real MacBook Pro. **WPA3 has only been
+tested against a pretend chip so far.** The chip's own program does the WPA3 handshake (SAE), with protected control frames switched on.
+Networks that offer both use WPA2 unless you ask for WPA3, until that is known to work on a real Mac.
 
 The driver is `kernel/efi/wifi.c`. How to speak to the chip comes from Linux's brcmfmac (ISC licence). Its tests:
 

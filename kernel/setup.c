@@ -103,7 +103,7 @@ static void draw_page(int p, int x, int y, int w) {
                     const Bss *q = wifi_net(i); int Y = y + 112 + i * 40, s = sel == i; char nn[34]; netname(q, nn);
                     if (s || hot(in, Y, iw, 36)) rrect(in, Y, iw, 36, 9, s ? mix(accent(), FIELD, 60) : mix(INK, FIELD, 14));
                     for (int k = 0; k < 4; k++) rect(in + 14 + k * 6, Y + 24 - k * 4, 4, 4 + k * 4, q->rssi > -85 + k * 9 ? INK : LINE);
-                    text(in + 52, Y + 10, nn[0] ? nn : "(hidden network)", INK); if (!q->locked) text(in + iw - 60, Y + 10, "open", SOFT); zone(in, Y, iw, 36, 50 + i);
+                    text(in + 52, Y + 10, nn[0] ? nn : "(hidden network)", INK); if (!q->locked) text(in + iw - 60, Y + 10, "open", SOFT); else if (q->wpa3) text(in + iw - 60, Y + 10, "WPA3", SOFT); zone(in, Y, iw, 36, 50 + i);
                 }
                 if (sel >= 0 && wifi_net(sel) && wifi_net(sel)->locked) input(in, y + 312, iw - 132, "Password", wpass, 4, 1);
                 if (sel >= 0) btn(in + iw - 118, y + 334, 118, "Join", 41, 1);
@@ -197,7 +197,7 @@ void setup_tick(void) {
     if (busy == 1 || busy == 2 || busy == 4 || busy == 5) { busy++; redraw = 1; return; }
     int was = busy; busy = 0; redraw = 1;
     if (was == 3) { if (wifi_ready() && wifi_scan()) { nethow = 2; sel = -1; if (!wifi_count()) { nethow = 0; scpy(note, "No networks found.", sizeof note); } } else scpy(note, wifi_why(), sizeof note); }
-    else { const Bss *q = wifi_net(sel); if (!q) return; Bss c = *q; if (wifi_join(c.name, c.len, wpass)) { wifi_joined(); nethow = 0; } else scpy(note, wifi_why(), sizeof note); memset(wpass, 0, sizeof wpass); }
+    else { const Bss *q = wifi_net(sel); if (!q) return; Bss c = *q; if (wifi_join(c.name, c.len, wpass, 0)) { wifi_joined(); nethow = 0; } else scpy(note, wifi_why(), sizeof note); memset(wpass, 0, sizeof wpass); }
 }
 void setup_click(int x, int y) { for (int i = nhz - 1; i >= 0; i--) if (x >= hz[i].x && x < hz[i].x + hz[i].w && y >= hz[i].y && y < hz[i].y + hz[i].h) { act(hz[i].id); return; } }
 void setup_key(int k) {

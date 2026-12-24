@@ -349,7 +349,7 @@ int wifi_built(void) { return 0; }
 int wifi_scan(void) { return 0; }
 int wifi_count(void) { return 0; }
 const Bss *wifi_net(int i) { (void)i; return 0; }
-int wifi_join(const char *n, int l, const char *p) { (void)n; (void)l; (void)p; return 0; }
+int wifi_join(const char *n, int l, const char *p, int w) { (void)w; (void)n; (void)l; (void)p; return 0; }
 const char *wifi_why(void) { return "This simpler version of Tandem has no networking."; }
 int linux_have(void) { return 0; }
 int linux_state(void) { return 0; }

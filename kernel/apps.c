@@ -660,7 +660,9 @@ static void term_open(Win *w, const char *arg) {
     ot = 0;
 }
 static void hide_pass(char *s) {                                             /* "wifi 2 password" and "wifi join name password": the password shows as stars */
-    if (!starts(s, "wifi ") || s[5] < '0' || s[5] > '9') return;
+    if (!starts(s, "wifi ")) return;
+    if (starts(s + 5, "wpa3 ")) s += 5;                                       /* "wifi wpa3 2 password" */
+    if (s[5] < '0' || s[5] > '9') return;
     for (s += 5; *s && *s != ' '; s++) ;
     for (; *s; s++) if (*s != ' ') *s = '*';
 }
