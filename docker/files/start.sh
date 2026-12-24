@@ -10,7 +10,8 @@ if [ "$A" = x86_64 ]; then
   B="-machine q35 -vga std -device qemu-xhci,id=x"
 else
   F=$(first /usr/share/AAVMF/QEMU_EFI-silent-pflash.raw /usr/share/AAVMF/QEMU_EFI-pflash.raw /usr/share/AAVMF/AAVMF_CODE.fd); V=$(first /usr/share/AAVMF/vars-template-pflash.raw /usr/share/AAVMF/AAVMF_VARS.fd)
-  B="-machine virt -device ramfb -device qemu-xhci,id=x"
+  G=; [ "${ACC#-accel kvm}" != "$ACC" ] && G=,gic-version=host
+  B="-machine virt$G -device ramfb -device qemu-xhci,id=x"
 fi
 [ -f /data/firmware.vars ] || { [ -n "$V" ] && cp "$V" /data/firmware.vars && chmod 600 /data/firmware.vars; }
 FW="-drive if=pflash,format=raw,readonly=on,file=$F"; [ -f /data/firmware.vars ] && FW="$FW -drive if=pflash,format=raw,file=/data/firmware.vars"
