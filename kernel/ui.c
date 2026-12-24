@@ -832,13 +832,15 @@ static void draw_win(Win *w, int act) {
 /* ================================================================ input */
 static void wake(void) { last_input = ticks; redraw = 1; }
 u32 ui_quiet(void) { return ticks - last_input; }
-static u32 handt; int person_since(u32 t) { return handt && ticks - handt < t; }
+/* a key is a person for certain; a pointer only when it moved at five different moments: a driver that comes back can twitch by itself */
+static u32 handt, ptrt[5]; int person_since(u32 t) { return (handt && ticks - handt < t) || (ptrt[4] && ticks - ptrt[4] < t); }
+static void moved(void) { if (ticks - ptrt[0] < 10) return; for (int i = 4; i; i--) ptrt[i] = ptrt[i - 1]; ptrt[0] = ticks | 1; }
 void ui_key(int k) {
     wake();
     if (!agent_input) { handt = ticks | 1; anet_person(); if (k == 27 && anet_esc()) return; }
     if (setup_on) { setup_key(k); return; }
     if (quick_on && k == 27) { quick_on = 0; return; }
-    if (k == K_SUPER) { launcher_set(!launcher_open); return; }
+    if (k == K_SUPER || k == K_F1) { launcher_set(!launcher_open); return; }
     if (launcher_open) {
         if (k == 27) launcher_set(0);
         else if (k == 8) { if (lql) lq[--lql] = 0; }
@@ -848,6 +850,7 @@ void ui_key(int k) {
     }
     if (k == (K_CTRL | K_LEFT) || k == (K_CTRL | K_RIGHT)) { ws_go(wspace + (k == (K_CTRL | K_RIGHT) ? 1 : -1)); return; }
     Win *f = win_focused();
+    if (k == K_F1 + 10 && f) { toggle_max(f); return; }                       /* F11 */
     if (f && apps[f->app].onkey) apps[f->app].onkey(f, k);
 }
 void ui_move(int x, int y) {
@@ -857,7 +860,7 @@ void ui_move(int x, int y) {
     if (y >= H) y = H - 1;
     if (x == mx && y == my) return;
     mx = x; my = y;
-    if (!agent_input) { handt = ticks | 1; anet_person(); }
+    if (!agent_input) { moved(); anet_person(); }
     redraw = 1;
     if (setup_on) return;
     if (!mb_down) gui_hover();

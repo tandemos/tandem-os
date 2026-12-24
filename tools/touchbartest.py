@@ -10,7 +10,7 @@ def ck(n,ok,*i):
 try:
     st=pt.wait_ready(90); c=agentctl.command; ex=lambda s:c("exec "+s)["result"]; print(st["screen"])
     print(ex("touchbar find")[:900])
-    ck("star refuses nonsense","no app" in ex("touchbar star banana")); ck("star set","is set" in ex("touchbar star notes")); ck("remembered","star=notes" in ex("cat /etc/touchbar"))
+    ex("touchbar apps"); ck("star refuses nonsense","no app" in ex("touchbar star banana")); ck("star set","is set" in ex("touchbar star notes")); ck("remembered","star=notes" in ex("cat /etc/touchbar"))
     ck("agent can't switch kernels","Only the keyboard" in ex("startkernel /Programs/fetch"))
     r=c("open touchbar"); ck("app opens",r.get("ok"),r)
     w=[x for x in c("windows")["result"] if x["app"]=="touchbar"][0]; time.sleep(.6); agentctl.screenshot(sys.argv[2]+"1.png")

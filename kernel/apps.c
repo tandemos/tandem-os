@@ -554,8 +554,10 @@ static void run_line(char *line) {
         else if (ac > 1 && !scmp(av[1], "wake") && (ac < 3 || scmp(av[2], "now"))) out("On a T2 MacBook the keyboard and trackpad hang on the same chip as the Touch Bar. This takes all three away from Apple's\ndriver for a moment. If they don't come back, the computer starts again by itself after 30 seconds. Save your work, then type:\n  touchbar wake now\n");
         else if (ac > 1 && !scmp(av[1], "wake")) { Sb s = {0}; tb_wake(&s); if (s.b) { out(s.b); hw_save(s.b, s.n); } kfree(s.b); }
         else if (ac > 1 && !scmp(av[1], "sleep")) { tb_sleep(); out("The Touch Bar is off, and the T2 is back with the firmware's driver.\n"); }
+        else if (ac > 1 && (!scmp(av[1], "keys") && ac > 2 ? 0 : !scmp(av[1], "fkeys") || !scmp(av[1], "apps"))) { tb_look(av[1][0] == 'f'); out(av[1][0] == 'f' ? "Function keys, like tiny-dfr.\n" : "Tandem's own buttons.\n"); }
+        else if (ac > 1 && !scmp(av[1], "config")) { if (tb_config() > 0) { win_open(app_find("notes"), "/etc/tiny-dfr/config.toml"); out("Change the keys and save: they follow at once.\n"); } }
         else if (ac > 2 && !scmp(av[1], "star")) out(tb_star(!scmp(av[2], "nothing") ? "" : av[2]) ? "The star button is set.\n" : "There's no app with that name.\n");
-        else out("touchbar star APP   what the star button opens, for example: touchbar star notes\ntouchbar find       looks for a MacBook's Touch Bar\ntouchbar wake       turns on the Touch Bar of a MacBook Pro with a T2 chip\ntouchbar sleep      turns it off again\n");
+        else out("touchbar fkeys | apps   function keys like tiny-dfr, or Tandem's own buttons\ntouchbar config         which keys: the same file as tiny-dfr's\ntouchbar star APP   what the star button opens, for example: touchbar star notes\ntouchbar find       looks for a MacBook's Touch Bar\ntouchbar wake       turns on the Touch Bar of a MacBook Pro with a T2 chip\ntouchbar sleep      turns it off again\n");
     } else if (!scmp(c, "startkernel") || !scmp(c, "startkernal")) {                                    /* for development: only by a person at this computer */
         int f = ac > 1 ? fs_resolve(av[1], *cwd) : -1;
         if ((osb || agent_input) && !agent_full) out("Only the keyboard of this computer can do that.\n");

@@ -286,14 +286,15 @@ static u32 backat;                         /* when it was given back: if nobody 
 #define LOCKED 3000                        /* 30 seconds */
 static u32 tookat;                         /* when we took the T2; 0 once keyboard and trackpad have both proved themselves */
 #define PROVE 2000                         /* 20 seconds */
-void tb_wake(Sb *o) { int was = t2on; heard = was ? heard : 0; if (!guard("Touch Bar", wake, o)) { live = 0; sb_add(o, "(something crashed here)\n"); }
+void tb_wake(Sb *o) { plat_watchdog(90); int was = t2on; heard = was ? heard : 0; if (!guard("Touch Bar", wake, o)) { live = 0; sb_add(o, "(something crashed here)\n"); }
     if (!live && regs_ok() && !(t2on && kbd)) { int ok = guard("Touch Bar", giveback, 0); t2on = 0; backat = ticks | 1; sb_fmt(o, "The T2 is back with Apple's driver%s, so the keyboard and trackpad should work again.\nPress a key now! If nothing answers in 30 seconds, this computer starts again by itself.\n", ok ? "" : " (not cleanly)"); }
     if (t2on && !was) { tookat = ticks | 1; sb_add(o, "NOW PRESS A KEY AND MOVE ON THE TRACKPAD. If either doesn't answer in 20 seconds, Apple's driver comes back.\n"); }
-    if (rawn) { sb_add(o, "first touch:"); for (int i = 0; i < rawn; i++) sb_fmt(o, " %02x", raw[i]); sb_add(o, "\n"); } }
+    if (rawn) { sb_add(o, "first touch:"); for (int i = 0; i < rawn; i++) sb_fmt(o, " %02x", raw[i]); sb_add(o, "\n"); }     if (!backat && !tookat) plat_watchdog(0); }
 static void tick(void *x) { (void)x; if (live) refresh(0); }
 static void poll(void *x) { (void)x; t2poll(); }
 void tb_tick(void) {                                                         /* from the main loop */
     static u32 last;
+    static u32 fed; if (backat || tookat) { if (!fed || ticks - fed > 100) { fed = ticks | 1; plat_watchdog(60); } } else if (fed) { fed = 0; plat_watchdog(0); }       /* should Tandem itself hang on the T2, the firmware starts the computer again */
     if (backat) {
         static int said; u32 gone = ticks - backat;
         if (person_since(gone)) { backat = 0; said = 0; toast("You're back", "The keyboard and trackpad answer"); }

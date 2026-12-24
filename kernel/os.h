@@ -100,6 +100,7 @@ void poweroff(void);
 #define K_RIGHT 0x104
 #define K_SUPER 0x110
 #define K_DEL 0x111
+#define K_F1 0x120                             /* to K_F1 + 11 */
 #define K_CTRL 0x200
 
 /* ---- gfx.c ---- */
@@ -307,7 +308,8 @@ int ed25519_ok(const u8 *pk, const u8 *sig, const u8 *m, u32 n);
 extern int agent_full;
 /* ---- power.c */
 extern int power_now; void power_tick(void); void power_core(void); int power_doze(void); void power_describe(char *b, int n); void power_cmd(int ac, char **av, void (*out)(const char *)); void ptr_pace(int *dx, int *dy, int mouse);
-u32 ui_quiet(void); int person_since(u32 t);       /* did a person (not an agent) use the keyboard or pointer in the last t ticks? */ int app_gaming(void); void plat_rate(int ms); int plat_guard(const char *what, void (*fn)(void *));       /* 0: it crashed, and was given up */ void ptr_describe(Sb *o);
+u32 ui_quiet(void); void plat_watchdog(int seconds);       /* the firmware restarts the computer when Tandem hangs that long; 0: off */
+int person_since(u32 t);       /* did a person (not an agent) use the keyboard or pointer in the last t ticks? */ int app_gaming(void); void plat_rate(int ms); int plat_guard(const char *what, void (*fn)(void *));       /* 0: it crashed, and was given up */ void ptr_describe(Sb *o);
 void anet_person(void); int anet_esc(void); int anet_full(char *who, int n); void anet_reopen(void); int anet_shut(void); int anet_trusted(void); void anet_forget(void);      /* agents that have taken over: agentnet.c */
 u8 *drive_file(const char *path, u32 *len, u32 max);  /* a file from the drive Tandem started from; max 0: only whether it is there */
 int cores(void); void cores_init(void); void spread(int n, void (*fn)(void *, int), void *arg);      /* the other processor cores (efi/cores.c) */
@@ -403,6 +405,7 @@ void tb_register(void);
 void tb_draw(int ox, int oy);
 void tb_press(int x);
 void tb_osd(void);
+int tb_look(int keys);       /* -1 only asks: function keys, or Tandem's own buttons */ int tb_config(void);
 int tb_star(const char *key);
 void tb_find(Sb *o, int keys);                             /* look for the real one; keys: ask it to show F-keys */
 void tb_wake(Sb *o);                                       /* power it up and draw on it */

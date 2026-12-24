@@ -90,6 +90,7 @@ u64 plat_ns(void) {                       /* monotonic nanoseconds */
     return c / cfreq * 1000000000ull + c % cfreq * 1000000000ull / cfreq;
 }
 void plat_poll(void) { update_ticks(); }
+void plat_watchdog(int s) { BS->SetWatchdogTimer((UINTN)s, 0x10000, 0, 0); }
 int plat_guard(const char *what, void (*fn)(void *)) { return guard(what, fn, 0); }
 void plat_rate(int ms) { static int now = 10; if (ms == now || !tick_ev) return; now = ms; BS->SetTimer(tick_ev, TimerPeriodic, (u64)ms * 10000); }       /* how often idle() comes back when nothing happens */
 void sleep_ticks(u32 n) {
@@ -211,6 +212,7 @@ int kb_get(void) {
         switch (sc) {
         case 1: return K_UP;
         case 2: return K_DOWN;
+        case 0x0C: case 0x0D: case 0x0E: case 0x0F: case 0x10: case 0x11: case 0x12: case 0x13: case 0x14: case 0x15: case 0x16: return K_F1 + sc - 0x0B;
         case 3: return K_RIGHT;
         case 4: return K_LEFT;
         case 8: return K_DEL;

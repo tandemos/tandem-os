@@ -138,7 +138,7 @@ int main(void) {
         check("waits 19 seconds", t2on); for (int i = 0; i < 30; i++) turn();
         check(!c ? "nothing answers: Apple's driver comes back" : c == 1 ? "only the keyboard: Apple's driver comes back" : "only the trackpad: Apple's driver comes back", apple && !t2on && !live);
     }
-    puts("== locked out?"); person = 0; boots = 0; for (int i = 0; i < 280; i++) turn(); check("gives you 28 seconds", !boots); for (int i = 0; i < 40; i++) turn(); check("nobody can type: starts again by itself", boots == 1); for (int i = 0; i < 400; i++) turn(); check("only once", boots == 1);
-    memset(scr, 0, sizeof scr); tint = 0; tb_wake(&o); for (int i = 0; i < 260; i++) turn(); check("given back again", !t2on); person = 1; turn(); person = 0; for (int i = 0; i < 400; i++) turn(); check("a key was pressed: no restart", boots == 1);
+    puts("== locked out?"); person = 0; boots = 0; for (int i = 0; i < 280; i++) turn(); check("gives you 28 seconds", !boots); check("the firmware watches too, in case Tandem hangs", dog == 60); for (int i = 0; i < 40; i++) turn(); check("nobody can type: starts again by itself", boots == 1); for (int i = 0; i < 400; i++) turn(); check("only once", boots == 1);
+    memset(scr, 0, sizeof scr); tint = 0; tb_wake(&o); for (int i = 0; i < 260; i++) turn(); check("given back again", !t2on); person = 1; turn(); person = 0; for (int i = 0; i < 400; i++) turn(); check("a key was pressed: no restart", boots == 1); check("and the firmware stops watching", !dog);
     printf("%d failed\n", bad); return bad > 0;
 }
