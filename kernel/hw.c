@@ -342,6 +342,15 @@ void kmain(void) {
 
 /* The 32-bit legacy kernel has no FPU setup, so it doesn't run WebAssembly apps (UEFI builds do). */
 void plat_load_apps(void) {}
+#include "efi/wifi.h"
+int wifi_ready(void) { return 0; }
+void wifi_joined(void) {}
+int wifi_built(void) { return 0; }
+int wifi_scan(void) { return 0; }
+int wifi_count(void) { return 0; }
+const Bss *wifi_net(int i) { (void)i; return 0; }
+int wifi_join(const char *n, int l, const char *p) { (void)n; (void)l; (void)p; return 0; }
+const char *wifi_why(void) { return "This simpler version of Tandem has no networking."; }
 /* no Guard here, so no root either (see cmd_root) */
 int guard_locked(int n) { (void)n; return 0; }
 int guard_new(const char *prog, int parent, const char *name) { (void)prog; (void)parent; (void)name; return 0; }

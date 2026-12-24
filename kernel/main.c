@@ -28,10 +28,8 @@ void tandem_main(void) {
 
     ui_init();
     disk_settings();
-    Win *t = win_open(0, 0);
-    win_open(4, 0);
-    if (t) win_focus(t);
-    toast("Agent bridge listening", "COM1 115200 - see Agent Bridge app");
+    me_load();
+    if (!me.done && sizeof(void *) == 8) setup_start();
     {
         char ev[200];
         fmt(ev, sizeof ev, "{\"event\":\"ready\",\"os\":\"Tandem OS " TANDEM_VERSION "\",\"boot\":\"%s\",\"screen\":[%d,%d]}",
@@ -54,6 +52,7 @@ void tandem_main(void) {
         anet_tick();
         disk_tick();
         upd_tick();
+        setup_tick();
         tb_tick();
         bat_tick();
         sched_run();

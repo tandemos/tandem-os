@@ -609,6 +609,13 @@ const char *wifi_why(void) { return why; }
 int hw_is(const char *model);
 static void saywhy(void (*out)(const char *)) { char b[200]; fmt(b, sizeof b, "Wi-Fi: %s.\n", why[0] ? why : "something went wrong"); out(b); }
 /* wifi: networks nearby. wifi 2 password: join the second one. wifi status, wifi save (a report for bugs) */
+int wifi_built(void) { static int k = -1; if (k < 0) { u32 n = 0; u8 *f = file_load("CHIP.TRX", &n); k = f != 0; kfree(f); } return k; }
+int wifi_ready(void) {                                                       /* for the setup assistant: on, or switch it on */
+    if (state == LOADED || state == ONLINE) return 1;
+    if (!hw_is("MacBookPro15,2")) { scpy(why, "Tandem's Wi-Fi only works on one MacBook Pro model so far. Use a cable.", sizeof why); return 0; }
+    return wifi_start();
+}
+void wifi_joined(void) { net_newcard(); }
 void wifi_cmd(int ac, char **av, const char *rest, void (*out)(const char *)) {
     char b[200];
     if (ac > 1 && (!scmp(av[1], "status") || !scmp(av[1], "save"))) {

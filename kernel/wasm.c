@@ -705,7 +705,7 @@ fail:
 /* Programs run on a stack of their own: the one the firmware gives us (often 128 KB) is too small for 300 calls inside each other and
  * a shader on top. */
 #define BIGSTACK (2u << 20)
-static u8 *big; static int onbig;
+static u8 *bigst; static int onbig;
 static void on_stack(void (*fn)(void *), void *arg, void *top) {
 #if defined(__x86_64__) && !defined(__APPLE__)
     __asm__ volatile("movq %%rsp, %%rbx\n\tmovq %[t], %%rsp\n\tsubq $32, %%rsp\n\tcallq *%[f]\n\tmovq %%rbx, %%rsp" : "+c"(arg) : [f] "r"(fn), [t] "r"(top)
@@ -724,8 +724,8 @@ static int wasm_call_(Vm *vm, const char *name, const u64 *args, int nargs, u64 
 static void callit(void *p) { Call *c = p; c->r = wasm_call_(c->vm, c->name, c->args, c->nargs, c->ret); }
 int wasm_call(Vm *vm, const char *name, const u64 *args, int nargs, u64 *ret) {
     Call c = {vm, name, args, nargs, -2, ret};
-    if (!big) big = kmalloc(BIGSTACK);
-    if (onbig || !big) callit(&c); else { onbig = 1; on_stack(callit, &c, (void *)(((uptr)big + BIGSTACK) & ~(uptr)63)); onbig = 0; }
+    if (!bigst) bigst = kmalloc(BIGSTACK);
+    if (onbig || !bigst) callit(&c); else { onbig = 1; on_stack(callit, &c, (void *)(((uptr)bigst + BIGSTACK) & ~(uptr)63)); onbig = 0; }
     return c.r;
 }
 static int wasm_call_(Vm *vm, const char *name, const u64 *args, int nargs, u64 *ret) {

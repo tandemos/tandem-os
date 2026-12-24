@@ -38,7 +38,9 @@ def ctl(app, i, fresh=True):
     if fresh:
         for w in c("windows")["result"]: c(f"close {w['id']}")
         c("open " + app); time.sleep(.6)
-    m = {int(m[0]): (int(m[1]) + int(m[3]) // 2, int(m[2]) + int(m[4]) // 2) for m in re.findall(r"control (\d+) at (\d+),(\d+) size (\d+)x(\d+)", c("read " + app)["result"])}
+    read = lambda: {int(m[0]): (int(m[1]) + int(m[3]) // 2, int(m[2]) + int(m[4]) // 2) for m in re.findall(r"control (\d+) at (\d+),(\d+) size (\d+)x(\d+)", c("read " + app)["result"])}
+    m = read()
+    if i not in m and 105 in m: c("click %d %d" % m[105]); time.sleep(.5); m = read()      # Settings > Updates
     return m[i]
 def status(): return sh("update").splitlines()[0]
 def wait(*words, t=150):

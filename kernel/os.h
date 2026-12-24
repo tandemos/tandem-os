@@ -112,6 +112,21 @@ void unclip(void);
 void clip_save(int *c);
 void clip_load(const int *c);
 u32 mix(u32 a, u32 b, int t);
+typedef struct { char name[24]; int dark, acc, done; } Profile;      /* acc: 0 the style's colour, 1-8 accents[] */
+extern Profile me; extern const u32 accents[8]; const char *accent_name(int i);
+void me_save(void); void me_load(void);
+extern int setup_on, quick_on;                        /* the first start; the panel behind the top right corner (setup.c) */
+void setup_start(void); void setup_end(int done); void setup_draw(void); void setup_tick(void); void setup_click(int x, int y); void setup_key(int k);
+void quick_draw(void); int quick_click(void);
+int root_has(void); void root_set(const char *pw);
+int wifi_ready(void); void wifi_joined(void); int wifi_built(void);
+extern int prop, night;                               /* text() in the interface font; draw light surfaces dark */
+void hero(int x, int y, const char *s, u32 c);         /* headlines: 54 and 22 pixels */
+int herow(const char *s);
+void head(int x, int y, const char *s, u32 c);
+int headw(const char *s);
+int textbw(const char *s);
+void glass(int x, int y, int w, int h, int r, u32 tint, int a);     /* frosted: the blurred wallpaper with a tint */
 void px(int x, int y, u32 c);
 void pxa(int x, int y, u32 c, int a);
 u32 getpx(int x, int y);
@@ -200,6 +215,7 @@ void fs_del(int n);
 /* ---- ui.c ---- */
 typedef struct { short x, y, w, h, id; } Hit;
 typedef struct Win {
+    u32 born;                    /* when it opened */
     int used, id, app, x, y, w, h, min, max, sx, sy, sw, sh, pid;
     int own;                /* dock entry + 1 when that isn't .app (a program's window), or 0 */
     char title[48];

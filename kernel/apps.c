@@ -280,6 +280,7 @@ static void pw_hash(const char *salt, const char *pw, char *hex) {
     char b[240]; fmt(b, sizeof b, "%s|%s", salt, pw); guard_hash((u8 *)b, (u32)slen(b), hex);
     for (int i = 0; i < ROUNDS; i++) { char c[240]; int n = 0; for (; n < 64; n++) c[n] = hex[n]; for (const char *q = b; *q && n < 239; q++) c[n++] = *q; guard_hash((u8 *)c, (u32)n, hex); }
 }
+int root_has(void) { int f = fs_resolve(PWFILE, 0); return f > 0 && fs[f].len >= 97; }
 static int pw_set(void) { int f = fs_resolve(PWFILE, 0); return f > 0 && fs[f].len >= 97; }
 static void pw_save(const char *pw) {
     char salt[33], hex[65], line[120]; u8 r[16]; rand_bytes(r, 16);
@@ -289,6 +290,7 @@ static void pw_save(const char *pw) {
     int f = fs_resolve(PWFILE, 0); if (f < 0) f = fs_new(d, "root", 0, 0);
     if (f > 0) fs_set(f, line, slen(line));
 }
+void root_set(const char *pw) { if (!agent_input && !pw_set()) { pw_save(pw); klog("root: a password was set"); } }
 static int pw_ok(const char *pw) {
     int f = fs_resolve(PWFILE, 0); char salt[33], hex[65]; int bad = 0;
     if (!pw_set()) return 0;
@@ -839,89 +841,7 @@ static void notes_key(Win *w, int k) {
     }
 }
 
-/* ================================================================ Settings */
-static void settings_draw(Win *w, int ox, int oy, int cw, int ch) {
-    (void)ch;
-    rect(ox, oy, cw, 52, 0xF7F3EE);
-    texts(ox + 20, oy + 12, "Settings", 0x2A2522, 2);
-    int y = oy + 66;
-    textb(ox + 20, y, "Desktop style", 0x2A2522);
-    y += 24;
-    for (int i = 0; i < 5; i++) {
-        int x = ox + 20 + i * 112, sel = style == i;
-        rrect(x, y, 102, 70, 8, sel ? accent() : 0xE6E1DA);
-        rrect(x + 3, y + 3, 96, 64, 6, 0x6C7A8C);
-        if (i == 0) { rect(x + 3, y + 3, 96, 6, 0x17141C); rrect(x + 26, y + 56, 50, 8, 3, 0x2A2433); }
-        if (i == 1) rect(x + 3, y + 3, 96, 7, 0x000000);
-        if (i == 2) rect(x + 3, y + 58, 96, 9, 0x1F2329);
-        if (i == 3) { rect(x + 3, y + 3, 96, 6, 0xF5F5F5); rrect(x + 26, y + 56, 50, 8, 3, 0xDDDDDD); }
-        if (i == 4) { rect(x + 3, y + 58, 96, 9, 0xEEEEEE); rect(x + 44, y + 60, 14, 5, 0x0067C0); }
-        rrect(x + 22, y + 18, 54, 30, 3, 0xFFFFFF);
-        textc(x + 51, y + 76, style_names[i], 0x2A2522);
-        addhit(w, x - ox, y - oy, 102, 92, 10 + i);
-    }
-    y += 104;
-    textb(ox + 20, y, "Wallpaper", 0x2A2522);
-    y += 24;
-    static const u32 wc[5][2] = {{0x0F1A33, 0xE8875F}, {0x0B3D91, 0x62A0EA}, {0x12141A, 0x3DAEE9}, {0x1E5FC8, 0x4E9A2F}, {0x23262E, 0x8A94A6}};
-    static const char *wn[5] = {"Dusk", "Lagoon", "Prism", "Meadow", "Slate"};
-    for (int i = 0; i < 5; i++) {
-        int x = ox + 20 + i * 112;
-        if (wallp == i) rrect(x - 3, y - 3, 108, 62, 9, accent());
-        int sv[4]; clip_save(sv);
-        clip(x, y, 102, 56);
-        grad(x, y, 102, 56, wc[i][0], wc[i][1]);
-        clip_load(sv);
-        textc(x + 51, y + 62, wn[i], 0x2A2522);
-        addhit(w, x - ox, y - oy, 102, 78, 20 + i);
-    }
-    y += 92;
-    textb(ox + 20, y, "Apps run on", 0x2A2522);
-    if (boot_mode) {
-        text(ox + 140, y, boot_mode == 1 ? "TK native via tinit (single-kernel boot)" : "Mach/XNU via launchd (single-kernel boot)", 0x8A8178);
-    } else {
-        button(w, ox, oy, 140, y - 6 - oy, 200, "Mach/XNU via launchd", 30, app_runtime == 1);
-        button(w, ox, oy, 350, y - 6 - oy, 180, "TK native via tinit", 31, app_runtime == 0);
-    }
-    y += 40;
-    textb(ox + 20, y, "Clawd", 0x2A2522);
-    button(w, ox, oy, 140, y - 6 - oy, 90, clawd_on ? "Shown" : "Hidden", 40, clawd_on);
-    button(w, ox, oy, 240, y - 6 - oy, 100, "Pet Clawd", 41, 0);
-    y += 40;
-    textb(ox + 20, y, "Agent control", 0x2A2522);
-    char b[120];
-    fmt(b, sizeof b, "COM1 serial, 115200 8N1  \xFA  %u commands received", agent_cmds);
-    text(ox + 140, y, b, 0x5C544C);
-    y += 34;
-    textb(ox + 20, y, "Network", 0x2A2522);
-    char ip[16];
-    int on = net_online(ip);
-    fmt(b, sizeof b, on == 1 ? "online as %s" : on ? "no network card or cable" : "connecting...", ip);
-    text(ox + 140, y, b, 0x5C544C);
-    if (on >= 0) button(w, ox, oy, 420, y - 6 - oy, 100, "Reconnect", 50, 0);
-    y += 34;
-    textb(ox + 20, y, "Updates", 0x2A2522);
-    upd_describe(b, sizeof b);
-    textn(ox + 140, y, b, 38, upd_ready() ? 0x1F6B3A : 0x5C544C);
-    button(w, ox, oy, 460, y - 6 - oy, 110, upd_label(), 60, upd_ready());
-    y += 26;
-    text(ox + 140, y, "You have " TANDEM_VERSION ". Ask GitHub every day:", 0x8A8178);
-    button(w, ox, oy, 460, y - 2 - oy, 110, upd_auto ? "On" : "Off", 61, upd_auto);
-}
-static void settings_click(Win *w, int x, int y) {
-    int id = hitat(w, x, y);
-    if (id >= 10 && id < 15) set_style(id - 10);
-    else if (id >= 20 && id < 25) set_wall(id - 20);
-    else if (id == 30 || id == 31) {
-        app_runtime = id == 30;
-        toast("Apps run on", app_runtime ? "Mach/XNU personality via launchd" : "TK native personality via tinit");
-    } else if (id == 50) { char e[80]; net_config("dhcp", e, sizeof e); }
-    else if (id == 40) clawd_on = !clawd_on;
-    else if (id == 60) upd_press();
-    else if (id == 61) upd_auto = !upd_auto;
-    else if (id == 41) clawd_pet();
-    redraw = 1;
-}
+void settings_open(Win *w, const char *arg); void settings_draw(Win *w, int ox, int oy, int cw, int ch); void settings_click(Win *w, int x, int y);     /* setup.c */
 
 /* ================================================================ Activity Monitor */
 typedef struct { int sel; } Am;
@@ -1123,22 +1043,16 @@ static void sk_drag(Win *w, int x, int y) { if (hitat(w, x, y) == 2) sk_paint(w,
 
 /* ================================================================ About */
 static void about_draw(Win *w, int ox, int oy, int cw, int ch) {
-    (void)w; (void)ch;
-    grad(ox, oy, cw, 150, 0x2A1F33, 0xD97757);
-    draw_logo(ox + cw / 2 - 40, oy + 22, 80, 0xFFFFFF, 0xF6C8B4);
-    draw_clawd(ox + cw - 76, oy + 104, 4, (ticks / 30) & 1, 0, 0);
-    texts(ox + cw / 2 - 9 * 12, oy + 166, "Tandem OS", 0x2A2522, 3);
-    textc(ox + cw / 2, oy + 218, "Version " TANDEM_VERSION " \"Clawd\"  \xFA  independent, not based on Linux", 0x8A8178);
-    char b[8][96];
-    fmt(b[0], 96, "Kernels      %s", boot_mode == 0 ? "TK native + Mach/XNU personality" : boot_mode == 1 ? "TK native" : "Mach/XNU personality");
-    fmt(b[1], 96, "Init         %s", boot_mode == 0 ? "tinit (TK) + launchd (Mach)" : boot_mode == 1 ? "tinit" : "launchd");
-    fmt(b[2], 96, "Platform     %s, %dx%d", plat_name(), W, H);
-    fmt(b[3], 96, "Processor    %s", cpu_brand);
-    fmt(b[4], 96, "Memory       %u MiB", mem_total >> 20);
-    fmt(b[5], 96, "Desktop      %s style", style_names[style]);
-    fmt(b[6], 96, "Agents       COM1 JSON protocol, MCP server in tools/");
-    fmt(b[7], 96, "Companion    Clawd (%s)", clawd_mood());
-    for (int i = 0; i < 8; i++) text(ox + 40, oy + 252 + i * 20, b[i], 0x2A2522);
+    (void)w; char v[8][100]; int nt = night;
+    static const char *const k[8] = {"Kernels", "Init", "Platform", "Processor", "Graphics", "Memory", "Screen", "Clawd"};
+    night = 0; grad(ox, oy, cw, 132, mix(0x1C1430, accent(), 150), accent());
+    draw_logo(ox + 34, oy + 32, 66, 0xFFFFFF, mix(0xFFFFFF, accent(), 120));
+    hero(ox + 124, oy + 22, "Tandem", 0xFFFFFF); text(ox + 128, oy + 92, "Version " TANDEM_VERSION ", built from scratch", 0xFFFFFF); draw_clawd(ox + cw - 80, oy + 96, 4, 0, 0, 0); night = nt;
+    fmt(v[0], 100, "%s%s%s", has_pers(PERS_TK) ? "TK native" : "", boot_mode ? "" : " and ", has_pers(PERS_MACH) ? "Mach/XNU personality" : "");
+    fmt(v[1], 100, "%s%s%s", has_pers(PERS_TK) ? "tinit" : "", boot_mode ? "" : " and ", has_pers(PERS_MACH) ? "launchd" : ""); fmt(v[2], 100, "%s", plat_name()); fmt(v[3], 100, "%s", cpu_brand);
+    scpy(v[4], "Drawn by the processor", 100); fmt(v[5], 100, "%u MB", mem_total >> 20); fmt(v[6], 100, "%d x %d, %s style", W, H, style_names[style]); fmt(v[7], 100, "%s", clawd_mood());
+    for (int i = 0; i < 8; i++) { int y = oy + 152 + i * 27; if (y > oy + ch - 40) break; textb(ox + 34, y, k[i], 0x6A6372); text(ox + 140, y, v[i], 0x241F2B); }
+    text(ox + 34, oy + ch - 30, "Free and open source. Not based on Linux.", 0x8A8494);
 }
 
 /* ================================================================ text dump for agents */
@@ -1170,10 +1084,10 @@ App apps[MAXAPPS] = {
     {"terminal", "Terminal", 0x2B2D3A, 780, 470, term_open, term_draw, 0, 0, term_key, term_close},
     {"files", "Files", 0x3D8BFD, 700, 440, files_open, files_draw, files_click, 0, 0, 0},
     {"notes", "Notes", 0xF5B83D, 620, 460, notes_open, notes_draw, notes_click, 0, notes_key, notes_close},
-    {"settings", "Settings", 0x7A7F8C, 600, 596, 0, settings_draw, settings_click, 0, 0, 0},
+    {"settings", "Settings", 0x7A7F8C, 760, 500, settings_open, settings_draw, settings_click, 0, 0, 0},
     {"activity", "Activity Monitor", 0x30A46C, 720, 480, act_open, act_draw, act_click, 0, 0, 0},
     {"agent", "Agent Bridge", 0x3E63DD, 660, 500, 0, agent_draw, agent_click, 0, 0, 0},
     {"sketch", "Sketch", 0xD97757, 380, 310, sk_open, sk_draw, sk_click, sk_drag, 0, 0},
-    {"about", "About Tandem", 0x2A1F33, 520, 430, 0, about_draw, 0, 0, 0, 0},
+    {"about", "About Tandem", 0x2A1F33, 560, 440, 0, about_draw, 0, 0, 0, 0},
 };
 int napps = 8;

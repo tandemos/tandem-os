@@ -64,20 +64,40 @@ u32 mix(u32 a, u32 b, int t) {
     u32 g = (((a & 0xFF00) * t + (b & 0xFF00) * (255 - t)) >> 8) & 0xFF00;
     return rb | g;
 }
-void px(int x, int y, u32 c) { if (x >= cx0 && x < cx1 && y >= cy0 && y < cy1) bb[y * W + x] = c; }
+/* ---- dark mode. Apps draw in light colours; while `night` is set, light surfaces turn dark and dark letters turn light on their way to
+ * the screen. Strong colours and surfaces that are dark already stay as they are. */
+int night;
+static u32 surf(u32 c) {
+    int r = (int)(c >> 16 & 255), g = (int)(c >> 8 & 255), b = (int)(c & 255), hi = r > g ? r > b ? r : b : g > b ? g : b, lo = r < g ? r < b ? r : b : g < b ? g : b, l = (r * 3 + g * 6 + b) / 10;
+    if (l < 90 || hi - lo > 60) return c;
+    int n = 285 - l; if (n < 27) n = 27;
+    r = n + (r - l) / 2; g = n + (g - l) / 2; b = n + (b - l) / 2 + 3;
+    return (u32)(r < 0 ? 0 : r) << 16 | (u32)(g < 0 ? 0 : g) << 8 | (u32)(b < 0 ? 0 : b > 255 ? 255 : b);
+}
+static u32 inkc(u32 c) {
+    int r = (int)(c >> 16 & 255), g = (int)(c >> 8 & 255), b = (int)(c & 255), hi = r > g ? r > b ? r : b : g > b ? g : b, lo = r < g ? r < b ? r : b : g < b ? g : b, l = (r * 3 + g * 6 + b) / 10;
+    if (l > 165) return c;
+    if (hi - lo > 60) return mix(0xFFFFFF, c, l < 110 ? 130 : 60);
+    int n = 282 - l; if (n > 240) n = 240; return (u32)n << 16 | (u32)n << 8 | (u32)(n + 4 > 255 ? 255 : n + 4);
+}
+#define SURF(c) (night ? surf(c) : (c))
+void px(int x, int y, u32 c) { if (x >= cx0 && x < cx1 && y >= cy0 && y < cy1) bb[y * W + x] = SURF(c); }
+static void pxr(int x, int y, u32 c, int a) { if (a > 0 && x >= cx0 && x < cx1 && y >= cy0 && y < cy1) bb[y * W + x] = mix(c, bb[y * W + x], a); }
 void pxa(int x, int y, u32 c, int a) {
+    c = SURF(c);
     if (x >= cx0 && x < cx1 && y >= cy0 && y < cy1) bb[y * W + x] = mix(c, bb[y * W + x], a);
 }
 u32 getpx(int x, int y) { return (x >= 0 && x < W && y >= 0 && y < H) ? bb[y * W + x] : 0; }
-void hline(int x, int y, int w, u32 c) {
+static void hraw(int x, int y, int w, u32 c) {
     if (y < cy0 || y >= cy1) return;
     int x1 = x + w;
     if (x < cx0) x = cx0;
     if (x1 > cx1) x1 = cx1;
     if (x1 > x) memset32(bb + y * W + x, c, x1 - x);
 }
-static void hlinea(int x, int y, int w, u32 c, int a) {
-    if (a >= 255) { hline(x, y, w, c); return; }
+void hline(int x, int y, int w, u32 c) { hraw(x, y, w, SURF(c)); }
+static void hlinear(int x, int y, int w, u32 c, int a) {
+    if (a >= 255) { hraw(x, y, w, c); return; }
     if (y < cy0 || y >= cy1 || a <= 0) return;
     int x1 = x + w;
     if (x < cx0) x = cx0;
@@ -85,6 +105,7 @@ static void hlinea(int x, int y, int w, u32 c, int a) {
     u32 *p = bb + y * W;
     for (int i = x; i < x1; i++) p[i] = mix(c, p[i], a);
 }
+static void hlinea(int x, int y, int w, u32 c, int a) { hlinear(x, y, w, SURF(c), a); }
 void rect(int x, int y, int w, int h, u32 c) { for (int j = 0; j < h; j++) hline(x, y + j, w, c); }
 void recta(int x, int y, int w, int h, u32 c, int a) { for (int j = 0; j < h; j++) hlinea(x, y + j, w, c, a); }
 void frame(int x, int y, int w, int h, u32 c) {
@@ -110,28 +131,41 @@ void rrecta(int x, int y, int w, int h, int r, u32 c, int a) {
     if (r * 2 > h) r = h / 2;
     if (r * 2 > w) r = w / 2;
     if (r < 0) r = 0;
+    c = SURF(c);
     for (int j = 0; j < h; j++) {
-        int in = 0;
-        if (j < r) in = rinset(r, j);
-        else if (j >= h - r) in = rinset(r, h - 1 - j);
-        hlinea(x + in, y + j, w - 2 * in, c, a);
+        int k = j < r ? j : j >= h - r ? h - 1 - j : -1;
+        if (k < 0) { hlinear(x, y + j, w, c, a); continue; }
+        int d = 2 * (r - k) - 1, in16 = r * 16 - isqrt((4 * r * r - d * d) * 64);      /* where the curve starts, in 16ths of a pixel */
+        int in = in16 >> 4, f = in16 & 15;
+        hlinear(x + in + 1, y + j, w - 2 * in - 2, c, a);
+        pxr(x + in, y + j, c, a * (16 - f) / 16); if (w - 1 - in != in) pxr(x + w - 1 - in, y + j, c, a * (16 - f) / 16);
+        if (in > 0 && f < 4 && k < r / 3) { pxr(x + in - 1, y + j, c, a * (4 - f) / 24); pxr(x + w - in, y + j, c, a * (4 - f) / 24); }
     }
 }
 void rrect(int x, int y, int w, int h, int r, u32 c) { rrecta(x, y, w, h, r, c, 255); }
-/* soft drop shadow: blends only the strips outside the (x,y,w,h) box */
+/* a soft shadow, a little below: darkest at the edge and fading over 22 pixels, round at the corners. Only around the box: what is inside gets drawn over */
 void shadow(int x, int y, int w, int h, int r, int strength) {
-    for (int i = 1; i <= 8; i++) {
-        int a = strength * (9 - i) / 9;
-        int x0 = x - i, y0 = y - i + 4, w0 = w + 2 * i, h0 = h + 2 * i;
-        hlinea(x0 + r, y0, w0 - 2 * r, 0, a);
-        hlinea(x0 + r, y0 + h0 - 1, w0 - 2 * r, 0, a);
-        for (int j = y0 + 1; j < y0 + h0 - 1; j++) { pxa(x0, j, 0, a); pxa(x0 + w0 - 1, j, 0, a); }
+    enum { N = 22 }; y += 5; if (r < 4) r = 4;
+    for (int j = -N; j < h + N; j++) {
+        int Y = y + j; if (Y < cy0 || Y >= cy1) continue;
+        int dy = j < r ? r - j : j >= h - r ? j - (h - r) + 1 : 0;           /* how far into the rounded part, or beyond it */
+        for (int side = 0; side < 2; side++) for (int i = -N; i < (dy ? r : 0); i++) {
+            int dx = i < r ? r - i : 0, d = isqrt((dx * dx + dy * dy) * 16) - r * 4; if (d < 0) d = 0; if (d >= N * 4) continue;
+            int f = N * 4 - d; pxr(side ? x + w - 1 - i : x + i, Y, 0, strength * f / (N * 4) * f / (N * 4));
+        }
+        if (dy) { int d = dy - r; if (d < 0) d = 0; if (d < N) { int f = N - d; hlinear(x + r, Y, w - 2 * r, 0, strength * f / N * f / N); } }
     }
 }
 void circ(int cx, int cy, int r, u32 c, int a) {
+    c = SURF(c);
+    if (r < 2) { for (int dy = -r; dy <= r; dy++) { int hw = isqrt(r * r - dy * dy); hlinear(cx - hw, cy + dy, 2 * hw + 1, c, a); } return; }
+    if (r > 1400) return;
+    int R = r * 16 + 7;                                                      /* the edge lies between pixels: in 16ths */
     for (int dy = -r; dy <= r; dy++) {
-        int hw = isqrt(r * r - dy * dy);
-        hlinea(cx - hw, cy + dy, 2 * hw + 1, c, a);
+        int hw = isqrt(R * R - dy * dy * 256), i = hw >> 4, f = hw & 15;     /* covers cx - hw/16 .. cx + hw/16 around the middle of a pixel */
+        int whole = f >= 8 ? i : i - 1, part = f >= 8 ? f - 8 : f + 8;
+        if (whole >= 0) hlinear(cx - whole, cy + dy, 2 * whole + 1, c, a);
+        pxr(cx - whole - 1, cy + dy, c, a * part / 16); if (whole + 1) pxr(cx + whole + 1, cy + dy, c, a * part / 16);
     }
 }
 void ring(int cx, int cy, int r, int t, u32 c) {
@@ -175,7 +209,41 @@ static void soft(int x, int y, const u8 *g, int w, int h, u32 c) {
     }
 }
 static int bold;
+/* The interface has a font with letters of different widths; programs and the Terminal keep the one where all are equally wide. */
+typedef struct { u8 up, h, sub; const u16 *adv; const u8 *w; const u32 *off; const u8 *ink; } Face;
+int prop;                                                                    /* text() uses the interface font */
+#if __SIZEOF_POINTER__ == 8
+#include "uifont.h"
+static int fwidth(const Face *f, const char *s) { int n = 0; for (; *s; s++) { if (*s == 1) { if (s[1]) s++; continue; } u8 c = (u8)*s; n += c >= 32 && c < 127 ? f->adv[c - 32] : 512; } return (n + 32) >> 6; }
+static void fdraw(const Face *f, int x, int base, const char *s, u32 c) {
+    int p = x * 64;
+    for (; *s; s++) {
+        u8 k = (u8)*s; if (k == 1) { if (s[1]) s++; continue; }
+        if (k < 32 || k >= 127) { char b[2] = {(char)k, 0}; int sv = prop; prop = 0; texts(p >> 6, base - 12, b, c, 1); prop = sv; p += 512; continue; }
+        k -= 32; int q = (p & 63) * f->sub >> 6;
+        if (k) soft((p >> 6) - 1, base - f->up, f->ink + f->off[k * f->sub + q], f->w[k], f->h, c);
+        p += f->adv[k];
+    }
+}
+void hero(int x, int y, const char *s, u32 c) { fdraw(&f54, x, y + 52, s, night ? inkc(c) : c); }
+int herow(const char *s) { return fwidth(&f54, s); }
+void head(int x, int y, const char *s, u32 c) { fdraw(&f22, x, y + 21, s, night ? inkc(c) : c); }
+int headw(const char *s) { return fwidth(&f22, s); }
+#else
+void hero(int x, int y, const char *s, u32 c) { texts(x, y + 14, s, c, 2); }
+int herow(const char *s) { return textw(s) * 2; }
+void head(int x, int y, const char *s, u32 c) { textb(x, y + 6, s, c); }
+int headw(const char *s) { return textw(s); }
+#endif
+static void texts_(int x, int y, const char *s, u32 c, int sc);
 void texts(int x, int y, const char *s, u32 c, int sc) {
+#if __SIZEOF_POINTER__ == 8
+    if (prop && sc == 1) { fdraw(bold ? &f15b : &f15, x, y + 13, s, night ? inkc(c) : c); return; }
+    if (prop && sc == 2) { fdraw(&f22, x, y + 24, s, night ? inkc(c) : c); return; }
+#endif
+    { int nt = night; if (nt) c = inkc(c); night = 0; texts_(x, y, s, c, sc); night = nt; }
+}
+static void texts_(int x, int y, const char *s, u32 c, int sc) {
     for (; *s; s++) {
         u8 ch = *s;
         if (ch == 1) { if (s[1]) s++; continue; }
@@ -211,7 +279,16 @@ void textn(int x, int y, const char *s, int n, u32 c) {
     b[i] = 0;
     text(x, y, b, c);
 }
+int textbw(const char *s) {
+#if __SIZEOF_POINTER__ == 8
+    if (prop) return fwidth(&f15b, s);
+#endif
+    return textw(s);
+}
 int textw(const char *s) {
+#if __SIZEOF_POINTER__ == 8
+    if (prop) return fwidth(&f15, s);
+#endif
     int n = 0;
     for (; *s; s++) { if (*s == 1) { if (s[1]) s++; continue; } n++; }
     return n * 8;
@@ -253,6 +330,33 @@ static void cloud(int x, int y, int s) {
     circ(x + s, y - s / 2, s * 5 / 4, 0xFFFFFF, 210);
     circ(x + s * 2 + s / 2, y, s, 0xFFFFFF, 210);
     rect(x, y, s * 5 / 2, s, 0xFFFFFF);
+}
+
+/* ---- frosted glass: a blurred copy of the wallpaper, a sixteenth of its size, made whenever the wallpaper changes */
+static u32 *fog; static int fw, fh;
+static void blur_wall(void) {
+    int nw = W / 16 + 2, nh = H / 16 + 2;
+    if (!fog || fw != nw || fh != nh) { kfree(fog); fog = kmalloc((u32)(nw * nh * 4)); fw = nw; fh = nh; }
+    if (!fog) return;
+    for (int y = 0; y < fh; y++) for (int x = 0; x < fw; x++) {
+        u32 r = 0, g = 0, b = 0, n = 0;
+        for (int j = 0; j < 40; j += 5) for (int i = 0; i < 40; i += 5) { int X = x * 16 - 20 + i, Y = y * 16 - 20 + j; if (X < 0) X = 0; if (Y < 0) Y = 0; if (X >= W) X = W - 1; if (Y >= H) Y = H - 1; u32 c = wallbuf[Y * W + X]; r += c >> 16 & 255; g += c >> 8 & 255; b += c & 255; n++; }
+        fog[y * fw + x] = r / n << 16 | g / n << 8 | b / n;
+    }
+}
+static u32 fogat(int x, int y) {
+    int i = x >> 4, j = y >> 4, a = (x & 15) * 17, b = (y & 15) * 17; if (i > fw - 2) i = fw - 2; if (j > fh - 2) j = fh - 2;
+    const u32 *p = fog + j * fw + i; return mix(mix(p[fw + 1], p[fw], a), mix(p[1], p[0], a), b);
+}
+void glass(int x, int y, int w, int h, int r, u32 tint, int a) {            /* tint: how the glass is coloured, a: how much (0-255) */
+    if (!fog) { rrecta(x, y, w, h, r, tint, 235); return; }
+    if (r * 2 > h) r = h / 2;
+    for (int j = 0; j < h; j++) {
+        int k = j < r ? j : j >= h - r ? h - 1 - j : -1, in16 = 0, Y = y + j; if (Y < cy0 || Y >= cy1) continue;
+        if (k >= 0 && r) { int d = 2 * (r - k) - 1; in16 = r * 16 - isqrt((4 * r * r - d * d) * 64); }
+        int in = in16 >> 4, f = in16 & 15;
+        for (int X = x + in; X < x + w - in; X++) { if (X < cx0 || X >= cx1) continue; u32 c = mix(tint, fogat(X, Y), a); if (f && (X == x + in || X == x + w - in - 1)) c = mix(c, bb[Y * W + X], 255 * (16 - f) / 16); bb[Y * W + X] = c; }
+    }
 }
 
 /* Wallpapers: 0 Dusk (Tandem), 1 Lagoon (GNOME-ish), 2 Prism (KDE-ish), 3 Meadow (Windows-ish), 4 Slate (Mac-ish) */
@@ -311,5 +415,6 @@ void wall_render(int n) {
         for (int i = 0; i < 90; i++) pxa(wr() % W, wr() % (H / 3), 0xFFFFFF, 160);
     }
     memcpy32(wallbuf, bb, W * H);
+    blur_wall();
 }
 void wall_blit(void) { memcpy32(bb, wallbuf, W * H); }

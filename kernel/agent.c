@@ -243,6 +243,10 @@ void agent_exec(const char *ln, Sb *o) {
         ok_str(o, launcher_open ? "open" : "closed");
         return;
     }
+    if (!scmp(cmd, "setup")) {                                                /* setup skip: for tests and machines nobody sits at. It chooses nothing */
+        if (!scmp(a, "skip")) { if (setup_on) setup_end(0); ok_str(o, "done"); } else if (!scmp(a, "start")) { setup_start(); ok_str(o, "started"); } else err(o, "setup skip|start");
+        return;
+    }
     if (!scmp(cmd, "style")) {
         for (int s = 0; s < 5; s++) if (sieq(a, style_names[s])) { set_style(s); ok_str(o, style_names[s]); return; }
         err(o, "styles: Tandem GNOME KDE Mac Windows");

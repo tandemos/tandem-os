@@ -21,7 +21,7 @@ class Qmp:
     def btn(self, down): self.cmd("input-send-event", events=[{"type": "btn", "data": {"button": "left", "down": down}}])
 
 def pos(): return agentctl.command("state")["result"]["mouse"]
-def wait_ready(t=60):
+def wait_ready(t=60, skip=True):
     """Listen only: anything sent while the firmware boots would be typed into its boot menu."""
     e = time.time() + t; buf = b""; s = None
     while time.time() < e and not s:
@@ -41,6 +41,7 @@ def wait_ready(t=60):
         if b'"event":"ready"' in buf:
             s.close(); time.sleep(0.3)
             sys.stdout.write("".join(l + "\n" for l in buf.decode("latin-1").splitlines() if "UEFI-hosted" in l or "input:" in l))
+            if skip: agentctl.command("setup skip"); time.sleep(0.2)       # nobody is there to answer the setup assistant
             return agentctl.command("state")["result"]
     sys.stdout.write(buf.decode("latin-1")[-2500:])
     raise SystemExit("Tandem never reached the desktop")
