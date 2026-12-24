@@ -1,7 +1,7 @@
 /* Tandem OS - Wi-Fi (kernel/efi/wifi.c) */
 #pragma once
 #define WIFI_MAX 40
-typedef struct { char name[33]; u8 bssid[6]; int len, rssi, chan, five, locked, wpa2, wpa3; } Bss;        /* wpa2, wpa3: which of them the network offers, maybe both */
+typedef struct { char name[33]; u8 bssid[6]; int len, rssi, chan, five, locked, wpa2, wpa3; u32 akm, caps; } Bss;        /* wpa2, wpa3: which of them the network offers, maybe both */
 int wifi_start(void);                                       /* load the chip's program; 1 when it answers */
 int wifi_scan(void);
 int wifi_count(void);

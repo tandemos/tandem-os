@@ -337,7 +337,7 @@ static void post_rx(u32 i) {
 }
 
 /* ---------------------------------------------------------------- what the chip tells us */
-static int rsn_ok(const u8 *ie, u32 n, int *wpa3) {                          /* 1 when WPA2 with a password is offered */
+static int rsn_ok(const u8 *ie, u32 n, int *wpa3, u32 *akm, u32 *caps) {                          /* 1 when WPA2 with a password is offered */
     for (u32 i = 0; i + 2 <= n && i + 2 + ie[i + 1] <= n; i += 2 + ie[i + 1]) {
         if (ie[i] != 48) continue;
         const u8 *p = ie + i + 2; u32 l = ie[i + 1], k = 6;
@@ -345,7 +345,8 @@ static int rsn_ok(const u8 *ie, u32 n, int *wpa3) {                          /* 
         k += 2 + g16l(p + k) * 4;
         if (k + 2 > l) return 1;
         u32 c = g16l(p + k); k += 2; int psk = 0, sae = 0;
-        for (; c && k + 4 <= l; c--, k += 4) if (p[k] == 0 && p[k + 1] == 0x0F && p[k + 2] == 0xAC) { psk |= p[k + 3] == 2; sae |= p[k + 3] == 8; }
+        for (; c && k + 4 <= l; c--, k += 4) if (p[k] == 0 && p[k + 1] == 0x0F && p[k + 2] == 0xAC) { psk |= p[k + 3] == 2; sae |= p[k + 3] == 8; if (p[k + 3] < 32) *akm |= 1u << p[k + 3]; }
+        if (k + 2 <= l) *caps = g16l(p + k);
         *wpa3 = sae; return psk;
     }
     return 0;
@@ -360,7 +361,7 @@ static void found(const u8 *b, u32 n) {
     x.chan = b[88] ? b[88] : (int)(cs & 255); x.five = (cs & 0xC000) == 0xC000;
     x.locked = (b[16] & 0x10) != 0;
     int w3 = 0;
-    if (io_ >= 124 && il < 4096 && io_ + il <= n) { x.wpa2 = rsn_ok(b + io_, il, &w3); x.wpa3 = w3; }
+    if (io_ >= 124 && il < 4096 && io_ + il <= n) { x.wpa2 = rsn_ok(b + io_, il, &w3, &x.akm, &x.caps); x.wpa3 = w3; }
     if (!x.len) return;                                                      /* hidden */
     for (int i = 0; i < nnet; i++) if (net_[i].len == x.len && !memcmp(net_[i].name, x.name, (size_t)x.len)) { if (x.rssi > net_[i].rssi) net_[i] = x; return; }
     if (nnet < WIFI_MAX) net_[nnet++] = x;
@@ -525,9 +526,18 @@ int wifi_join(const char *name, int nl, const char *pass, int want3) {
         int ok = ask(268, b, sae ? 132 : 68, 0); memset(b, 0, sizeof b); memset(dma + o_io, 0, 140);    /* the chip does the rest: SAE for WPA3, then the keys */
         if (!ok) { state = LOADED; return fail("the chip refuses the password (%d)", rstat); }
     } else setn("sup_wpa", 0);
-    memset(b, 0, sizeof b); p32(b, (u32)nl); memcpy(b + 4, name, (size_t)nl);
-    if (!ask(26, b, 36, 0)) { state = LOADED; return fail("the chip won't join (%d)", rstat); }
-    for (int i = 0; i < 1500 && !joinfail && !(linked && (keyed || !pl)) && state != DEAD; i++) { ms(10); wifi_poll(); }
+    Bss c; int have = w != 0; if (have) c = *w;                              /* the list may change meanwhile */
+    for (int again = 0; again < 2; again++) {
+        memset(b, 0, sizeof b); p32(b, (u32)nl); memcpy(b + 4, name, (size_t)nl);
+        if (again) {                                                         /* some 5 GHz channels are shared with radars: there the chip may only listen, and can miss a network. Say exactly where it is */
+            klog("wifi: trying again, on channel %d", c.chan); mark('R', (u32)c.chan, 0, 0, 0);
+            joinfail = keyed = linked = authfail = 0; setc(258, 250);
+            memcpy(b + 36, c.bssid, 6); p32(b + 44, 1); p16l(b + 48, (c.five ? 0xD000u : 0x1000u) | (u32)c.chan);
+        }
+        if (!ask(26, b, again ? 50 : 36, 0)) { state = LOADED; return fail("the chip won't join (%d)", rstat); }
+        for (int i = 0; i < 1500 && !joinfail && !(linked && (keyed || !pl)) && state != DEAD; i++) { ms(10); wifi_poll(); }
+        if (!have || !c.chan || linked || authfail || state == DEAD || (joinfail && joinfail != 3)) break;
+    }
     if (state == DEAD) return 0;
     if (!linked || (pl && !keyed)) {
         int j = joinfail; state = LOADED; ask(52, 0, 0, 8);
@@ -686,8 +696,9 @@ void wifi_describe(Sb *o) {
     if (share) sb_fmt(o, "messages version %u, flags %x, indexes in %s\n", sflags & 255, sflags, idxsz ? "our memory" : "its memory");
     if (fwver[0]) sb_fmt(o, "%s\nWPA3: %s\n", fwver, can3 > 0 ? "the chip's program can do it" : can3 ? "not asked yet" : "the chip's program can't do it");
     if (trailn) sb_fmt(o, "what happened:");
-    for (int i = 0; i < trailn; i++) if (trail[i].what == 'Q') sb_fmt(o, " Q%u%s%d", trail[i].a << 8 | trail[i].b, trail[i].c ? "-silent" : "=", trail[i].d); else if (trail[i].what == 'F') sb_fmt(o, " F%u", trail[i].a); else sb_fmt(o, " E%u/%u/%u/%x", trail[i].a, trail[i].b, trail[i].c, (u32)trail[i].d);
+    for (int i = 0; i < trailn; i++) if (trail[i].what == 'Q') sb_fmt(o, " Q%u%s%d", trail[i].a << 8 | trail[i].b, trail[i].c ? "-silent" : "=", trail[i].d); else if (trail[i].what == 'F' || trail[i].what == 'R') sb_fmt(o, " %c%u", trail[i].what, trail[i].a); else sb_fmt(o, " E%u/%u/%u/%x", trail[i].a, trail[i].b, trail[i].c, (u32)trail[i].d);
     if (trailn) sb_fmt(o, "\nsent %u, came in %u, now %s\n", nsent, ncame, flow_ok == 2 ? "it can send" : "it can't send");
     if (state == ONLINE) sb_fmt(o, "this network: %s\n", sec == 3 ? "WPA3" : sec == 2 ? "WPA2" : "open, no password");
+    for (int i = 0; i < nnet && i < 12; i++) sb_fmt(o, "network %d: channel %d, %d dBm, security %x %x%s\n", i + 1, net_[i].chan, net_[i].rssi, net_[i].akm, net_[i].caps, net_[i].locked ? "" : " open");      /* no names */
     if (why[0]) sb_fmt(o, "last problem: %s\n", why);
 }

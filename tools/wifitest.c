@@ -52,7 +52,7 @@ static void sendev(u32 type, u32 st, u32 rs, u32 fl, const u8 *d, u32 dl) {
     memcpy(p + 72, d, dl);
     u8 m[24] = {0x0E}; memcpy(m + 4, &id, 4); m[12] = (u8)(72 + dl); m[13] = (u8)((72 + dl) >> 8); put(0, m);
 }
-static u32 s_auth, s_wsec, s_wpa, s_mfp, pmkin; static int nosae;
+static u32 s_auth, s_wsec, s_wpa, s_mfp, pmkin; static int nosae, radar;
 static void bssev(const char *n, int rssi, int prot, int akm, int five) {
     u8 d[12 + 128 + 28]; memset(d, 0, sizeof d); u32 il = akm == 10 ? 26 : 22, l = 128 + (prot ? il : 0);         /* akm 10: both 2 and 8 */ u8 *b = d + 12;
     d[10] = 1; b[0] = 109; b[4] = (u8)l; memcpy(b + 8, "\2AP\0\0\1", 6); b[16] = prot ? 0x11 : 1; b[18] = (u8)strlen(n); memcpy(b + 19, n, strlen(n));
@@ -81,13 +81,14 @@ static void ctl(const u8 *m) {
     } else if (cmd == 2) up = 1;
     else if (cmd == 268) { gotpl = (int)g16l(q); pmkin = in; memcpy(gotpass, q + 4, 64); if (g16l(q + 2) != 1) st = -2; }
     else if (cmd == 26) { if (g32(q) == 4 && !memcmp(q + 4, "Home", 4)) pend = badpass || gotpl != 8 || memcmp(gotpass, "sekretpw", 8) ? 3 : s_auth || s_wpa != 0x80 || s_mfp || s_wsec != 4 || pmkin != 68 ? 4 : 2;
+        else if (g32(q) == 5 && !memcmp(q + 4, "Radar", 5)) pend = in != 50 ? 4 : memcmp(q + 36, "\2AP\0\0\1", 6) || g32(q + 44) != 1 || g16l(q + 48) != (0xD000 | 36) ? 6 : 2;
         else if ((g32(q) == 8 && !memcmp(q + 4, "New WPA3", 8)) || (g32(q) == 4 && !memcmp(q + 4, "Both", 4))) pend = s_auth != 3 || s_wpa != 0x40000 || s_mfp != 2 || s_wsec != 4 || pmkin != 132 ? 4 : gotpl != 9 || memcmp(gotpass, "whatever1", 9) ? 5 : 2;
         else pend = 4; }
     if (!nc) { puts("FAIL no buffer for a reply"); exit(1); }
     u32 bi = cid[0]; memmove(cid, cid + 1, (size_t)--nc * 4); memcpy(hp(HB + o_ctl + (bi - 1) * CTLSZ, ol), out, ol);
     u8 ack[24] = {0x0A}; put(0, ack);
     u8 r[24] = {0x0C}; memcpy(r + 4, &bi, 4); r[8] = (u8)st; r[9] = (u8)(st >> 8); r[12] = (u8)ol; r[13] = (u8)(ol >> 8); r[14] = m[12]; r[15] = m[13]; memcpy(r + 16, m + 8, 4); put(0, r);
-    if (pend == 1) { bssev("Home", -71, 1, 2, 0); bssev("Home", -50, 1, 2, 1); bssev("Cafe Guest", -80, 0, 0, 0); bssev("New WPA3", -60, 1, 8, 1); bssev("Both", -65, 1, 10, 1); sendev(69, 0, 0, 0, 0, 0); }
+    if (pend == 1) { bssev("Home", -71, 1, 2, 0); bssev("Home", -50, 1, 2, 1); bssev("Cafe Guest", -80, 0, 0, 0); bssev("New WPA3", -60, 1, 8, 1); bssev("Both", -65, 1, 10, 1); if (radar) bssev("Radar", -85, 1, 2, 1); sendev(69, 0, 0, 0, 0, 0); }
     if (pend == 2) { sendev(0, 0, 0, 0, 0, 0); sendev(16, 0, 0, 1, 0, 0); sendev(46, 5, 0, 0, 0, 0); sendev(46, 6, 0, 0, 0, 0); joined = 1; }
     if (pend == 3) { sendev(16, 0, 0, 1, 0, 0); sendev(46, 5, 15, 0, 0, 0); sendev(6, 0, 15, 0, 0, 0); }
     if (pend == 5) { sendev(3, 1, 15, 0, 0, 0); sendev(0, 1, 0, 0, 0, 0); }    /* WPA3 refuses a wrong password before joining */
@@ -178,6 +179,7 @@ int main(int ac, char **av) {
     }
     vers = 6; hostidx = 0;
     puts("== trouble");
+    reset_all(hr); radar = 1; wifi_start(); wifi_scan(); check("joins on a radar channel at the second try", wifi_join("Radar", 5, "sekretpw", 0) && wifi_online()); { Sb o = {0}; wifi_describe(&o); } radar = 0;
     reset_all(hr); nosae = 1; wifi_start(); wifi_scan(); check("a chip that can't do WPA3 says so", !wifi_join("New WPA3", 8, "whatever1", 0) && strstr(why, "can't do that")); check("and still does WPA2", wifi_join("Home", 4, "sekretpw", 0)); nosae = 0;
     reset_all("M=HRPN V=q m=9.9"); check("settings missing: says which", !wifi_start() && strstr(why, "HRPN-q-9.9.TXT")); puts(why);
     reset_all(hr); silent = 1; check("program doesn't start", !wifi_start() && strstr(why, "doesn't start")); silent = 0;
