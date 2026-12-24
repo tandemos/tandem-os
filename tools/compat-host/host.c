@@ -11,6 +11,9 @@ void *mmap(void *, size_t, int, int, int, long);
 void exit(int) __attribute__((noreturn));
 u64 clock_gettime_nsec_np(int);
 int vsnprintf(char *, size_t, const char *, va_list);
+void dispatch_apply_f(size_t, void *, void *, void (*)(void *, size_t));      /* the 3D engine's other cores */
+static struct { void (*fn)(void *, int); void *a; } spr; static void spr1(void *x, size_t i) { spr.fn(spr.a, (int)i); }
+int cores(void) { return 6; } void spread(int n, void (*fn)(void *, int), void *a) { spr.fn = fn; spr.a = a; dispatch_apply_f((size_t)n, 0, 0, spr1); }
 volatile u32 ticks;
 char cpu_vendor[13], cpu_brand[49];
 u32 mem_total, mem_top;

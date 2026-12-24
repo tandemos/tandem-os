@@ -3,12 +3,13 @@
 #include "guest.h"
 
 enum { K_OBJ, K_STR, K_NUM, K_ARR, K_DICT, K_DATA, K_DATE, K_APP, K_WIN, K_VIEW, K_BUTTON, K_FIELD, K_SLIDER, K_POPUP, K_PROG, K_IMGV, K_COLOR, K_FONT, K_PATH, K_TIMER, K_EVENT, K_MENU, K_MITEM, K_ALERT, K_CTX, K_NC, K_NOTE, K_AFF, K_PARA, K_SHARED, K_POOL, K_BLOCK, K_ASTR, K_SET, K_GRAD };
-typedef struct { u64 id; int kind, n, cap; Sb s; u64 *v; double d[8]; u64 a[16]; float *p; int np, cp; } Ob;     /* d/a: per-kind fields, v: children, p: path points */
+typedef struct { u64 id; int kind, n, cap; Sb s; u64 *v; double d[8]; u64 a[16]; float *p; int np, cp; void *x; } Ob;     /* d/a: per-kind fields, v: children, p: path points */
 typedef struct { const char *n, *p; int k; } Hc;
 static const Hc hcs[] = {
     {"NSObject", 0, K_OBJ}, {"NSProxy", 0, K_OBJ}, {"NSString", "NSObject", K_STR}, {"NSMutableString", "NSString", K_STR}, {"__NSCFConstantString", "NSString", K_STR}, {"NSValue", "NSObject", K_NUM}, {"NSNumber", "NSValue", K_NUM}, {"NSArray", "NSObject", K_ARR}, {"NSMutableArray", "NSArray", K_ARR}, {"NSDictionary", "NSObject", K_DICT}, {"NSMutableDictionary", "NSDictionary", K_DICT}, {"NSSet", "NSObject", K_SET}, {"NSMutableSet", "NSSet", K_SET}, {"NSData", "NSObject", K_DATA}, {"NSMutableData", "NSData", K_DATA}, {"NSDate", "NSObject", K_DATE}, {"NSAttributedString", "NSObject", K_ASTR}, {"NSMutableAttributedString", "NSAttributedString", K_ASTR},
     {"NSConstantArray", "NSArray", K_ARR}, {"NSConstantDictionary", "NSDictionary", K_DICT}, {"NSConstantIntegerNumber", "NSNumber", K_NUM}, {"NSConstantDoubleNumber", "NSNumber", K_NUM}, {"NSConstantFloatNumber", "NSNumber", K_NUM}, {"NSConstantDate", "NSDate", K_DATE},
     {"NSResponder", "NSObject", K_OBJ}, {"NSApplication", "NSResponder", K_APP}, {"NSWindow", "NSResponder", K_WIN}, {"NSPanel", "NSWindow", K_WIN}, {"NSView", "NSResponder", K_VIEW}, {"NSControl", "NSView", K_VIEW}, {"NSButton", "NSControl", K_BUTTON}, {"NSTextField", "NSControl", K_FIELD}, {"NSSecureTextField", "NSTextField", K_FIELD}, {"NSSlider", "NSControl", K_SLIDER}, {"NSPopUpButton", "NSButton", K_POPUP}, {"NSProgressIndicator", "NSView", K_PROG}, {"NSImageView", "NSControl", K_IMGV}, {"NSBox", "NSView", K_VIEW}, {"NSScrollView", "NSView", K_VIEW}, {"NSViewController", "NSResponder", K_OBJ}, {"NSWindowController", "NSResponder", K_OBJ},
+    {"NSError", "NSObject", K_NOTE}, {"MTKView", "NSView", K_VIEW}, {"CALayer", "NSObject", K_OBJ}, {"CAMetalLayer", "CALayer", K_OBJ},
     {"NSColor", "NSObject", K_COLOR}, {"NSFont", "NSObject", K_FONT}, {"NSBezierPath", "NSObject", K_PATH}, {"NSGradient", "NSObject", K_GRAD}, {"NSAffineTransform", "NSObject", K_AFF}, {"NSParagraphStyle", "NSObject", K_PARA}, {"NSMutableParagraphStyle", "NSParagraphStyle", K_PARA}, {"NSGraphicsContext", "NSObject", K_CTX}, {"NSTimer", "NSObject", K_TIMER}, {"NSEvent", "NSObject", K_EVENT}, {"NSMenu", "NSObject", K_MENU}, {"NSMenuItem", "NSObject", K_MITEM}, {"NSAlert", "NSObject", K_ALERT}, {"NSNotification", "NSObject", K_NOTE}, {"NSNotificationCenter", "NSObject", K_NC}, {"NSUserDefaults", "NSObject", K_DICT}, {"NSBundle", "NSObject", K_SHARED}, {"NSProcessInfo", "NSObject", K_SHARED}, {"NSFileManager", "NSObject", K_SHARED}, {"NSRunLoop", "NSObject", K_SHARED}, {"NSScreen", "NSObject", K_SHARED}, {"NSCursor", "NSObject", K_SHARED}, {"NSThread", "NSObject", K_SHARED}, {"NSRunningApplication", "NSObject", K_SHARED}, {"NSCharacterSet", "NSObject", K_SHARED}, {"NSLock", "NSObject", K_SHARED}, {"NSImage", "NSObject", K_OBJ}, {"NSAutoreleasePool", "NSObject", K_POOL}, {"NSException", "NSObject", K_NOTE}, {"NSError", "NSObject", K_NOTE},
 };
 #define NHC (int)(sizeof hcs / sizeof *hcs)
@@ -17,7 +18,7 @@ typedef struct { u64 cls, sel, imp; HFn fn; } Mc;
 typedef struct { u64 view; double m[6]; int c[4]; } Dl;
 typedef struct { double m[6]; int c[4]; u64 fill, stroke; double lw; } Gs;
 typedef struct {
-    Rc rc[128]; int nrc;
+    Rc rc[192]; int nrc; u64 mtk[8], mtser;
     Ob **ob; int nob, cob, freei;
     struct { u64 addr; char n[80]; } gc[256]; int ngc;
     u64 cats[64]; int ncats;
@@ -64,7 +65,7 @@ static int rcget(Guest *g, const char *n) {                          /* our clas
     const char *pn = "NSObject";
     for (int k = 0; k < NHC; k++) if (!scmp(hcs[k].n, n)) pn = hcs[k].p;
     if (pn && scmp(n, "NSObject")) p = rcget(g, pn);
-    if (O->nrc >= 128) { g_die(g, "too many classes"); return 0; }
+    if (O->nrc >= 192) { g_die(g, "too many classes"); return 0; }
     i = O->nrc++;
     u64 a = g_alloc(g, 80);
     O->rc[i] = (Rc){a, a + 40, 0, g_name(g, n), p};
@@ -93,7 +94,9 @@ static u64 mlist(Guest *g, u64 l, const char *s) {
 }
 typedef struct { const char *c, *s; HFn fn; } Hm;
 static const Hm hms[];
-static u64 c_col_named(Guest *g, Thr *t);
+static u64 c_col_named(Guest *g, Thr *t), c_mt_prop(Guest *g, Thr *t);
+static int mtype(Guest *g, u64 c), mprop(int t, const char *s, int *set);
+static void mt_host(void *x);
 static int find(Guest *g, u64 c, u64 sl, u64 *imp, HFn *fn) {         /* 1 program method, 2 ours, 0 none */
     Mc *m = &O->mc[(c >> 3 ^ sl >> 2 ^ sl >> 12) & 2047];
     if (m->cls == c && m->sel == sl) { *imp = m->imp; *fn = m->fn; return m->imp ? 1 : m->fn ? 2 : 0; }
@@ -106,6 +109,7 @@ static int find(Guest *g, u64 c, u64 sl, u64 *imp, HFn *fn) {         /* 1 progr
         if (r < 0) { if (!*imp) *imp = mlist(g, rq(g, ro(g, k) + 32), s); k = rq(g, k + 8); continue; }
         if (*imp) break;
         for (const Hm *h = hms; h->c; h++) if ((h->c[0] == '+') == mt && !scmp(h->s, s) && !scmp(h->c + 1, O->rc[r].name)) { *fn = h->fn; break; }
+        if (!*fn && !mt && (O->rc[r].name[0] == 'M' || O->rc[r].name[0] == 'C')) { int st, ty = mtype(g, O->rc[r].cls); if (ty && mprop(ty, s, &st) >= 0) *fn = c_mt_prop; }
         if (!*fn && mt && !scmp(O->rc[r].name, "NSColor") && slen(s) > 5 && !scmp(s + slen(s) - 5, "Color")) *fn = c_col_named;
         if (*fn) break;
         if (O->rc[r].par < 0) { if (!mt || *fn) break; for (const Hm *h = hms; h->c; h++) if (h->c[0] == '-' && !scmp(h->c + 1, "NSObject") && !scmp(h->s, s)) { *fn = h->fn; break; } break; }
@@ -166,6 +170,7 @@ static u64 retain(Guest *g, u64 id) { if (isblk(g, id)) return bcopy_(g, g->th[g
 static void release(Guest *g, Thr *t, u64 id);
 static u64 autor(Guest *g, u64 id) { if (!own(g, id) && !isblk(g, id)) return id; if (O->npool == O->cpool) { int n = O->cpool ? O->cpool * 2 : 256; u64 *b = kmalloc((u32)n * 8); if (!b) return id; if (O->pool) memcpy(b, O->pool, O->npool * 8); kfree(O->pool); O->pool = b; O->cpool = n; } O->pool[O->npool++] = id; return id; }
 static void push(Guest *g, Ob *o, u64 id) { if (!o) return; if (o->n == o->cap) { int n = o->cap ? o->cap * 2 : 8; u64 *b = kmalloc((u32)n * 8); if (!b) return; if (o->v) memcpy(b, o->v, o->n * 8); kfree(o->v); o->v = b; o->cap = n; } o->v[o->n++] = retain(g, id); }
+static void mt_free(Guest *g, Thr *t, Ob *o);
 static void destroy(Guest *g, Thr *t, u64 id) {
     Ob *o = own(g, id);
     if (!o) return;
@@ -173,6 +178,7 @@ static void destroy(Guest *g, Thr *t, u64 id) {
     for (int k = 0; k < O->nweak; k++) if (O->weak[k][1] == id) { wq(g, O->weak[k][0], 0); O->weak[k][0] = O->weak[--O->nweak][0]; O->weak[k][1] = O->weak[O->nweak][1]; k--; }
     for (int k = 0; k < O->nobs; k++) if (O->obs[k][0] == id) { for (int j = 0; j < 4; j++) O->obs[k][j] = O->obs[O->nobs - 1][j]; O->nobs--; k--; }
     if (o->kind == K_WIN && o->a[2]) gw_close(g, (int)o->a[2]);
+    if (o->x) mt_free(g, t, o);
     wq(g, id - 16, 0);
     for (int k = 0; k < o->n; k++) { Ob *c = ob(g, o->v[k]); if (c && o->kind >= K_VIEW && o->kind <= K_IMGV) c->a[0] = 0; release(g, t, o->v[k]); }
     kfree(o->v); kfree(o->s.b); kfree(o->p); kfree(o);
@@ -1075,6 +1081,8 @@ static void plan(Guest *g, Thr *t, u64 v, const int *pc, double ch) { /* flatten
     memcpy(c, d->c, sizeof c);
     for (int i = 0; i < o->n; i++) plan(g, t, o->v[i], c, ch);
 }
+static void mblit(Guest *g, Thr *t, u64 v);
+static int mview(Ob *o);
 static u64 drawk(Guest *g, Thr *t, u64 r, u64 *cx) {
     (void)r; (void)cx;
     while (O->idl < O->ndl && !g->dead) {
@@ -1086,6 +1094,7 @@ static u64 drawk(Guest *g, Thr *t, u64 r, u64 *cx) {
         memcpy(GS->m, d->m, sizeof d->m); memcpy(GS->c, d->c, sizeof d->c);
         if (d->c[0] >= d->c[2] || d->c[1] >= d->c[3]) continue;
         if (o->VBG && o->kind == K_VIEW) { double b[4] = {0, 0, o->d[2], o->d[3]}; GS->fill = o->VBG; frect(g, b, 0, 0); }
+        if (o->x && mview(o)) { mblit(g, t, d->view); if (mtype(g, rq(g, d->view))) continue; }
         u64 im = imp_(g, d->view, "drawRect:");
         if (!im) { ctldraw(g, d->view); continue; }
         u64 a[2] = {d->view, sel(g, "drawRect:")};
@@ -1120,6 +1129,7 @@ static int redrawn(Guest *g, Thr *t) {
     }
     return 0;
 }
+#include "metal.h"
 /* one turn of the run loop: 1 if something ran (or is now running) */
 static int turn(Guest *g, Thr *t) {
     GEv e;
@@ -1140,7 +1150,8 @@ static int turn(Guest *g, Thr *t) {
         if (find(g, rq(g, o->a[0]), o->a[1], &im, &f) == 1) { u64 a[3] = {o->a[0], o->a[1], o->a[6] ? o->a[5] : id}; g_call(g, t, im, a, 3, g_again, 0); return 1; }
         if (f) { Cpu sv = t->c; t->c.r[RDI] = o->a[0]; t->c.r[RSI] = o->a[1]; t->c.r[RDX] = o->a[5]; f(g, t); t->c = sv; }
     }
-    return redrawn(g, t);
+    if (redrawn(g, t)) return 1;
+    return mturn(g, t);
 }
 M(app_run) {
     Ob *a = SELF;
@@ -1165,6 +1176,7 @@ M(rl_run) { double end = 0; Ob *o = ob(g, A(3)); const char *s = seln(g, A(1)); 
 static const Hm hms[] = {
 #define C(c, s, f) {"+" c, s, c_##f}
 #define I(c, s, f) {"-" c, s, c_##f}
+    METAL_METHODS
     C("NSObject", "alloc", alloc), C("NSObject", "allocWithZone:", alloc), C("NSObject", "new", new), C("NSObject", "class", self), C("NSObject", "self", self), C("NSObject", "superclass", superclass), C("NSObject", "initialize", o_nop), C("NSObject", "load", o_nop), C("NSObject", "instancesRespondToSelector:", one), C("NSObject", "cancelPreviousPerformRequestsWithTarget:", o_nop),
     I("NSObject", "init", self), I("NSObject", "self", self), I("NSObject", "class", class), I("NSObject", "superclass", superclass), I("NSObject", "retain", o_retain), I("NSObject", "release", o_release), I("NSObject", "autorelease", o_autorelease), I("NSObject", "retainCount", retcount), I("NSObject", "dealloc", dealloc), I("NSObject", "isEqual:", isEqual), I("NSObject", "hash", hash), I("NSObject", "description", description), I("NSObject", "debugDescription", description), I("NSObject", "isKindOfClass:", isKind), I("NSObject", "isMemberOfClass:", isMember), I("NSObject", "respondsToSelector:", respSel), I("NSObject", "conformsToProtocol:", one), I("NSObject", "performSelector:", perform), I("NSObject", "performSelector:withObject:", perform), I("NSObject", "performSelector:withObject:withObject:", perform), I("NSObject", "performSelector:withObject:afterDelay:", performAfter), I("NSObject", "performSelectorOnMainThread:withObject:waitUntilDone:", performMain), I("NSObject", "copy", copy), I("NSObject", "mutableCopy", copy), I("NSObject", "awakeFromNib", o_nop), I("NSObject", "finalize", o_nop),
     C("NSString", "string", s_str), C("NSString", "stringWithFormat:", s_fmt), C("NSString", "localizedStringWithFormat:", s_fmt), C("NSString", "stringWithUTF8String:", s_utf8), C("NSString", "stringWithCString:encoding:", s_utf8), C("NSString", "stringWithString:", s_withs), C("NSMutableString", "stringWithCapacity:", s_str), C("NSString", "stringWithContentsOfFile:encoding:error:", s_file), I("NSString", "init", s_init), I("NSString", "initWithFormat:", s_initfmt), I("NSString", "initWithUTF8String:", s_initutf8), I("NSString", "initWithString:", s_inits), I("NSString", "initWithCapacity:", s_init), I("NSString", "initWithData:encoding:", s_initdata), I("NSString", "length", s_length), I("NSString", "characterAtIndex:", s_charat), I("NSString", "UTF8String", s_c), I("NSString", "cStringUsingEncoding:", s_c), I("NSString", "fileSystemRepresentation", s_c), I("NSString", "isEqualToString:", s_eq), I("NSString", "compare:", compare), I("NSString", "localizedCompare:", compare), I("NSString", "localizedStandardCompare:", s_cmpci), I("NSString", "caseInsensitiveCompare:", s_cmpci), I("NSString", "localizedCaseInsensitiveCompare:", s_cmpci), I("NSString", "intValue", s_int), I("NSString", "integerValue", s_int), I("NSString", "longLongValue", s_int), I("NSString", "doubleValue", s_double), I("NSString", "floatValue", s_float), I("NSString", "boolValue", s_bool), I("NSString", "stringByAppendingString:", s_app), I("NSString", "stringByAppendingFormat:", s_appf), I("NSMutableString", "appendString:", s_apps), I("NSMutableString", "appendFormat:", s_appsf), I("NSMutableString", "setString:", s_set), I("NSString", "uppercaseString", s_upper), I("NSString", "lowercaseString", s_lower), I("NSString", "capitalizedString", s_cap), I("NSString", "substringFromIndex:", s_from), I("NSString", "substringToIndex:", s_to), I("NSString", "substringWithRange:", s_range), I("NSString", "rangeOfString:", s_rangeof), I("NSString", "containsString:", s_contains), I("NSString", "hasPrefix:", s_prefix), I("NSString", "hasSuffix:", s_suffix), I("NSString", "stringByReplacingOccurrencesOfString:withString:", s_replace), I("NSString", "componentsSeparatedByString:", s_split), I("NSString", "stringByTrimmingCharactersInSet:", s_trim), I("NSString", "lastPathComponent", s_lastpath), I("NSString", "stringByAppendingPathComponent:", s_addpath), I("NSString", "dataUsingEncoding:", s_data), I("NSString", "writeToFile:atomically:encoding:error:", s_write), I("NSString", "copy", copy), I("NSString", "mutableCopy", mcopystr), I("NSString", "drawAtPoint:withAttributes:", st_at), I("NSString", "drawInRect:withAttributes:", st_in), I("NSString", "sizeWithAttributes:", st_size),
@@ -1199,6 +1211,7 @@ static const Hm hms[] = {
 static const Sym fns[] = {
 #define P(n, f) {n, c_##f}
     P("objc_msgSend", msgSend), P("objc_msgSend_fpret", msgSend), P("objc_msgSendSuper2", msgSuper), P("objc_msgSend_stret", msgStret), P("objc_msgSendSuper2_stret", msgSuperStret), P("objc_alloc", o_alloc), P("objc_allocWithZone", o_alloc), P("objc_alloc_init", o_allocinit), P("objc_opt_new", o_allocinit), P("objc_opt_class", o_class), P("object_getClass", o_class), P("objc_opt_self", self), P("objc_opt_isKindOfClass", o_iskind), P("objc_opt_respondsToSelector", o_responds), P("objc_retain", o_retain), P("objc_release", o_release), P("objc_autorelease", o_autorelease), P("objc_storeStrong", o_storestrong), P("objc_retainAutoreleasedReturnValue", o_retain), P("objc_claimAutoreleasedReturnValue", o_retain), P("objc_unsafeClaimAutoreleasedReturnValue", self), P("objc_autoreleaseReturnValue", o_autorelease), P("objc_retainAutoreleaseReturnValue", o_retauto), P("objc_retainAutorelease", o_retauto), P("objc_autoreleasePoolPush", o_push), P("objc_autoreleasePoolPop", o_pop), P("objc_initWeak", o_storeweak), P("objc_storeWeak", o_storeweak), P("objc_loadWeakRetained", o_loadweakr), P("objc_loadWeak", o_loadweak), P("objc_destroyWeak", o_destroyweak), P("objc_copyWeak", o_copyweak), P("objc_moveWeak", o_copyweak), P("objc_setProperty", o_setprop), P("objc_setProperty_nonatomic", o_setprop), P("objc_setProperty_nonatomic_copy", o_setprop), P("objc_setProperty_atomic", o_setprop), P("objc_setProperty_atomic_copy", o_setprop), P("objc_getProperty", o_getprop), P("objc_getClass", o_getclass), P("objc_lookUpClass", o_getclass), P("sel_registerName", o_sel), P("sel_getUid", o_sel), P("sel_getName", self), P("objc_exception_throw", o_throw), P("objc_begin_catch", self), P("objc_end_catch", o_nop), P("objc_sync_enter", o_nop), P("objc_sync_exit", o_nop), P("objc_enumerationMutation", o_mut), P("objc_retainBlock", b_copy), P("_Block_copy", b_copy), P("_Block_release", b_release), P("_Block_object_assign", b_assign), P("_Block_object_dispose", b_dispose),
+    P("MTLCreateSystemDefaultDevice", f_mtldev), P("MTLCopyAllDevices", f_mtldevs), P("dispatch_semaphore_create", sem_new), P("dispatch_semaphore_signal", sem_sig), P("dispatch_semaphore_wait", sem_wait),
     P("dispatch_async", d_async), P("dispatch_sync", d_sync), P("dispatch_after", d_after), P("dispatch_time", d_time), P("dispatch_get_global_queue", d_queue), P("dispatch_queue_create", d_queue), P("NSLog", nslog), P("NSClassFromString", clsfromstr), P("NSStringFromClass", strfromcls), P("NSStringFromSelector", strfromsel), P("NSSelectorFromString", selfromstr), P("NSApplicationMain", app_main), P("NSRectFill", cg_frect), P("NSFrameRect", framerect), P("NSRectFillUsingOperation", cg_frect), P("NSHomeDirectory", fm_home), P("NSUserName", pi_name), P("NSBeep", o_nop), P("CFRelease", o_release), P("CFRetain", o_retain), P("CFAbsoluteTimeGetCurrent", date_ref), P("CACurrentMediaTime", uptime),
     P("CGContextSetRGBFillColor", cg_col), P("CGContextSetRGBStrokeColor", cg_col), P("CGContextSetGrayFillColor", cg_col), P("CGContextSetGrayStrokeColor", cg_col), P("CGContextSetLineWidth", cg_lw), P("CGContextFillRect", cg_frect), P("CGContextStrokeRect", cg_srect), P("CGContextFillEllipseInRect", cg_foval), P("CGContextStrokeEllipseInRect", cg_foval), P("CGContextBeginPath", cg_begin), P("CGContextMoveToPoint", cg_move), P("CGContextAddLineToPoint", cg_line), P("CGContextAddCurveToPoint", cg_curve), P("CGContextClosePath", cg_close), P("CGContextAddRect", cg_addrect), P("CGContextAddArc", cg_arc), P("CGContextFillPath", cg_fill), P("CGContextStrokePath", cg_stroke), P("CGContextSaveGState", gs_save), P("CGContextRestoreGState", gs_rest), P("CGContextTranslateCTM", cg_tr), P("CGContextScaleCTM", cg_sc), P("CGContextRotateCTM", cg_rot), P("CGContextSetLineCap", o_nop), P("CGContextSetLineJoin", o_nop), P("CGContextSetShouldAntialias", o_nop),
     {0, 0}
@@ -1250,7 +1263,7 @@ void mac_objc_image(Guest *g, const u8 *d, u32 n) {                  /* unique t
 }
 void mac_objc_free(Guest *g) {
     if (!g->objc) return;
-    for (int i = 0; i < O->nob; i++) { Ob *o = O->ob[i]; if ((uptr)o & 1 || !o) continue; kfree(o->v); kfree(o->s.b); kfree(o->p); kfree(o); }
+    for (int i = 0; i < O->nob; i++) { Ob *o = O->ob[i]; if ((uptr)o & 1 || !o) continue; mt_host(o->x); kfree(o->v); kfree(o->s.b); kfree(o->p); kfree(o); }
     for (int i = 0; i < 2048; i++) if (O->kob[i].o) { kfree(O->kob[i].o->v); kfree(O->kob[i].o->s.b); kfree(O->kob[i].o); }
     kfree(O->ob); kfree(O->pool); kfree(O);
     g->objc = 0;
