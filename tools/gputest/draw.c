@@ -1,0 +1,15 @@
+#include "../../kernel/compat/gpu.h"
+#include "scene.h"
+u64 plat_ns(void); void *kmalloc(u32); void kfree(void *);
+static GpTex tx, cube; static const GpSmp SM[5] = {{0, 0, 0, 0, 0, 0, 0, 0, 0, 1000}, {1, 1, 0, 0, 0, 0, 0, 0, 0, 1000}, {1, 1, 1, 0, 0, 0, 0, 0, 0, 1000}, {1, 1, 2, 1, 1, 1, 0, 0, 0, 1000}, {1, 1, 0, 2, 3, 2, 0, 0, 0, 1000}};
+void draw_setup(const u8 *tp, int tw, const u8 *cp, int cw) { gt_make(&tx, GF_RGBA8, tw, tw, 1, 1, 20); u32 o = 0; for (int l = 0; l < tx.levels; l++) { __builtin_memcpy(gt_at(&tx, l, 0), tp + o, gt_slice(&tx, l)); o += gt_slice(&tx, l); } gt_make(&cube, GF_RGBA8, cw, cw, 1, 6, 1); __builtin_memcpy(cube.px, cp, (u32)(cw * cw * 24)); }
+int draw_scene(int k, const float *verts, int nv, const u16 *idx, int ni, const void *uni, int un, u8 *out, int bgra, char *err) {
+    const Scene *s = &SC[k]; GpSh *vs = slang_compile(SRC, SL_MSL, 0, s->vs, 0, 0), *fs = slang_compile(SRC, SL_MSL, 1, s->fs, 0, 0); if (vs->err[0] || fs->err[0]) { __builtin_strcpy(err, vs->err[0] ? vs->err : fs->err); return 0; }
+    static __thread GpBind vb, fb; __builtin_memset(&vb, 0, sizeof vb); __builtin_memset(&fb, 0, sizeof fb); vb.buf[1] = (GpBuf){(u8 *)uni, (u64)un}; for (int i = 0; i < GP_SLOTS; i++) { fb.tex[i] = 0; fb.smp[i] = 0; } fb.tex[0] = &tx; fb.tex[1] = &cube; fb.smp[0] = &SM[s->smp]; for (int i = 0; i < 8; i++) fb.smp[GP_FIX + i] = &fs->fix[i];
+    GpTex c, z, st; gt_make(&c, s->srgb ? GF_RGBA8S : GF_RGBA8, N, N, 1, 1, 1); gt_make(&z, GF_D32F, N, N, 1, 1, 1); gt_make(&st, GF_S8, N, N, 1, 1, 1); float cc[4] = {.1f, .2f, .3f, 1}, zc[4] = {s->zfunc == 6 ? 0.f : 1.f}; gp_clear(&c, 0, 0, cc, 15, 0, 0, N, N); gp_clear(&z, 0, 0, zc, 15, 0, 0, N, N);
+    GpDraw d; __builtin_memset(&d, 0, sizeof d); d.vs = vs; d.fs = fs; d.vb = &vb; d.fb = &fb; static const u8 TP[6] = {GP_POINTS, GP_LINES, GP_LSTRIP, GP_TRIS, GP_TSTRIP, 0}; d.topo = TP[s->topo]; d.count = s->idx ? ni : s->n; d.ninst = s->inst; if (s->idx) { d.idx = (const u8 *)idx; d.isz = 2; d.ilen = (u64)ni * 2; }
+    static const int off[4] = {0, 12, 24, 32}, num[4] = {3, 3, 2, 4}; for (int i = 0; i < 4; i++) d.at[i] = (GpAttr){1, 0, (u8)num[i], 0, 0, (i16)i, (u32)off[i], 48, 0, (u64)nv * 48, (const u8 *)verts}; d.nat = 4;
+    d.col[0] = &c; d.ncol = 1; d.z = &z; d.vx = 0; d.vw = N; d.vy = N; d.vh = -N; d.z1 = 1; d.sx1 = d.sy1 = N; if (s->sc) { d.sx0 = 20; d.sy0 = 30; d.sx1 = 100; d.sy1 = 90; } d.cull = s->cull; d.ccw = s->ccw; d.ztest = s->ztest; d.zfunc = s->zfunc; d.zwrite = s->zwrite; d.lw = 1; d.ps = 1; d.wire = s->wide; d.bl[0].mask = 15;
+    if (s->blend == 1) d.bl[0] = (GpBlend){1, GB_SA, GB_1SA, GBO_ADD, GB_SA, GB_1SA, GBO_ADD, 15}; if (s->blend == 2) d.bl[0] = (GpBlend){1, GB_ONE, GB_ONE, GBO_ADD, GB_ZERO, GB_ONE, GBO_ADD, 7}; if (s->blend == 3) d.bl[0] = (GpBlend){1, GB_DC, GB_ZERO, GBO_RSUB, GB_ONE, GB_ONE, GBO_MAX, 15};
+    if (s->stencil) { d.st = &st; d.stest = 1; d.sf = d.sb = (GpSten){GC_GREATER, 0, 0, 3, 3, 255, 255}; } d.end = plat_ns() + 20000000000ull; int ok = gp_draw(&d, err); __builtin_memcpy(out, c.px, N * N * 4); gt_drop(&c); gt_drop(&z); gt_drop(&st); gpsh_free(vs); gpsh_free(fs); return ok;
+}

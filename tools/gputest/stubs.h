@@ -1,0 +1,9 @@
+/* the few kernel functions the 3D engine needs, for tests on a Mac */
+void *calloc(unsigned long, unsigned long); void free(void *); int printf(const char *, ...); int vsnprintf(char *, unsigned long, const char *, va_list); unsigned long long clock_gettime_nsec_np(int);
+static int ncores_ = 1; int cores(void) { return ncores_; } void spread(int n, void (*fn)(void *, int), void *arg) { while (n--) fn(arg, n); }        /* strips in the wrong order, to find anything that depends on it */
+void *kmalloc(u32 n) { if (n > 900u << 20) return 0; u8 *p = calloc(1, n ? n : 1); if (p) __builtin_memset(p, 0xA5, n > 1 << 20 ? 1 << 20 : n); return p; } void kfree(void *p) { free(p); } u64 plat_ns(void) { return clock_gettime_nsec_np(8); }
+int slen(const char *s) { int n = 0; while (s[n]) n++; return n; } int scmp(const char *a, const char *b) { while (*a && *a == *b) a++, b++; return (u8)*a - (u8)*b; } int sncmp(const char *a, const char *b, int n) { for (; n > 0; n--, a++, b++) { if (*a != *b) return (u8)*a - (u8)*b; if (!*a) return 0; } return 0; }
+void scpy(char *d, const char *s, int n) { int i = 0; for (; i < n - 1 && s[i]; i++) d[i] = s[i]; if (n) d[i] = 0; } int starts(const char *s, const char *p) { while (*p) if (*s++ != *p++) return 0; return 1; }
+const char *sstr(const char *h, const char *n) { int l = slen(n); for (; *h; h++) if (!sncmp(h, n, l)) return h; return l ? 0 : h; } int vfmt(char *b, int n, const char *f, va_list a) { return vsnprintf(b, (unsigned long)n, f, a); } int fmt(char *b, int n, const char *f, ...) { va_list a; va_start(a, f); int r = vfmt(b, n, f, a); va_end(a); return r; }
+void memset32(u32 *d, u32 v, size_t n) { while (n--) *d++ = v; }
+void klog(const char *f, ...) { char b[600]; va_list a; va_start(a, f); vfmt(b, 600, f, a); va_end(a); printf("%s\n", b); }

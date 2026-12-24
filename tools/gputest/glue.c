@@ -1,0 +1,4 @@
+#include "../../kernel/compat/gpu.h"
+u64 plat_ns(void); const char *t_err(GpSh *s) { return s ? s->err : "no memory"; }
+int t_run3(GpSh *s, void *a, u32 na, void *b, u32 nb, void *c, u32 nc, int n, char *err) { GpBind *B = __builtin_alloca(sizeof *B); __builtin_memset(B, 0, sizeof *B); B->buf[0] = (GpBuf){a, na}; B->buf[1] = (GpBuf){b, nb}; B->buf[2] = (GpBuf){c, nc}; u32 g[3] = {(u32)n, 1, 1}, z[3] = {0, 0, 0}; return gp_compute(s, B, g, z, plat_ns() + 5000000000ull, err); }
+int t_run4(GpSh *s, void *a, u32 na, void *b, u32 nb, void *c, u32 nc, int gx, int gy, char *err) { GpBind *B = __builtin_alloca(sizeof *B); __builtin_memset(B, 0, sizeof *B); for (int i = 0; i < s->nres; i++) { Gres *r = &s->res[i]; B->buf[r->slot] = r->bind == 0 ? (GpBuf){a, na} : r->bind == 1 ? (GpBuf){b, nb} : (GpBuf){c, nc}; } u32 g[3] = {(u32)gx, (u32)gy, 1}, z[3] = {0, 0, 0}; return gp_compute(s, B, g, z, plat_ns() + 5000000000ull, err); }
