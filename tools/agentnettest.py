@@ -85,6 +85,7 @@ b = Agent("Stranger"); th, out = bg(lambda: b.tool("tandem_state")); time.sleep(
 check("Don't allow refuses it", out and out[0].get("isError"), out); check("and it isn't asked again", b.tool("tandem_state").get("isError") and Agent("Stranger 2").tool("tandem_state").get("isError"))
 check("the allowed agent still works", "isError" not in a.tool("tandem_state"))
 c("close notes"); w = c("open agent")["result"]; time.sleep(.5); agentctl.screenshot(shots + "/bridge.png"); r = str(c("exec broadcast")); check("shows who is connected", "Test agent" in r and "Stranger" not in r, r)
+if wire: print("     waiting in the mailbox:", len(mdns(.7)))              # screenshots came over this wire too: with a full mailbox the goodbye would be lost
 c("exec broadcast off"); time.sleep(.5)
 if wire: a_ = [x for x in mdns(1) if x[2] == 5353]; check("says goodbye when switched off", any(b"\x00\x0c\x00\x01\x00\x00\x00\x00" in x[1] for x in a_), a_[:1])
 try: s = http_("GET", "/", t=4)[0]

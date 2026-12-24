@@ -45,7 +45,9 @@ pick = [a for a in sys.argv[2:] if not a.startswith("--")]
 systems = pick[0].split(",") if pick else ["nettest-linux", "nettest.exe", "nettest-mac"]
 for p in systems:
     r = term(f"fetch -o /tmp/{p} {me}/bin/{p}"); check(f"downloads {p}", "saved" in r, r)
-    r = term(f"/tmp/{p} {me}/big"); n = r.count("PASS"); check(f"{p}: {n} of 5 socket checks", n == 5 and "FAIL" not in r, r)
+    r = term(f"/tmp/{p} {me}/big"); n = r.count("PASS")
+    if n != 5: open(f"{shots}/{p}-failed.txt", "w").write(r)            # nettest-mac crashed once in Go's runtime (24 December 2026) and never again in 87 tries
+    check(f"{p}: {n} of 5 socket checks", n == 5 and "FAIL" not in r, r)
     print("     ", [l for l in r.splitlines() if "download" in l])
 c(f"open web {me}/"); w, r = web("Hello Tandem")
 check("Web shows a page", "Hello Tandem" in r and "second page" in r and "bad()" not in r and f"{me}/two?x=1" in r, r)
