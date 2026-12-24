@@ -5,7 +5,7 @@
 typedef struct { int x, y, off, len, link; u32 col; u8 sc, bold; } Bx;
 typedef struct {
     char url[600], edit[600], title[80], status[160], hist[HISTN][600];
-    int el, focus, sel, nh, hp, run, loading, need, scroll, doch, lw, find;
+    int el, focus, sel, nh, hp, run, loading, need, scroll, doch, lw, find, js;      /* js: the answer to a click that a script handles */
     u32 t0;
     Sb in, txt, links;                                               /* links: NUL-separated addresses */
     int nlink;
@@ -195,13 +195,17 @@ static const char *home =
     "<li><a href='https://news.ycombinator.com/'>Hacker News</a><li><a href='https://lite.cnn.com/'>CNN Lite</a>"
     "<li><a href='https://wiki.osdev.org/'>OSDev wiki</a><li><a href='https://example.com/'>example.com</a>"
     "<li><a href='http://info.cern.ch/hypertext/WWW/TheProject.html'>The first website ever (CERN)</a></ul>"
-    "<p><small>This is a text browser: no pictures, scripts or logins. Backspace goes back.</small></p>";
+    "<p><small>This is a text browser: scripts run, but there are no pictures or logins. Backspace goes back.</small></p>";
 static void out(void *ctx, const char *s, int n) { Web *w = ctx; if (w->loading && w->in.n < (4 << 20)) sb_addn(&w->in, s, n); }
 static void gone(void *ctx, int code, const char *err) { Web *w = ctx; (void)code; w->run = 0; if (w->loading) { w->loading = 0; fmt(w->status, sizeof w->status, "%s", err ? err : "the page helper stopped"); redraw = 1; } }
 static void load(Win *win, Web *w, const char *u, int hist) {
     char x[600]; int k = 0;
     if (!scmp(u, "about:home")) { scpy(w->url, u, sizeof w->url); w->edit[0] = 0; w->el = 0; w->status[0] = 0; show(w, home); }
-    else if (!starts(u, "http://") && !starts(u, "https://")) { fmt(w->status, sizeof w->status, "Web can only open http and https addresses"); return; }
+    else if (starts(u, "js:")) {                                             /* the helper keeps the page and tells its scripts; nothing new is loaded */
+        if (!w->run || w->loading) return;
+        w->in.n = 0; w->need = -1; w->loading = w->js = 1; w->t0 = ticks; for (const char *c = u; *c; c++) prog_input(w->run, *c);
+        prog_input(w->run, '\n'); redraw = 1; return;
+    } else if (!starts(u, "http://") && !starts(u, "https://")) { fmt(w->status, sizeof w->status, "Web can only open http and https addresses"); return; }
     else {
         for (; *u && *u != '#' && k < 598; u++) if ((u8)*u > 32 && (u8)*u < 127) x[k++] = *u; else if (*u == ' ') { x[k++] = '+'; }
         x[k] = 0;
@@ -209,7 +213,7 @@ static void load(Win *win, Web *w, const char *u, int hist) {
         w->loading = 0;
         if (!w->run) { int f = prog_find("fetch", 0); if (f <= 0) { fmt(w->status, sizeof w->status, "/Programs/fetch is missing, so pages can't be loaded"); return; } w->run = prog_start(f, "-browse", fs_resolve("/tmp", 0), out, w, gone, -1); if (!w->run) { scpy(w->status, prog_error(), sizeof w->status); return; } prog_quiet(w->run); }
         scpy(w->url, x, sizeof w->url); scpy(w->edit, x, sizeof w->edit); w->el = k;
-        w->in.n = 0; w->need = -1; w->loading = 1; w->t0 = ticks;
+        w->in.n = 0; w->need = -1; w->loading = 1; w->js = 0; w->t0 = ticks;
         for (char *c = x; *c; c++) prog_input(w->run, *c);
         prog_input(w->run, '\n');
         fmt(w->status, sizeof w->status, "Loading...");
@@ -234,11 +238,14 @@ static void arrived(Win *win, Web *w) {
     while (*s != ' ') s++;
     html = !sncmp(s + 1, "html", 4);
     s += 6;
-    if (code) { int k = 0; while (s[k] && s[k] != '\n' && k < 599) { w->url[k] = s[k]; k++; } w->url[k] = 0; if (!w->focus) { scpy(w->edit, w->url, 600); w->el = k; } if (w->hp) scpy(w->hist[w->hp - 1], w->url, 600); }
+    int same = 0;
+    if (code) { char old[600]; scpy(old, w->url, 600); int k = 0; while (s[k] && s[k] != '\n' && k < 599) { w->url[k] = s[k]; k++; } w->url[k] = 0; same = w->js && !scmp(old, w->url);
+        if (w->js && !same) { if (w->hp == HISTN) { memmove(w->hist[0], w->hist[1], sizeof w->hist[0] * (HISTN - 1)); w->hp--; } w->hp++; w->nh = w->hp; }      /* a script went to another page */ if (!w->focus) { scpy(w->edit, w->url, 600); w->el = k; } if (w->hp) scpy(w->hist[w->hp - 1], w->url, 600); }
     b[w->need] = 0;
     w->loading = 0;
     parse(w, b + at, len, !html);
-    w->lw = 0; w->scroll = 0;
+    w->lw = 0; if (!same) w->scroll = 0;
+    w->js = 0;
     u32 d = ticks - w->t0;
     fmt(w->status, sizeof w->status, code == 200 ? "%s  %d KB in %u.%u s" : !code ? "Couldn't load the page" : "%s  %d KB in %u.%u s  (the site answered %d)", starts(w->url, "https") ? "Secure (HTTPS, certificate checked)" : "Not encrypted (HTTP)", len >> 10, d / 100, d / 10 % 10, code);
     fmt(win->title, sizeof win->title, "%s", w->title[0] ? w->title : "Web");

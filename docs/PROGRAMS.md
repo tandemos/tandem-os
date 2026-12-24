@@ -51,3 +51,11 @@ Paint (Windows, C), Bubbles (Mac, Objective-C), Life (Linux, C, no libraries), a
 tools/compat-host/build.sh && build/compat-host build/programs/hello.exe   # same code as a Mac command, for quick tests
 tools/testall.sh                                                          # boots five kinds of machine and checks each
 ```
+
+## JavaScript in Web
+
+Web runs the scripts of a page, with [goja](https://github.com/dop251/goja) as the engine and our own document, window and element objects
+(`programs/go/fetch/js.go`, `prelude.js`). Buttons and everything else that listens for clicks become links. Scripts get 12 seconds, may
+only load data from the page's own site, and run inside `/Programs/fetch`, so they can't touch the system.
+
+Not there: typing into fields, pictures, CSS layout, modules (`type="module"`), cookies and logins. Big web apps won't work.

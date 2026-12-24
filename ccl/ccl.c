@@ -509,29 +509,54 @@ static void boot_tandem(void) {
     BS->StartImage(h, 0, 0);
     fail("Tandem OS returned to the bootloader");
 }
+/* ---------------------------------------------------------------- Linux. A Linux kernel is an EFI program too, and fetches its own first disk (initrd)
+ * from the volume it is told it came from. Tandem doesn't use it: it is a system of its own, like XNU. */
+#if defined(__x86_64__)
+#define LINUX_EFI L"\\TANDEM\\LINUX\\LINX64.EFI"
+#define LINUX_CMD L"initrd=\\TANDEM\\LINUX\\INITX64.GZ console=ttyS0,115200 console=tty0 loglevel=6"
+#else
+#define LINUX_EFI L"\\TANDEM\\LINUX\\LINAA64.EFI"
+#define LINUX_CMD L"initrd=\\TANDEM\\LINUX\\INITAA64.GZ console=ttyAMA0,115200 console=tty0 loglevel=6"
+#endif
+static int there(const CHAR16 *path) {
+    EFI_GUID gli = GUID_LOADED_IMAGE, gfs = GUID_SFS; EFI_LOADED_IMAGE *li; EFI_SFS *fs; EFI_FILE *root, *f;
+    if (BS->HandleProtocol(IMG, &gli, (void **)&li) || BS->HandleProtocol(li->DeviceHandle, &gfs, (void **)&fs) || fs->OpenVolume(fs, &root)) return 0;
+    int ok = !root->Open(root, &f, path, 1, 0); if (ok) f->Close(f); root->Close(root); return ok;
+}
+static void boot_linux(void) {
+    static CHAR16 cmd[] = LINUX_CMD; UINTN sz; EFI_HANDLE h; EFI_GUID gli = GUID_LOADED_IMAGE; EFI_LOADED_IMAGE *me, *li;
+    void *buf = load_file(LINUX_EFI, &sz);
+    if (!buf) { fail("The Linux kernel isn't on this drive"); return; }
+    ser("[ccl] starting Linux\n");
+    if (BS->LoadImage(0, IMG, 0, buf, sz, &h)) { fail("firmware refused to load the Linux kernel (Secure Boot on?)"); return; }
+    if (!BS->HandleProtocol(h, &gli, (void **)&li) && !BS->HandleProtocol(IMG, &gli, (void **)&me)) { li->DeviceHandle = me->DeviceHandle; li->LoadOptions = cmd; li->LoadOptionsSize = sizeof cmd; }
+    BS->StartImage(h, 0, 0);
+    fail("Linux returned to the bootloader");
+}
 static void do_reboot(void) { ST->RuntimeServices->ResetSystem(0, 0, 0, 0); }
 
 /* ---------------------------------------------------------------- menu */
 typedef struct { const char *name, *sub; void (*boot)(void); } Entry;
-static const Entry ents[] = {
+static Entry ents[8]; static int NENT;
+static const Entry all[] = {
     {"Tandem OS", "Tandem desktop on this machine's firmware drivers - USB keyboard + mouse", boot_tandem},
 #if defined(__x86_64__)
     {"Tandem OS  (legacy bare metal)", "32-bit TK kernel driving the hardware itself - PS/2 input, PIT, COM1", boot_tk},
     {"XNU  (Darwin 25, Apple open source)", "Real xnu-12377 x86_64 kernel built from source, verbose boot", boot_xnu},
 #endif
+    {"Linux", "The Linux kernel, a separate system. Tandem itself doesn't use it", boot_linux},
     {"Reboot", "Restart the machine", do_reboot},
 };
-#define NENT (int)(sizeof ents / sizeof ents[0])
 static void draw_menu(int sel, int secs) {
     grad(0x0F0C16, 0x231A2E);
-    int cx = W / 2, top = H / 2 - 250;
+    int cx = W / 2, step = NENT > 4 ? 72 : 80, top = H / 2 - 170 - NENT * step / 4;
     logo(cx - 260, top + 14, 9);
     text(cx - 150, top + 10, "CCL", 0xFFFFFF, 5);
     text(cx - 148, top + 96, "the Tandem OS bootloader", 0xB8AFC4, 1);
     clawd(cx + 150, top + 30, 5, 0);
     for (int i = 0; i < NENT; i++) {
-        int y = top + 160 + i * 80;
-        rrect(cx - 360, y, 720, 68, 12, i == sel ? 0xD97757 : 0x2A2433);
+        int y = top + 160 + i * step;
+        rrect(cx - 360, y, 720, step - 10, 12, i == sel ? 0xD97757 : 0x2A2433);
         char num[4] = {(char)('1' + i), '.', 0, 0};
         text(cx - 336, y + 14, num, 0xFFFFFF, 1);
         text(cx - 310, y + 14, ents[i].name, 0xFFFFFF, 1);
@@ -547,7 +572,7 @@ static void draw_menu(int sel, int secs) {
         l = slen(tip);
         scpy(tip + l, " s", 96 - l);
     }
-    textc(cx, top + 180 + NENT * 80, tip, 0x8E86A0, 1);
+    textc(cx, top + 180 + NENT * step, tip, 0x8E86A0, 1);
     char fw[80] = "UEFI firmware: ";
     int l = slen(fw);
     for (int i = 0; ST->FirmwareVendor[i] && l < 70; i++) fw[l++] = (char)ST->FirmwareVendor[i];
@@ -565,6 +590,7 @@ EFI_STATUS efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *st) {
     gop_init();
     if (!gop) { st->ConOut->OutputString(st->ConOut, L"CCL: no graphics output\r\n"); return 1; }
     logkv("framebuffer", gop->Mode->FrameBufferBase);
+    for (int i = 0; i < (int)(sizeof all / sizeof all[0]); i++) if (all[i].boot != boot_linux || there(LINUX_EFI)) ents[NENT++] = all[i];
     ser("[ccl] menu:");
     for (int i = 0; i < NENT; i++) { char n[4] = {' ', (char)('1' + i), ' ', 0}; ser(n); ser(ents[i].name); ser(","); }
     ser(" default 1 in 5 s\n");

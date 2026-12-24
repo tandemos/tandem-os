@@ -81,6 +81,7 @@ if [ "${NO_CCL:-}" != 1 ]; then
   if [ -f $K ]; then security find-certificate -a -p $K > build/etc/ssl/cert.pem
   else for c in /etc/ssl/cert.pem /etc/ssl/certs/ca-certificates.crt; do [ -f $c ] && cp $c build/etc/ssl/cert.pem && break; done; fi
   FILES="$FILES TANDEM/ETC=build/etc"
+  [ "${TANDEM_LINUX:-}" = 1 ] && [ -d linux/efi ] && FILES="$FILES TANDEM/LINUX=linux/efi"        # tools/linux/get.sh
   [ -f wifi/CHIP.TRX ] && FILES="$FILES TANDEM/WIFI=wifi"        # your Mac's own Wi-Fi files, see docs/WIFI.md
   [ -n "${TANDEM_EXTRA:-}" ] && FILES="$FILES TANDEM/PROGRAMS=$TANDEM_EXTRA"
   [ -n "$(ls programs/mine)" ] && FILES="$FILES TANDEM/PROGRAMS=programs/mine"

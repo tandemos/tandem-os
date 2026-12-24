@@ -17,3 +17,5 @@ HARDWARE.TXT
 apps/hollow/app.wasm
 # made by tools/poj/make.sh
 website/public/poj/
+# the Linux kernel CCL can start: tools/linux/get.sh
+linux/

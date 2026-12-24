@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -72,11 +73,25 @@ func frame(w *bufio.Writer, code int, kind, url string, body []byte) {
 func browse() {
 	c := client()
 	in, out := bufio.NewScanner(os.Stdin), bufio.NewWriterSize(os.Stdout, 65536)
+	var pg *page // the page that is open, if it has scripts
 	for in.Scan() {
 		url := strings.TrimSpace(in.Text())
 		if url == "" {
 			continue
 		}
+		if n, ok := strings.CutPrefix(url, "js:"); ok { // a click on something a script looks after
+			i, _ := strconv.Atoi(n)
+			if pg == nil || i < 1 {
+				continue
+			}
+			to := pg.click(i)
+			if !strings.HasPrefix(to, "http://") && !strings.HasPrefix(to, "https://") {
+				frame(out, 200, "html", pg.url.String(), pg.render())
+				continue
+			}
+			url = to
+		}
+		pg = nil
 		fail := func(err error) {
 			frame(out, 0, "html", url, []byte("<title>Can't open page</title><h1>Can't open this page</h1><p>"+html.EscapeString(explain(err))+"<p><small>"+html.EscapeString(url)+"</small>"))
 		}
@@ -110,6 +125,16 @@ func browse() {
 				u[i] = rune(b)
 			}
 			body = []byte(string(u))
+		}
+		if kind == "html" && strings.Contains(ct, "html") && scripted(body) {
+			if pg = newPage(c, r.Request.URL, body); pg != nil {
+				body = pg.render()
+				if os.Getenv("JSLOG") != "" {
+					for _, e := range pg.errs {
+						fmt.Fprintln(os.Stderr, "js:", e)
+					}
+				}
+			}
 		}
 		frame(out, r.StatusCode, kind, r.Request.URL.String(), body)
 	}
