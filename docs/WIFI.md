@@ -36,5 +36,5 @@ Networks that offer both use WPA2 unless you ask for WPA3, until that is known t
 The driver is `kernel/efi/wifi.c`. How to speak to the chip comes from Linux's brcmfmac (ISC licence). Its tests:
 
 ```bash
-cc -fsanitize=address,undefined -DWIFI_TEST -Ikernel/efi -o build/wifitest tools/wifitest.c && build/wifitest wifi
+tools/wifitest.sh     # also checks that WPA2 still gets exactly the messages known to work
 ```

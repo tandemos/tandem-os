@@ -87,10 +87,14 @@ static struct { u8 *m; u64 dev; u16 rd, wr; u32 wi, ri; } rng[NRING];
 #define BUFSZ 2048u
 static u32 o_ctl, o_rx, o_tx, o_io, o_idx, o_scr, o_upd;
 static u8 txused[NTXB];
+static u32 nsent, ncame;                  /* frames */
 static int flow_ok;                       /* 0 no ring for sending yet, 1 asked, 2 ready */
 static int rdone, rstat; static u32 rlen; static u16 rid; static u8 rbuf[CTLSZ];
 static Bss net_[WIFI_MAX]; static int nnet, scandone;
 static int keyed, linked, joinfail;
+static struct { u8 what; u8 a, b, c; int d; } trail[24]; static int trailn;      /* the last things that happened, for wifi save: E event, Q question that failed */
+static void mark(char w, u32 a, u32 b, u32 c, int d) { if (trailn == 24) { memmove(trail, trail + 1, sizeof trail - sizeof *trail); trailn--; } trail[trailn].what = (u8)w; trail[trailn].a = (u8)a; trail[trailn].b = (u8)b; trail[trailn].c = (u8)c; trail[trailn++].d = d; }
+static char asked[20];
 static int authfail, can3, mfp, sec;       /* WPA3: refused at the handshake; the chip's program knows it; protected frames are on; which kind we are on */
 static struct { u16 off, len; u8 id; } rxq[64]; static int rxh, rxt;       /* frames for the network code, still in their buffers */
 
@@ -371,7 +375,7 @@ static void event(const u8 *p, u32 n) {
         else if (st != 8) scandone = 1;
         return;
     }
-    klog("wifi: event %u status %u reason %u flags %x", ty, st, rs, fl);
+    klog("wifi: event %u status %u reason %u flags %x", ty, st, rs, fl); mark('E', ty, st, rs, (int)fl);
     if (ty == 3) authfail = st != 0;                                         /* WPA3 checks the password here already */
     if (ty == 0 && st) joinfail = (int)st;                                   /* the join itself: not found, refused */
     if (ty == 46) { if (st == 6) keyed = 1; else if (rs) joinfail = 100 + (int)rs; }        /* the password part */
@@ -398,7 +402,7 @@ static void drain(int r) {
         case 0x0E:
             if (id - 1 >= NCTL && id - 1 < NCTL * 2) { u32 n = g16l(p + 12); if (n + rxoff <= CTLSZ) event(dma + o_ctl + (id - 1) * CTLSZ + rxoff, n); post_ctl(id - 1); }
             break;
-        case 0x04: flow_ok = g16l(p + 8) ? 0 : 2; if (!flow_ok) klog("wifi: no ring for sending (%u)", g16l(p + 8)); break;
+        case 0x04: flow_ok = g16l(p + 8) ? 0 : 2; mark('F', g16l(p + 8), 0, 0, 0); if (!flow_ok) klog("wifi: no ring for sending (%u)", g16l(p + 8)); break;
         case 0x10: if (id - 0x400 < NTXB) txused[id - 0x400] = 0; break;
         case 0x12:
             if (id - 0x100 < NRXB) {
@@ -418,6 +422,7 @@ void wifi_poll(void) { if (state != OFF && state != DEAD) { drain(D_CTL); drain(
 /* ---------------------------------------------------------------- asking the chip */
 static int ask(u32 cmd, const void *in, u32 n, u32 out) {                    /* 1 when it says yes; the reply is in rbuf */
     if (state == DEAD) return 0;
+    if (cmd == 262 || cmd == 263) { u32 k = 0; const char *q = in; for (; k < sizeof asked - 1 && k < n && q[k]; k++) asked[k] = q[k]; asked[k] = 0; } else asked[0] = 0;
     u8 *p = slot(H_CTL);
     if (!p || n > CTLSZ) return 0;
     u32 len = n > out ? n : out;
@@ -427,7 +432,8 @@ static int ask(u32 cmd, const void *in, u32 n, u32 out) {                    /* 
     p[0] = 9; p32(p + 4, 0xFFFE); p32(p + 8, cmd); p16l(p + 12, rid); p16l(p + 14, len < 1518 ? len : 1518); p16l(p + 16, len); paddr(p + 24, ddma + o_io);
     commit(H_CTL); bell();
     for (int i = 0; i < 4000 && !rdone && state != DEAD; i++) { us(500); wifi_poll(); }
-    if (!rdone) return fail("no reply from the chip (question %u)", cmd);
+    if (!rdone) { mark('Q', cmd >> 8, cmd, 1, state); return fail("no reply from the chip (question %u %s)", cmd, asked); }
+    if (rstat) mark('Q', cmd >> 8, cmd, 0, rstat);
     return rstat == 0;
 }
 static int setv(const char *name, const void *v, u32 n) { static u8 b[2048]; u32 l = (u32)slen(name) + 1; if (l + n > sizeof b) return 0; memcpy(b, name, l); memcpy(b + l, v, n); return ask(263, b, l + n, 0); }
@@ -448,6 +454,19 @@ static int blob(const char *name, const char *file) {                        /* 
     kfree(d);
     return 1;
 }
+static int events(int auth) {                                                /* what the chip should tell us about */
+    u8 ev[16] = {0}; static const u8 on[] = {0, 5, 6, 11, 12, 16, 46, 69, 3};
+    for (int i = 0; i < (int)sizeof on - !auth; i++) ev[on[i] / 8] |= (u8)(1 << on[i] % 8);
+    return setv("event_msgs", ev, 16);
+}
+/* Everything for WPA3 waits until somebody wants WPA3: other networks must get exactly the messages that are known to work (tools/wifitest.sh) */
+static int knows3(void) {                                                    /* what the program can do is a list of words */
+    if (can3 >= 0) return can3;
+    can3 = 0;
+    if (getv("cap", 768)) for (int i = 0; i < 764 && rbuf[i]; i++) if ((!i || rbuf[i - 1] == ' ') && !memcmp(rbuf + i, "sae", 3) && (rbuf[i + 3] == ' ' || !rbuf[i + 3])) can3 = 1;
+    if (can3 && !events(1)) klog("wifi: going on without news of the handshake (%d)", rstat);
+    return can3;
+}
 static int greet(void) {
     for (u32 i = 0; i < NCTL * 2; i++) post_ctl(i);
     for (u32 i = 0; i < NRXB; i++) post_rx(i);
@@ -458,11 +477,8 @@ static int greet(void) {
     if (!blob("clmload", "CHIP.CLM")) { state = DEAD; return 0; }
     if (!blob("txcapload", "CHIP.TXC")) klog("wifi: going on without %s", "CHIP.TXC");
     if (getv("ver", 256)) { int k = 0; for (; k < 79 && rbuf[k] >= 32 && rbuf[k] < 127; k++) fwver[k] = (char)rbuf[k]; fwver[k] = 0; }
-    can3 = 0; mfp = 0;                                                       /* what the program can do is a list of words */
-    if (getv("cap", 1024)) for (int i = 0; i < 1020 && rbuf[i]; i++) if ((!i || rbuf[i - 1] == ' ') && !memcmp(rbuf + i, "sae", 3) && (rbuf[i + 3] == ' ' || !rbuf[i + 3])) can3 = 1;
-    u8 ev[16] = {0}; static const u8 on[] = {0, 3, 5, 6, 11, 12, 16, 46, 69};
-    for (int i = 0; i < (int)sizeof on; i++) ev[on[i] / 8] |= (u8)(1 << on[i] % 8);
-    if (!setv("event_msgs", ev, 16)) { state = DEAD; return fail("the chip won't send events (%d)", rstat); }
+    can3 = -1; mfp = 0; trailn = 0;
+    if (!events(0)) { state = DEAD; return fail("the chip won't send events (%d)", rstat); }
     setn("mpc", 0);
     if (!setc(2, 0)) { state = DEAD; return fail("the radio doesn't switch on (%d)", rstat); }
     setc(20, 1);                                                             /* networks with an access point */
@@ -495,7 +511,7 @@ int wifi_join(const char *name, int nl, const char *pass, int want3) {
     if (pl && (pl < 8 || pl > 63)) return fail("a Wi-Fi password has 8 to 63 characters");
     if (w && w->locked && !pl) return fail("this network needs a password");
     if (want3 && !sae) return fail("this network doesn't offer WPA3");
-    if (sae && !can3) return fail("this network needs WPA3, and the chip's program can't do that");
+    if (sae && !knows3()) return fail("this network needs WPA3, and the chip's program can't do that");
     if (w && w->locked && !w->wpa2 && !w->wpa3) return fail("this network uses a kind of security Tandem doesn't know");
     ask(52, 0, 0, 8);                                                        /* leave the network we are on */
     for (int i = 0; i < 20; i++) { ms(10); wifi_poll(); }
@@ -538,7 +554,7 @@ int wifi_send(const void *f, int n) {
     memcpy(dma + o_tx + i * BUFSZ, f, (size_t)n);
     p[0] = 0x0F; p32(p + 4, 0x400 + i); memcpy(p + 8, f, 14); p[22] = 1; p[23] = 1;
     paddr(p + 32, ddma + o_tx + i * BUFSZ + 14); p16l(p + 42, (u32)n - 14);
-    txused[i] = 1; commit(FLOW); bell();
+    txused[i] = 1; commit(FLOW); bell(); nsent++;
     return 0;
 }
 int wifi_recv(void *f, int max) {
@@ -546,7 +562,7 @@ int wifi_recv(void *f, int max) {
     if (rxh == rxt) return 0;
     int n = rxq[rxt].len, id = rxq[rxt].id;
     if (n > max) n = 0; else memcpy(f, dma + o_rx + (u32)id * BUFSZ + rxq[rxt].off, (size_t)n);
-    rxt = (rxt + 1) % 64; post_rx((u32)id); bell();
+    rxt = (rxt + 1) % 64; post_rx((u32)id); bell(); ncame++;
     return n;
 }
 void wifi_mac(u8 m[6]) { memcpy(m, mac, 6); }
@@ -668,7 +684,10 @@ void wifi_describe(Sb *o) {
     if (chip) sb_fmt(o, "chip %x revision %u, %d parts, memory %u KB\n", chip, chiprev, ncore, ramsize >> 10);
     if (mod[0]) sb_fmt(o, "module M=%s V=%s m=%s\n", mod, ven, ver);
     if (share) sb_fmt(o, "messages version %u, flags %x, indexes in %s\n", sflags & 255, sflags, idxsz ? "our memory" : "its memory");
-    if (fwver[0]) sb_fmt(o, "%s\nWPA3: the chip's program %s\n", fwver, can3 ? "can do it" : "can't do it");
+    if (fwver[0]) sb_fmt(o, "%s\nWPA3: %s\n", fwver, can3 > 0 ? "the chip's program can do it" : can3 ? "not asked yet" : "the chip's program can't do it");
+    if (trailn) sb_fmt(o, "what happened:");
+    for (int i = 0; i < trailn; i++) if (trail[i].what == 'Q') sb_fmt(o, " Q%u%s%d", trail[i].a << 8 | trail[i].b, trail[i].c ? "-silent" : "=", trail[i].d); else if (trail[i].what == 'F') sb_fmt(o, " F%u", trail[i].a); else sb_fmt(o, " E%u/%u/%u/%x", trail[i].a, trail[i].b, trail[i].c, (u32)trail[i].d);
+    if (trailn) sb_fmt(o, "\nsent %u, came in %u, now %s\n", nsent, ncame, flow_ok == 2 ? "it can send" : "it can't send");
     if (state == ONLINE) sb_fmt(o, "this network: %s\n", sec == 3 ? "WPA3" : sec == 2 ? "WPA2" : "open, no password");
     if (why[0]) sb_fmt(o, "last problem: %s\n", why);
 }

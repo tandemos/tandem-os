@@ -70,7 +70,7 @@ static void ctl(const u8 *m) {
     }
     if (m[0] != 9) { printf("FAIL unknown message %x\n", m[0]); exit(1); }
     u32 cmd = g32(m + 8), in = g16l(m + 14), outl = g16l(m + 16); u64 a; memcpy(&a, m + 24, 8); u8 *q = hp(a, in); int st = 0; u8 out[8192] = {0}; u32 ol = outl; const char *n = (const char *)q;
-    pend = 0;
+    pend = 0; if (getenv("WIFI_LOG")) { printf("SENT %u in %u out %u:", cmd, in, outl); u32 k = in; while (k && !q[k - 1]) k--; for (u32 i = 0; i < k && i < 160; i++) printf(" %02x", q[i]); puts(""); }
     if (cmd == 262) { if (!strcmp(n, "cur_etheraddr")) memcpy(out, "\2\3\4\5\6\7", 6); else if (!strcmp(n, "ver")) strcpy((char *)out, "wl0: pretend chip 9.30\n"); else if (!strcmp(n, "cap")) strcpy((char *)out, nosae ? "sta wme sae-ap mfp " : "sta wme sae-ap sae mfp "); else st = -23; }
     else if (cmd == 263) {
         const u8 *v = q + strlen(n) + 1;
