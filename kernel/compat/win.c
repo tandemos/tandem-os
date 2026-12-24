@@ -738,7 +738,7 @@ static const Sym win_syms[] = {
     {0, 0}
 };
 u64 win_fn(Guest *g, const char *n) { return hostfn(g, n); }
-static HFn look(const char *n) { HFn f = g_sym(wsock_syms, n); if (!f) f = g_sym(sock_syms, n); if (!f) f = g_sym(win_syms, n); if (!f) f = g_sym(user_syms, n); if (!f) f = g_sym(wgl_syms, n); if (!f) f = g_sym(gl_syms, n); if (!f) f = g_sym(vk_syms, n); if (!f) f = g_sym(libc_syms, n); return f; }
+static HFn look(const char *n) { HFn f = g_sym(wsock_syms, n); if (!f) f = g_sym(sock_syms, n); if (!f) f = g_sym(win_syms, n); if (!f) f = g_sym(user_syms, n); if (!f) f = g_sym(wgl_syms, n); if (!f) f = g_sym(gl_syms, n); if (!f) f = g_sym(gl2_syms, n); if (!f) f = g_sym(vk_syms, n); if (!f) f = g_sym(libc_syms, n); return f; }
 
 /* ---------------------------------------------------------------- loader */
 static u64 putstr(Guest *g, const char *s, int wide) { int n = slen(s) + 1; u64 a = g_alloc(g, (u64)n * (wide ? 2 : 1)); for (int i = 0; i < n; i++) pk(g, a + i * (wide ? 2 : 1), (u8)s[i], wide ? 2 : 1); return a; }

@@ -140,7 +140,7 @@ i64 gs_getopt(Guest *g, int fd, int level, int opt, u64 p, u64 lenp);
 int gs_eof(Guest *g, int fd);
 int gs_err(Guest *g, int fd);
 int gs_edge(Guest *g, int fd, int wr, u32 *last);        /* something new since last time? */
-extern const Sym gl_syms[], wgl_syms[];                  /* glapi.c: OpenGL and GLU; the Windows side of it */
+extern const Sym gl_syms[], gl2_syms[], wgl_syms[];                  /* glapi.c: OpenGL and GLU; the Windows side of it */
 void glapi_free(Guest *g);
 extern const Sym vk_syms[];                              /* vulkan.c */
 void vk_free(Guest *g);

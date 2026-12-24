@@ -11,7 +11,7 @@ enum { V_CLIP = 0, V_EYE = 4, V_COL = 8, V_BACK = 12, V_TEX = 16 };
 typedef struct { float amb[4], dif[4], spe[4], pos[4], dir[3], spot, cut, coscut, att[3]; } Light;
 typedef struct { float amb[4], dif[4], spe[4], emi[4], shi; } Mat;
 typedef struct { int w, h; u32 *p; } Lvl;
-typedef struct { int used, base, minf, magf, ws, wt, gen; float border[4]; Lvl l[12]; } Tex;
+typedef struct { int used, base, minf, magf, ws, wt, gen; float border[4]; Lvl l[12]; u32 ver; } Tex;      /* ver: goes up with every change of the picture */
 typedef struct { u8 *d; u32 n; } Buf;
 typedef struct { int on, size, type, stride; u64 p; int buf; } Arr;
 typedef struct { u32 *d; u32 n, cap; int used; } List;
@@ -44,11 +44,18 @@ typedef struct Gl {
     Arr av, an, ac, at;
     int ualign, urow, uskipr, uskipp, palign, prow;
     int (*rd)(void *u, u64 a, void *b, u32 n); void *u;  /* read the program's memory; 1 = ok */
-    u64 tris, pix; u32 stipc; int refused, left;         /* left: commands one call may still run, so lists that call each other can't go on for ever */
+    u64 tris, pix; u32 stipc; void *x; int (*hook)(struct Gl *, int op, const int *i, int n);      /* the newer parts (glapi2.c): may take over a command; 1 = done */
+    int refused, left;         /* left: commands one call may still run, so lists that call each other can't go on for ever */
 } Gl;
 enum { OP_END, OP_BEGIN, OP_FINISH, OP_VERTEX, OP_COLOR, OP_NORMAL, OP_TEXC, OP_ENABLE, OP_DISABLE, OP_MMODE, OP_LOADID, OP_LOADM, OP_MULTM, OP_PUSHM, OP_POPM, OP_CLEAR, OP_CLEARC, OP_CLEARZ, OP_CLEARS,
        OP_VIEWPORT, OP_SCISSOR, OP_DRANGE, OP_DFUNC, OP_DMASK, OP_CMASK, OP_BFUNC, OP_BEQ, OP_BCOL, OP_AFUNC, OP_CULLF, OP_FRONTF, OP_PMODE, OP_OFFSET, OP_LWIDTH, OP_PSIZE, OP_STIPPLE, OP_SHADE, OP_SFUNC, OP_SOP, OP_SMASK,
        OP_LIGHT, OP_LMODEL, OP_MATERIAL, OP_COLMAT, OP_FOG, OP_BINDTEX, OP_TEXPAR, OP_TEXENV, OP_TEXGEN, OP_TEXIMG, OP_TEXSUB, OP_CALL, OP_LBASE, OP_PUSHA, OP_POPA, OP_RPOS, OP_BITMAP, OP_DRAWPIX, OP_CLIPP, OP_COPYTEX, OP_COPYSUB, OP_RECT };
+Gl *gl_cur(void *guest);                                 /* glapi.c: the context in use, or 0 */
+void gl2_new(Gl *c); void gl2_free(Gl *c);               /* glapi2.c: shaders and everything after OpenGL 1.5. The int ones say 1 if they took over */
+int *gl2_buf(Gl *c, int target); void gl2_deltex(Gl *c, int i); void gl2_delbuf(Gl *c, int i); void gl2_drawbuf(Gl *c, int v); void gl2_readbuf(Gl *c, int v);
+int gl2_teximage(Gl *c, int target, int lv, int ifmt, int w, int h, int fmt, int ty, u64 p); int gl2_texsub(Gl *c, int target, int lv, int x, int y, int w, int h, int fmt, int ty, u64 p);
+int gl2_draw(Gl *c, int mode, int first, int count, int type, u64 idx, int elements, int inst, int basev, int basei);
+int gl2_cap(Gl *c, int e, int on); int gl2_get(Gl *c, int pn, double *o); const char *gl2_ext(void);
 Gl *gl_new(int (*rd)(void *, u64, void *, u32), void *u);
 void gl_free(Gl *c);
 int gl_size(Gl *c, int w, int h);                        /* the picture's size; 0 if there's no memory */

@@ -366,9 +366,10 @@ static void halve(Tex *t, int k) {                                           /* 
     Lvl *a = &t->l[k], *b = &t->l[k + 1]; int w = a->w > 1 ? a->w / 2 : 1, h = a->h > 1 ? a->h / 2 : 1; kfree(b->p); b->p = kmalloc((u32)(w * h) * 4); b->w = w; b->h = h; if (!b->p) return;
     for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) { int x1 = a->w > 1, y1 = a->h > 1; const u32 *p = a->p + (y << y1) * a->w + (x << x1); u32 q[4] = {p[0], p[x1], p[y1 * a->w], p[y1 * a->w + x1]}, o = 0; for (int s = 0; s < 32; s += 8) o |= ((q[0] >> s & 255) + (q[1] >> s & 255) + (q[2] >> s & 255) + (q[3] >> s & 255) + 2) / 4 << s; b->p[y * w + x] = o; }
 }
+static u32 vers;
 static void teximg(Gl *c, const int *a, const u32 *px) {                     /* target, level, base, w, h */
     Tex *t = bound(c, a[0]); int k = a[1], w = a[3], h = a[4];
-    if (k < 0 || k > 11 || w < 0 || h < 0 || w > GL_MAXDIM || h > GL_MAXDIM) { gl_err(c, 0x501); return; }
+    t->ver = ++vers; if (k < 0 || k > 11 || w < 0 || h < 0 || w > GL_MAXDIM || h > GL_MAXDIM) { gl_err(c, 0x501); return; }
     kfree(t->l[k].p); t->l[k] = (Lvl){0, 0, 0}; if (!k) t->base = a[2];
     if (!w || !h) return;
     if (!(t->l[k].p = kmalloc((u32)(w * h) * 4))) { gl_err(c, 0x505); return; }
@@ -378,7 +379,7 @@ static void teximg(Gl *c, const int *a, const u32 *px) {                     /* 
 static void texsub(Gl *c, const int *a, const u32 *px) {                     /* target, level, x, y, w, h */
     Tex *t = bound(c, a[0]); Lvl *l = a[1] >= 0 && a[1] < 12 ? &t->l[a[1]] : 0;
     if (!l || !l->p || a[2] < 0 || a[3] < 0 || a[4] < 0 || a[5] < 0 || a[2] > l->w - a[4] || a[3] > l->h - a[5]) { gl_err(c, 0x501); return; }
-    for (int y = 0; y < a[5]; y++) for (int x = 0; x < a[4]; x++) l->p[(a[3] + y) * l->w + a[2] + x] = tobase(px[y * a[4] + x], t->base);
+    t->ver = ++vers; for (int y = 0; y < a[5]; y++) for (int x = 0; x < a[4]; x++) l->p[(a[3] + y) * l->w + a[2] + x] = tobase(px[y * a[4] + x], t->base);
     if (!a[1] && t->gen) for (int i = 0; i < 11 && (t->l[i].w > 1 || t->l[i].h > 1) && t->l[i].p; i++) halve(t, i);
 }
 static u32 *grab(Gl *c, int x, int y, int w, int h) { u32 *p = kmalloc((u32)(w * h) * 4 + 4); if (!p) return 0; for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) { int X = x + i, Y = y + j; p[j * w + i] = X >= 0 && Y >= 0 && X < c->w && Y < c->h ? c->col[(c->h - 1 - Y) * c->w + X] : 0; } return p; }
@@ -424,6 +425,7 @@ static void popattr(Gl *c) {
 static void run(Gl *c, const u32 *d, u32 n);
 static void act(Gl *c, int op, const void *arg, int n) {
     St *s = &c->s; const float *f = arg; const int *i = arg; (void)n;
+    if (c->hook && c->hook(c, op, i, n)) return;
     if (c->prim >= 0 && op != OP_VERTEX && op != OP_COLOR && op != OP_NORMAL && op != OP_TEXC && op != OP_FINISH && op != OP_MATERIAL && op != OP_CALL && op != OP_LBASE) { gl_err(c, 0x502); return; }
     switch (op) {
     case OP_BEGIN: if (i[0] < 0 || i[0] > 9) { gl_err(c, 0x500); return; } c->prim = i[0]; c->nv = c->cnt = 0; c->stipc = 0; break;
@@ -575,6 +577,9 @@ Gl *gl_new(int (*rd)(void *, u64, void *, u32), void *u) {
 }
 void gl_free(Gl *c) {
     if (!c) return;
+#ifndef GL_ALONE
+    gl2_free(c);
+#endif
     for (int i = 0; i < GL_MAXTEX; i++) for (int k = 0; k < 12; k++) kfree(c->tex[i].l[k].p);
     for (int i = 0; i < GL_BUFS; i++) kfree(c->buf[i].d);
     for (int i = 0; i < GL_LISTS; i++) kfree(c->ls[i].d);

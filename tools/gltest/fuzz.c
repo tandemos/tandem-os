@@ -1,5 +1,6 @@
 /* Throws nonsense at the OpenGL engine: a program must not be able to hurt the kernel with it.
  *   cc -fsanitize=address,bounds -g -O1 -w -Ikernel -DTANDEM_VERSION='""' tools/gltest/fuzz.c kernel/compat/kmath.c -o build/glfuzz && build/glfuzz SEED SECONDS */
+#define GL_ALONE
 #include "../../kernel/compat/gl.c"
 void *calloc(size_t, size_t); void free(void *); int printf(const char *, ...); long time(long *); int atoi(const char *);
 void *kmalloc(u32 n) { return n > 64u << 20 ? 0 : calloc(1, n ? n : 1); } void kfree(void *p) { free(p); }

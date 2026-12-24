@@ -1,5 +1,4 @@
-/* Tandem OS compat - OpenGL, GLU and WGL as programs call them. The drawing itself is in gl.c.
- * Reported as OpenGL 1.1: shaders, cube maps and more than one texture at a time aren't there. */
+/* Tandem OS compat - OpenGL 1.x, GLU and WGL as programs call them. The drawing itself is in gl.c; shaders and all that is newer are in glapi2.c. */
 #include "win.h"
 #include "gl.h"
 #define NCTX 8
@@ -7,6 +6,9 @@ typedef struct { Gl *c[NCTX]; int cur, win, iv; u64 due, str[6]; u8 pf[256]; } G
 #define S ((GS *)g->gl)
 static GS *gs(Guest *g) { if (!g->gl) { g->gl = kmalloc(sizeof(GS)); if (g->gl) { memset(g->gl, 0, sizeof(GS)); S->cur = S->win = -1; S->iv = 1; } } return S; }
 static Gl *cur(Guest *g) { return g->gl && S->cur >= 0 ? S->c[S->cur] : 0; }
+Gl *gl_cur(void *g) { return cur(g); }
+int gl2_read(Guest *g, Gl *c, int x, int y, int w, int h, int f, int ty, u64 p);
+extern const Sym gl2_syms[];
 static int rdmem(void *u, u64 a, void *b, u32 n) { return a && sp_get(&((Guest *)u)->sp, a, b, n); }
 void glapi_free(Guest *g) { if (!g->gl) return; for (int i = 0; i < NCTX; i++) gl_free(S->c[i]); kfree(g->gl); g->gl = 0; }
 /* decimals: place i in the whole list of arguments, place fi among the decimals only (the two systems count differently) */
@@ -69,9 +71,9 @@ static int cap(int e) {
     if (e >= 0x3000 && e < 0x3006) return E_CLIP0 + e - 0x3000;
     return -1;
 }
-G(Enable) int k = cap((int)A(0)); if (k < 0) { gl_err(c, 0x500); if (!c->refused++) klog("[%s] OpenGL: can't switch on %x", g->name, (u32)A(0)); } else if (k != E_OTHER) DO(OP_ENABLE, &k, 1); return 0; }
-G(Disable) int k = cap((int)A(0)); if (k < 0) gl_err(c, 0x500); else if (k != E_OTHER) DO(OP_DISABLE, &k, 1); return 0; }
-G(IsEnabled) int k = cap((int)A(0)); return k >= 0 && k != E_OTHER ? c->s.en >> k & 1 : 0; }
+G(Enable) int k = cap((int)A(0)); if (k < 0 && gl2_cap(c, (int)A(0), 1)) return 0; if (k < 0) { gl_err(c, 0x500); if (!c->refused++) klog("[%s] OpenGL: can't switch on %x", g->name, (u32)A(0)); } else if (k != E_OTHER) DO(OP_ENABLE, &k, 1); return 0; }
+G(Disable) int k = cap((int)A(0)); if (k < 0 && gl2_cap(c, (int)A(0), 0)) return 0; if (k < 0) gl_err(c, 0x500); else if (k != E_OTHER) DO(OP_DISABLE, &k, 1); return 0; }
+G(IsEnabled) int k = cap((int)A(0)); if (k < 0) return (u64)gl2_cap(c, (int)A(0), 2); return k >= 0 && k != E_OTHER ? c->s.en >> k & 1 : 0; }
 static Arr *arr(Gl *c, int e) { return e == 0x8074 ? &c->av : e == 0x8075 ? &c->an : e == 0x8076 ? &c->ac : e == 0x8078 ? &c->at : 0; }
 G(EnableClientState) Arr *a = arr(c, (int)A(0)); if (a) a->on = 1; return 0; }
 G(DisableClientState) Arr *a = arr(c, (int)A(0)); if (a) a->on = 0; return 0; }
@@ -84,9 +86,9 @@ G(InterleavedArrays) static const struct { u8 tc, cc, ct, n, vc; } I[14] = {{0, 
     u32 k = (u32)A(0) - 0x2A20; u64 p = A(2); int o = 0, st = (int)A(1); if (k > 13) { gl_err(c, 0x500); return 0; }
     int sz = I[k].tc * 4 + (I[k].ct ? 4 : I[k].cc * 4) + I[k].n * 12 + I[k].vc * 4; if (!st) st = sz;
     c->at.on = c->ac.on = c->an.on = 0; if (I[k].tc) { c->at = (Arr){1, I[k].tc, 0x1406, st, p, c->abuf}; o += I[k].tc * 4; } if (I[k].cc) { c->ac = (Arr){1, I[k].cc, I[k].ct ? 0x1401 : 0x1406, st, p + (u64)o, c->abuf}; o += I[k].ct ? 4 : I[k].cc * 4; } if (I[k].n) { c->an = (Arr){1, 3, 0x1406, st, p + (u64)o, c->abuf}; o += 12; } c->av = (Arr){1, I[k].vc, 0x1406, st, p + (u64)o, c->abuf}; return 0; }
-G(DrawArrays) gl_draw(c, (int)A(0), (int)A(1), (int)A(2), 0, 0, 0); return 0; }
-G(DrawElements) gl_draw(c, (int)A(0), 0, (int)A(1), (int)A(2), A(3), 1); return 0; }
-G(DrawRangeElements) gl_draw(c, (int)A(0), 0, (int)A(3), (int)A(4), A(5), 1); return 0; }
+G(DrawArrays) if (gl2_draw(c, (int)A(0), (int)A(1), (int)A(2), 0, 0, 0, 1, 0, 0)) return 0; gl_draw(c, (int)A(0), (int)A(1), (int)A(2), 0, 0, 0); return 0; }
+G(DrawElements) if (gl2_draw(c, (int)A(0), 0, (int)A(1), (int)A(2), A(3), 1, 1, 0, 0)) return 0; gl_draw(c, (int)A(0), 0, (int)A(1), (int)A(2), A(3), 1); return 0; }
+G(DrawRangeElements) if (gl2_draw(c, (int)A(0), 0, (int)A(3), (int)A(4), A(5), 1, 1, 0, 0)) return 0; gl_draw(c, (int)A(0), 0, (int)A(3), (int)A(4), A(5), 1); return 0; }
 G(ArrayElement) gl_draw(c, 0, (int)A(0), 1, 0, 0, 2); return 0; }
 
 /* ---- matrices */
@@ -110,7 +112,7 @@ G(Frustum) double v[6]; for (int i = 0; i < 6; i++) v[i] = D1(i, i); if (v[0] ==
 G(Ortho) double v[6]; for (int i = 0; i < 6; i++) v[i] = D1(i, i); if (v[0] == v[1] || v[2] == v[3] || v[4] == v[5]) gl_err(c, 0x501); else ortho(g, c, v[0], v[1], v[2], v[3], v[4], v[5]); return 0; }
 
 /* ---- light, material, fog, texture settings: (what, name, value) or (name, value) */
-static int plen(int pn) { switch (pn) { case 0x1200: case 0x1201: case 0x1202: case 0x1203: case 0x1600: case 0x1602: case 0xB53: case 0xB66: case 0x2201: case 0x1004: case 0x2501: case 0x2502: return 4; case 0x1204: return 3; } return 1; }
+static int plen(int pn) { switch (pn) { case 0x1200: case 0x1201: case 0x1202: case 0x1203: case 0x1600: case 0x1602: case 0xB53: case 0xB66: case 0x2201: case 0x1004: case 0x2501: case 0x2502: case 0x8E46: return 4; case 0x1204: return 3; } return 1; }
 static u64 par(Guest *g, Thr *t, int op, int pre, int ty, int ptr) {
     Gl *c = cur(g); union { int i[8]; float f[8]; } v; int pn = (int)A(pre - 1), n = ptr ? plen(pn) : 1;
     if (!c) return 0;
@@ -131,7 +133,7 @@ static u64 g_TexGendv(Guest *g, Thr *t) { return par(g, t, OP_TEXGEN, 2, 'd', 1)
 G(ClipPlane) union { int i; float f; } v[5]; v[0].i = (int)A(0) - 0x3000; for (int i = 0; i < 4; i++) v[i + 1].f = ldf(t, A(1) + (u64)i * 8, 'd', 0); DO(OP_CLIPP, v, 5); return 0; }
 
 /* ---- textures and pictures */
-static u64 names(Guest *g, Thr *t, int what, int del) { Gl *c = cur(g); int n = (int)A(0); u64 p = A(1); if (!c) return 0; if (n < 0) { gl_err(c, 0x501); return 0; } for (int i = 0; i < n && i < 65536; i++) { if (del) gl_del(c, what, (int)LD(p + (u64)i * 4, 4)); else { int k = gl_gen(c, what, 1); if (!k) gl_err(c, 0x505); STO(p + (u64)i * 4, k, 4); } } return 0; }
+static u64 names(Guest *g, Thr *t, int what, int del) { Gl *c = cur(g); int n = (int)A(0); u64 p = A(1); if (!c) return 0; if (n < 0) { gl_err(c, 0x501); return 0; } for (int i = 0; i < n && i < 65536; i++) { if (del && !what) gl2_deltex(c, (int)LD(p + (u64)i * 4, 4)); if (del && what == 1) gl2_delbuf(c, (int)LD(p + (u64)i * 4, 4)); if (del) gl_del(c, what, (int)LD(p + (u64)i * 4, 4)); else { int k = gl_gen(c, what, 1); if (!k) gl_err(c, 0x505); STO(p + (u64)i * 4, k, 4); } } return 0; }
 G(GenTextures) return names(g, t, 0, 0); }
 G(DeleteTextures) return names(g, t, 0, 1); }
 G(GenBuffers) return names(g, t, 1, 0); }
@@ -140,6 +142,7 @@ G(IsTexture) u32 i = (u32)A(0); return i && i < GL_MAXTEX && c->tex[i].used; }
 static u64 teximage(Guest *g, Thr *t, int one) {
     Gl *c = cur(g); if (!c) return 0;
     int tg = (int)A(0), w = (int)A(3), h = one ? 1 : (int)A(4), k = one ? 5 : 6, b = gl_base((int)A(2)), lv = (int)A(1);
+    if (!one && tg != 0x8064 && gl2_teximage(c, tg, lv, (int)A(2), w, h, (int)A(6), (int)A(7), A(8))) return 0;
     if (tg == 0x8064 || tg == 0x8063) return 0;                              /* "would it fit?": the size limit answers that */
     if (tg != 0xDE1 && tg != 0xDE0) { gl_err(c, 0x500); return 0; }
     if (!b || w < 0 || h < 0 || w > GL_MAXDIM || h > GL_MAXDIM || (int)A(k - 1)) { gl_err(c, 0x501); return 0; }
@@ -148,7 +151,7 @@ static u64 teximage(Guest *g, Thr *t, int one) {
 }
 G(TexImage2D) return teximage(g, t, 0); }
 G(TexImage1D) return teximage(g, t, 1); }
-G(TexSubImage2D) int w = (int)A(4), h = (int)A(5); if (w < 0 || h < 0 || w > GL_MAXDIM || h > GL_MAXDIM) { gl_err(c, 0x501); return 0; } u32 *p = gl_unpack(c, w, h, (int)A(6), (int)A(7), A(8), 6); if (!p) return 0; int v[6] = {(int)A(0), (int)A(1), (int)A(2), (int)A(3), w, h}; memcpy(p, v, 24); gl_do(c, OP_TEXSUB, p, w * h + 6); kfree(p); return 0; }
+G(TexSubImage2D) int w = (int)A(4), h = (int)A(5); if (gl2_texsub(c, (int)A(0), (int)A(1), (int)A(2), (int)A(3), w, h, (int)A(6), (int)A(7), A(8))) return 0; if (w < 0 || h < 0 || w > GL_MAXDIM || h > GL_MAXDIM) { gl_err(c, 0x501); return 0; } u32 *p = gl_unpack(c, w, h, (int)A(6), (int)A(7), A(8), 6); if (!p) return 0; int v[6] = {(int)A(0), (int)A(1), (int)A(2), (int)A(3), w, h}; memcpy(p, v, 24); gl_do(c, OP_TEXSUB, p, w * h + 6); kfree(p); return 0; }
 G(TexSubImage1D) int w = (int)A(3); if (w < 0 || w > GL_MAXDIM) { gl_err(c, 0x501); return 0; } u32 *p = gl_unpack(c, w, 1, (int)A(4), (int)A(5), A(6), 6); if (!p) return 0; int v[6] = {(int)A(0), (int)A(1), (int)A(2), 0, w, 1}; memcpy(p, v, 24); gl_do(c, OP_TEXSUB, p, w + 6); kfree(p); return 0; }
 G(CopyTexImage2D) int v[7] = {(int)A(0), (int)A(1), gl_base((int)A(2)), (int)A(3), (int)A(4), (int)A(5), (int)A(6)}; if (!v[2] || v[5] < 0 || v[6] < 0 || v[5] > GL_MAXDIM || v[6] > GL_MAXDIM) gl_err(c, 0x501); else DO(OP_COPYTEX, v, 7); return 0; }
 G(CopyTexSubImage2D) int v[8]; for (int i = 0; i < 8; i++) v[i] = (int)A(i); if (v[6] < 0 || v[7] < 0 || v[6] > GL_MAXDIM || v[7] > GL_MAXDIM) gl_err(c, 0x501); else DO(OP_COPYSUB, v, 8); return 0; }
@@ -159,7 +162,7 @@ G(Bitmap) int w = (int)A(0), h = (int)A(1); float o[4]; u64 p = ia(g, t, 6, 2); 
 static u64 pixst(Guest *g, Thr *t, int v) { Gl *c = cur(g); if (!c) return 0; switch ((int)A(0)) { case 0xCF5: if (v == 1 || v == 2 || v == 4 || v == 8) c->ualign = v; else gl_err(c, 0x501); break; case 0xCF2: c->urow = v; break; case 0xCF3: c->uskipr = v; break; case 0xCF4: c->uskipp = v; break; case 0xD05: if (v == 1 || v == 2 || v == 4 || v == 8) c->palign = v; else gl_err(c, 0x501); break; case 0xD02: c->prow = v; break; } return 0; }
 G(PixelStorei) return pixst(g, t, (int)A(1)); }
 G(PixelStoref) return pixst(g, t, (int)F1(1, 0)); }
-G(ReadPixels) int x = (int)A(0), y = (int)A(1), w = (int)A(2), h = (int)A(3), f = (int)A(4), ty = (int)A(5); u64 p = A(6); if (w < 0 || h < 0 || w > 8192 || h > 8192) { gl_err(c, 0x501); return 0; }
+G(ReadPixels) int x = (int)A(0), y = (int)A(1), w = (int)A(2), h = (int)A(3), f = (int)A(4), ty = (int)A(5); u64 p = A(6); if (w < 0 || h < 0 || w > 8192 || h > 8192) { gl_err(c, 0x501); return 0; } if (gl2_read(g, c, x, y, w, h, f, ty, p)) return 0;
     u32 *r = kmalloc((u32)w * 4 + 4); u8 *o = kmalloc((u32)w * 16 + 16);
     for (int j = 0; j < h && r && o; j++) {
         int Y = y + j, n = 0; float *zr = (float *)o;
@@ -172,7 +175,7 @@ G(GetTexImage) Tex *x = &c->tex[(int)A(0) == 0xDE0 ? c->s.tex1d : c->s.tex2d]; i
 G(GetTexLevelParameteriv) Tex *x = &c->tex[(int)A(0) == 0xDE0 ? c->s.tex1d : c->s.tex2d]; int l = (int)A(1), pn = (int)A(2); if ((int)A(0) == 0x8064) { STO(A(3), 1, 4); return 0; } if (l < 0 || l > 11) return 0; STO(A(3), pn == 0x1000 ? x->l[l].w : pn == 0x1001 ? x->l[l].h : pn == 0x1003 ? 0x1908 : 8, 4); return 0; }
 
 /* ---- buffers in "graphics" memory */
-static int *bb_(Gl *c, int tg) { return tg == 0x8892 ? &c->abuf : tg == 0x8893 ? &c->ebuf : 0; }
+static int *bb_(Gl *c, int tg) { return tg == 0x8892 ? &c->abuf : tg == 0x8893 ? &c->ebuf : gl2_buf(c, tg); }
 G(BindBuffer) int *b = bb_(c, (int)A(0)); u32 n = (u32)A(1); if (!b || n >= GL_BUFS) { gl_err(c, 0x500); return 0; } *b = (int)n; if (n && !c->buf[n].d) c->buf[n].n = 1; return 0; }
 G(BufferData) int *b = bb_(c, (int)A(0)); u64 n = A(1), p = A(2); if (!b || !*b) { gl_err(c, 0x502); return 0; } if (n > 256u << 20) { gl_err(c, 0x505); return 0; } Buf *u = &c->buf[*b]; kfree(u->d); u->d = kmalloc((u32)n + 1); u->n = u->d ? (u32)n : 0; if (!u->d) { gl_err(c, 0x505); return 0; } if (p) rdmem(g, p, u->d, (u32)n); else memset(u->d, 0, (size_t)n); return 0; }
 G(BufferSubData) int *b = bb_(c, (int)A(0)); u64 o = A(1), n = A(2); if (!b || !*b) { gl_err(c, 0x502); return 0; } Buf *u = &c->buf[*b]; if (!u->d || o > u->n || n > u->n - o) { gl_err(c, 0x501); return 0; } rdmem(g, A(3), u->d + o, (u32)n); return 0; }
@@ -188,9 +191,8 @@ G(CallLists) int n = (int)A(0), ty = (int)A(1); u64 p = A(2); for (int i = 0; i 
 
 /* ---- questions */
 G(GetError) int e = c->err; c->err = 0; return (u32)e; }
-static const char *const EXT = "GL_ARB_vertex_buffer_object GL_EXT_bgra GL_EXT_blend_color GL_EXT_blend_func_separate GL_EXT_blend_minmax GL_EXT_blend_subtract GL_EXT_draw_range_elements GL_EXT_packed_pixels GL_EXT_rescale_normal GL_EXT_texture_edge_clamp GL_SGIS_generate_mipmap GL_ARB_texture_border_clamp GL_ARB_texture_mirrored_repeat GL_ARB_texture_non_power_of_two GL_EXT_stencil_wrap WGL_EXT_swap_control";
 static u64 str(Guest *g, Thr *t, int i, const char *s) { gs(g); if (!S->str[i]) S->str[i] = g_dup(g, t, s); return S->str[i]; }
-static u64 g_GetString(Guest *g, Thr *t) { switch ((int)A(0)) { case 0x1F00: return str(g, t, 0, "Tandem OS"); case 0x1F01: return str(g, t, 1, "Tandem software renderer"); case 0x1F02: return str(g, t, 2, "1.1.0 Tandem"); case 0x1F03: return str(g, t, 3, EXT); } if (cur(g)) gl_err(cur(g), 0x500); return 0; }
+static u64 g_GetString(Guest *g, Thr *t) { switch ((int)A(0)) { case 0x1F00: return str(g, t, 0, "Tandem OS"); case 0x1F01: return str(g, t, 1, "Tandem software renderer"); case 0x1F02: return str(g, t, 2, "3.3.0 Tandem"); case 0x1F03: return str(g, t, 3, gl2_ext()); case 0x8B8C: return str(g, t, 5, "3.30 Tandem"); } if (cur(g)) gl_err(cur(g), 0x500); return 0; }
 static int get(Gl *c, int pn, double *o) {
     St *s = &c->s; int n = 1;
     #define FV(p, k) n = k; for (int i = 0; i < k; i++) o[i] = (p)[i]; break
@@ -201,7 +203,7 @@ static int get(Gl *c, int pn, double *o) {
     case 0xD52: case 0xD53: case 0xD54: case 0xD55: case 0xD57: o[0] = 8; break; case 0xD56: o[0] = 24; break; case 0xC32: o[0] = 1; break; case 0xC30: o[0] = 0; break; case 0xC31: o[0] = 1; break; case 0x8069: o[0] = s->tex2d; break; case 0x8068: o[0] = s->tex1d; break; case 0x8894: o[0] = c->abuf; break; case 0x8895: o[0] = c->ebuf; break;
     case 0xB74: o[0] = s->dfunc; break; case 0xB72: o[0] = s->dmask; break; case 0xB73: o[0] = s->zclr; break; case 0xBE0: case 0x80C9: o[0] = s->bdst; break; case 0xBE1: case 0x80C8: o[0] = s->bsrc; break; case 0xBC1: o[0] = s->afunc; break; case 0xBC2: o[0] = s->aref; break; case 0xB54: o[0] = s->smooth ? 0x1D01 : 0x1D00; break; case 0xB45: o[0] = s->cullf; break; case 0xB46: o[0] = s->frontf; break; case 0xB21: o[0] = s->lw; break; case 0xB11: o[0] = s->ps; break;
     case 0xB32: o[0] = c->lbase; break; case 0xB33: o[0] = c->lcur; break; case 0xCF5: o[0] = c->ualign; break; case 0xD05: o[0] = c->palign; break; case 0xB91: o[0] = s->sclr; break; case 0xB92: o[0] = s->sfunc; break; case 0xB97: o[0] = s->sref; break; case 0xC01: case 0xC02: o[0] = 0x405; break; case 0x84E2: case 0x8871: o[0] = 1; break; case 0xB08: o[0] = s->rok; break; case 0xBB0: o[0] = c->nstk; break;
-    default: { int k = cap(pn); if (k < 0) { gl_err(c, 0x500); return 0; } o[0] = k != E_OTHER && (s->en >> k & 1); } }
+    default: { int k = cap(pn); if (k < 0) { int q = gl2_get(c, pn, o); if (q) return q; gl_err(c, 0x500); return 0; } o[0] = k != E_OTHER && (s->en >> k & 1); } }
     return n;
 }
 static u64 getv(Guest *g, Thr *t, int ty) { Gl *c = cur(g); double v[16]; u64 p = A(1); if (!c) return 0; int n = get(c, (int)A(0), v); for (int i = 0; i < n; i++) { union { double d; u64 u; } w; union { float f; u32 u; } f; w.d = v[i]; f.f = (float)v[i]; switch (ty) { case 'b': STO(p + (u64)i, v[i] != 0, 1); break; case 'i': STO(p + (u64)i * 4, (u32)(i32)(v[i] < 0 ? v[i] - .5 : v[i] + .5), 4); break; case 'f': STO(p + (u64)i * 4, f.u, 4); break; default: STO(p + (u64)i * 8, w.u, 8); } } return 0; }
@@ -209,6 +211,8 @@ G(GetBooleanv) return getv(g, t, 'b'); }
 G(GetIntegerv) return getv(g, t, 'i'); }
 G(GetFloatv) return getv(g, t, 'f'); }
 G(GetDoublev) return getv(g, t, 'd'); }
+G(DrawBuffer) gl2_drawbuf(c, (int)A(0)); return 0; }
+G(ReadBuffer) gl2_readbuf(c, (int)A(0)); return 0; }
 static u64 g_none(Guest *g, Thr *t) { (void)g; (void)t; return 0; }          /* accepted: nothing to do */
 static u64 g_yes(Guest *g, Thr *t) { (void)g; (void)t; return 1; }
 
@@ -270,7 +274,10 @@ static u64 u_Disk(Guest *g, Thr *t) { return surf_(g, t, 2); }
 #define HGLRC(i) (0x60000ull + (u64)((i) + 1) * 4)
 static int rc(Guest *g, u64 h) { int i = (int)((h - 0x60000) / 4) - 1; return g->gl && h > 0x60000 && i >= 0 && i < NCTX && S->c[i] ? i : -1; }
 static int fit(Guest *g) { int cw, ch, x, y, w, h, n; Gl *c = cur(g); if (!c || !wu_area(g, S->win, &cw, &ch, &x, &y, &w, &h, &n)) return 0; return gl_size(c, w, h); }
-static u64 l_CreateContext(Guest *g, Thr *t) { if (!gs(g) || wu_dc(g, A(0)) < 0) return werr(g, t, 6); for (int i = 0; i < NCTX; i++) if (!S->c[i]) { if (!(S->c[i] = gl_new(rdmem, g)) || !gl_size(S->c[i], 1, 1)) { gl_free(S->c[i]); S->c[i] = 0; return werr(g, t, 8); } S->c[i]->s.vp[2] = 0; return HGLRC(i); } return werr(g, t, 8); }
+static u64 l_CreateContext(Guest *g, Thr *t) { if (!gs(g) || wu_dc(g, A(0)) < 0) return werr(g, t, 6); for (int i = 0; i < NCTX; i++) if (!S->c[i]) { if (!(S->c[i] = gl_new(rdmem, g)) || !gl_size(S->c[i], 1, 1)) { gl_free(S->c[i]); S->c[i] = 0; return werr(g, t, 8); } S->c[i]->s.vp[2] = 0; gl2_new(S->c[i]); return HGLRC(i); } return werr(g, t, 8); }
+static u64 l_CreateAttribs(Guest *g, Thr *t) { int ma = 1, mi = 0; for (u64 p = A(2); p; p += 8) { int k = (int)LD(p, 4), v = (int)LD(p + 4, 4); if (!k) break; if (k == 0x2091) ma = v; if (k == 0x2092) mi = v; } if (ma > 3 || (ma == 3 && mi > 3)) { klog("[%s] OpenGL: the program wants version %d.%d; there is 3.3", g->name, ma, mi); return werr(g, t, 0x2095); } return l_CreateContext(g, t); }
+static u64 l_ChooseARB(Guest *g, Thr *t) { for (u64 p = A(1); p; p += 8) { int k = (int)LD(p, 4), v = (int)LD(p + 4, 4); if (!k) break; if ((k == 0x2041 || k == 0x2042) && v) { STO(A(5), 0, 4); return 1; } } if ((u32)A(3)) STO(A(4), 1, 4); STO(A(5), 1, 4); return 1; }      /* no samples: the only format fits */
+static u64 l_PFAttr(Guest *g, Thr *t) { u32 n = (u32)A(3); for (u32 i = 0; i < n && i < 256; i++) { int k = (int)LD(A(4) + i * 4, 4), v = 0; switch (k) { case 0x2000: v = 1; break; case 0x2001: case 0x2010: case 0x2011: v = 1; break; case 0x2003: v = 0x2027; break; case 0x2013: v = 0x202B; break; case 0x2014: v = 32; break; case 0x2015: case 0x2017: case 0x2019: case 0x201B: v = 8; break; case 0x2022: v = 24; break; case 0x2023: v = 8; break; } STO(A(5) + i * 4, v, 4); } return 1; }
 static u64 l_DeleteContext(Guest *g, Thr *t) { int i = rc(g, A(0)); if (i < 0) return werr(g, t, 6); if (S->cur == i) S->cur = -1; gl_free(S->c[i]); S->c[i] = 0; return 1; }
 static u64 l_MakeCurrent(Guest *g, Thr *t) {
     int i = rc(g, A(1)), w = wu_dc(g, A(0)); if (!A(1)) { if (g->gl) S->cur = -1; return 1; }
@@ -294,8 +301,8 @@ static u64 l_SwapBuffers(Guest *g, Thr *t) {
 }
 static u64 l_SwapInterval(Guest *g, Thr *t) { if (!gs(g)) return 0; S->iv = (int)A(0) < 0 ? 0 : (int)A(0) > 10 ? 10 : (int)A(0); return 1; }
 static u64 l_GetSwapInterval(Guest *g, Thr *t) { (void)t; return gs(g) ? (u32)S->iv : 0; }
-static u64 l_ExtString(Guest *g, Thr *t) { return str(g, t, 4, "WGL_EXT_swap_control WGL_EXT_extensions_string WGL_ARB_extensions_string"); }
-static u64 l_GetProc(Guest *g, Thr *t) { char b[128]; g_s(g, t, A(0), b, 128); if (!g_sym(gl_syms, b) && !g_sym(wgl_syms, b)) return werr(g, t, 127); return win_fn(g, b); }
+static u64 l_ExtString(Guest *g, Thr *t) { return str(g, t, 4, "WGL_EXT_swap_control WGL_EXT_extensions_string WGL_ARB_extensions_string WGL_ARB_create_context WGL_ARB_create_context_profile WGL_ARB_pixel_format"); }
+static u64 l_GetProc(Guest *g, Thr *t) { char b[128]; g_s(g, t, A(0), b, 128); if (!g_sym(gl_syms, b) && !g_sym(gl2_syms, b) && !g_sym(wgl_syms, b)) return werr(g, t, 127); return win_fn(g, b); }
 static u64 l_ChoosePF(Guest *g, Thr *t) { return wu_dc(g, A(0)) >= 0; }
 static u64 l_SetPF(Guest *g, Thr *t) { int w = wu_dc(g, A(0)); if (w < 0 || !gs(g)) return werr(g, t, 6); if ((int)A(1) != 1) return werr(g, t, 2000); S->pf[w & 255] = 1; return 1; }
 static u64 l_GetPF(Guest *g, Thr *t) { int w = wu_dc(g, A(0)); (void)t; return w >= 0 && g->gl && S->pf[w & 255]; }
@@ -322,11 +329,11 @@ const Sym gl_syms[] = {
     E(LoadMatrixf), E(LoadMatrixd), E(MultMatrixf), E(MultMatrixd), E(Rotatef), E(Rotated), E(Translatef), E(Translated), E(Scalef), E(Scaled), E(Frustum), E(Ortho), E(ClipPlane),
     E(GenTextures), E(DeleteTextures), E(IsTexture), E(TexImage2D), E(TexImage1D), E(TexSubImage2D), E(TexSubImage1D), E(CopyTexImage2D), E(CopyTexSubImage2D), E(DrawPixels), E(Bitmap), E(PixelStorei), E(PixelStoref), E(ReadPixels), E(GetTexImage), E(GetTexLevelParameteriv),
     X2(GenBuffers, "ARB"), X2(DeleteBuffers, "ARB"), X2(BindBuffer, "ARB"), X2(BufferData, "ARB"), X2(BufferSubData, "ARB"), E(NewList), E(EndList), E(GenLists), E(DeleteLists), E(IsList), E(CallList), E(CallLists), E(GetError), E(GetString), E(GetBooleanv), E(GetIntegerv), E(GetFloatv), E(GetDoublev),
-    Z(Flush), Z(Finish), Z(Hint), Z(DrawBuffer), Z(ReadBuffer), Z(EdgeFlag), Z(EdgeFlagv), Z(PolygonStipple), Z(PixelTransferf), Z(PixelTransferi), Z(PixelZoom), Z(PushClientAttrib), Z(PopClientAttrib), Z(ClearIndex), Z(ClearAccum), Z(LogicOp), Z(PrioritizeTextures), Z(RenderMode), Z(InitNames), Z(PushName), Z(PopName), Z(LoadName), Z(SelectBuffer), {"glAreTexturesResident", g_yes},
+    Z(Flush), Z(Finish), Z(Hint), E(DrawBuffer), E(ReadBuffer), Z(EdgeFlag), Z(EdgeFlagv), Z(PolygonStipple), Z(PixelTransferf), Z(PixelTransferi), Z(PixelZoom), Z(PushClientAttrib), Z(PopClientAttrib), Z(ClearIndex), Z(ClearAccum), Z(LogicOp), Z(PrioritizeTextures), Z(RenderMode), Z(InitNames), Z(PushName), Z(PopName), Z(LoadName), Z(SelectBuffer), {"glAreTexturesResident", g_yes},
     {"gluPerspective", u_Perspective}, {"gluOrtho2D", u_Ortho2D}, {"gluLookAt", u_LookAt}, {"gluProject", u_Project}, {"gluUnProject", u_UnProject}, {"gluErrorString", u_ErrorString}, {"gluBuild2DMipmaps", u_Build2DMipmaps},
     {"gluNewQuadric", u_NewQuadric}, {"gluDeleteQuadric", u_DeleteQuadric}, {"gluQuadricDrawStyle", u_DrawStyle}, {"gluQuadricNormals", u_Normals}, {"gluQuadricTexture", u_QTexture}, {"gluQuadricOrientation", u_Orient}, {"gluQuadricCallback", g_none}, {"gluSphere", u_Sphere}, {"gluCylinder", u_Cylinder}, {"gluDisk", u_Disk}, {0, 0}
 };
 const Sym wgl_syms[] = {
     {"wglCreateContext", l_CreateContext}, {"wglDeleteContext", l_DeleteContext}, {"wglMakeCurrent", l_MakeCurrent}, {"wglGetCurrentContext", l_GetCurrentContext}, {"wglGetCurrentDC", l_GetCurrentDC}, {"wglGetProcAddress", l_GetProc}, {"wglShareLists", l_ShareLists}, {"wglUseFontBitmapsA", l_FontBitmaps}, {"wglUseFontBitmapsW", l_FontBitmaps}, {"wglUseFontOutlinesA", g_none}, {"wglUseFontOutlinesW", g_none},
-    {"wglSwapIntervalEXT", l_SwapInterval}, {"wglGetSwapIntervalEXT", l_GetSwapInterval}, {"wglGetExtensionsStringEXT", l_ExtString}, {"wglGetExtensionsStringARB", l_ExtString}, {"SwapBuffers", l_SwapBuffers}, {"wglSwapBuffers", l_SwapBuffers}, {"ChoosePixelFormat", l_ChoosePF}, {"wglChoosePixelFormat", l_ChoosePF}, {"SetPixelFormat", l_SetPF}, {"wglSetPixelFormat", l_SetPF}, {"GetPixelFormat", l_GetPF}, {"wglGetPixelFormat", l_GetPF}, {"DescribePixelFormat", l_DescribePF}, {"wglDescribePixelFormat", l_DescribePF}, {0, 0}
+    {"wglCreateContextAttribsARB", l_CreateAttribs}, {"wglChoosePixelFormatARB", l_ChooseARB}, {"wglGetPixelFormatAttribivARB", l_PFAttr}, {"wglSwapIntervalEXT", l_SwapInterval}, {"wglGetSwapIntervalEXT", l_GetSwapInterval}, {"wglGetExtensionsStringEXT", l_ExtString}, {"wglGetExtensionsStringARB", l_ExtString}, {"SwapBuffers", l_SwapBuffers}, {"wglSwapBuffers", l_SwapBuffers}, {"ChoosePixelFormat", l_ChoosePF}, {"wglChoosePixelFormat", l_ChoosePF}, {"SetPixelFormat", l_SetPF}, {"wglSetPixelFormat", l_SetPF}, {"GetPixelFormat", l_GetPF}, {"wglGetPixelFormat", l_GetPF}, {"DescribePixelFormat", l_DescribePF}, {"wglDescribePixelFormat", l_DescribePF}, {0, 0}
 };
