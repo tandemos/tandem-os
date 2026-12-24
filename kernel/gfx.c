@@ -333,11 +333,12 @@ static void cloud(int x, int y, int s) {
 }
 
 /* ---- frosted glass: a blurred copy of the wallpaper, a sixteenth of its size, made whenever the wallpaper changes */
-static u32 *fog; static int fw, fh;
+static u32 *fog; static int fw, fh, fogn;
 static void blur_wall(void) {
     int nw = W / 16 + 2, nh = H / 16 + 2;
     if (!fog || fw != nw || fh != nh) { kfree(fog); fog = kmalloc((u32)(nw * nh * 4)); fw = nw; fh = nh; }
     if (!fog) return;
+    fogn++;
     for (int y = 0; y < fh; y++) for (int x = 0; x < fw; x++) {
         u32 r = 0, g = 0, b = 0, n = 0;
         for (int j = 0; j < 40; j += 5) for (int i = 0; i < 40; i += 5) { int X = x * 16 - 20 + i, Y = y * 16 - 20 + j; if (X < 0) X = 0; if (Y < 0) Y = 0; if (X >= W) X = W - 1; if (Y >= H) Y = H - 1; u32 c = wallbuf[Y * W + X]; r += c >> 16 & 255; g += c >> 8 & 255; b += c & 255; n++; }
@@ -350,6 +351,14 @@ static u32 fogat(int x, int y) {
 }
 void glass(int x, int y, int w, int h, int r, u32 tint, int a) {            /* tint: how the glass is coloured, a: how much (0-255) */
     if (!fog) { rrecta(x, y, w, h, r, tint, 235); return; }
+    if (!x && !y && w == W && h == H && !r) {                                /* the whole screen: worked out once, then copied */
+        static u32 *full, ft; static int fa = -1, fs_, fW, fH;
+        if (!full || fW != W || fH != H) { kfree(full); full = kmalloc((u32)(W * H * 4)); fW = W; fH = H; fa = -1; }
+        if (full) {
+            if (fa != a || ft != tint || fs_ != fogn) { for (int j = 0; j < H; j++) for (int i = 0; i < W; i++) full[j * W + i] = mix(tint, fogat(i, j), a); fa = a; ft = tint; fs_ = fogn; }
+            memcpy32(bb, full, (size_t)(W * H)); return;
+        }
+    }
     if (r * 2 > h) r = h / 2;
     for (int j = 0; j < h; j++) {
         int k = j < r ? j : j >= h - r ? h - 1 - j : -1, in16 = 0, Y = y + j; if (Y < cy0 || Y >= cy1) continue;
