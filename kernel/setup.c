@@ -10,7 +10,7 @@ const char *accent_name(int i) { return acnames[i & 7]; }
 extern int agent_input;
 
 void me_save(void) {
-    char b[160]; fmt(b, sizeof b, "name %s\ndark %d\naccent %d\nsetup %d\n", me.name, me.dark, me.acc, me.done);
+    char b[200]; fmt(b, sizeof b, "name %s\ndark %d\naccent %d\nsetup %d\npointer %d\npower %d\n", me.name, me.dark, me.acc, me.done, me.ptr, me.power);
     int d = fs_resolve("/Accounts", 0); if (d < 0) d = fs_new(0, "Accounts", 1, 0);
     int f = fs_child(d, "profile"); if (f < 0) f = fs_new(d, "profile", 0, 0);
     if (f > 0) fs_set(f, b, slen(b));
@@ -22,11 +22,13 @@ void me_load(void) {
         if (starts(p, "name ")) { int k = 0; for (p += 5; *p && *p != '\n'; p++) if (k < 23 && *p >= 32 && *p < 127) me.name[k++] = *p; me.name[k] = 0; }
         else if (starts(p, "dark ")) me.dark = p[5] == '1';
         else if (starts(p, "accent ")) me.acc = (p[7] - '0') & 15;
+        else if (starts(p, "pointer ")) me.ptr = katoi(p + 8);
+        else if (starts(p, "power ")) me.power = (p[6] - '0') & 3;
         else if (starts(p, "setup ")) me.done = p[6] == '1';
         while (*p && *p != '\n') p++;
         if (*p) p++;
     }
-    if (me.acc > 8) me.acc = 0;
+    if (me.acc > 8) me.acc = 0; if (me.power > 2) me.power = 0; if (me.ptr < 0 || me.ptr > 10) me.ptr = 0;
 }
 
 /* ---------------------------------------------------------------- the assistant */
@@ -244,8 +246,8 @@ int quick_click(void) {                                                      /* 
 }
 
 /* ================================================================ Settings */
-static int pane; static const char *const pn[] = {"Appearance", "Desktop", "Network", "Agents", "Security", "Updates", "About", "Customize"}, *const pk[] = {"appearance", "desktop", "network", "agents", "security", "updates", "about", "customize"};
-static void sw(Win *w, int ox, int oy, int x, int y, int on, int id) { rrect(ox + x, oy + y, 46, 26, 13, on ? accent() : 0xC9C4CE); night = 0; circ(ox + x + (on ? 33 : 13), oy + y + 13, 9, 0xFFFFFF, 255); night = me.dark; addhit(w, x - 6, y - 6, 58, 38, id); }
+static int pane; static const char *const pn[] = {"Appearance", "Desktop", "Network", "Agents", "Security", "Updates", "About", "Customize", "Power", "Desktops"}, *const pk[] = {"appearance", "desktop", "network", "agents", "security", "updates", "about", "customize", "power", "desktops"};
+static void sw(Win *w, int ox, int oy, int x, int y, int on, int id) { rrect(ox + x, oy + y, 46, 26, 13, on ? accent() : 0xC9C4CE); night = 0; circ(ox + x + (on ? 33 : 13), oy + y + 13, 9, 0xFFFFFF, 255); night = DUSK; addhit(w, x - 6, y - 6, 58, 38, id); }
 static void row(int ox, int y, int cw, const char *t, const char *s) { textb(ox + 220, y, t, 0x241F2B); if (s) text(ox + 220, y + 21, s, 0x6A6372); hline(ox + 220, y + 48, cw - 244, 0xE3DEE7); }
 /* everything a theme can change with a click; the rest is in theme.txt */
 static const struct { const char *k, *t; int d, step, lo, hi; const char *w; } cu[] = {{"corners", "Round corners", 10, 2, 0, 16, 0}, {"dock-size", "Dock size", 48, 4, 24, 80, 0}, {"bar-height", "Top bar height", 28, 2, 20, 60, 0}, {"shadow", "Shadows", 46, 10, 0, 120, 0}, {"clawd-size", "Clawd's size", 4, 1, 2, 9, 0},
@@ -267,25 +269,29 @@ static void custom_click(int n) {
     if (cu[i].w) { char l[4][12]; int k = 0, c = 0, at = -1; for (const char *p = cu[i].w; k < 4; p++) { if (*p && *p != ' ') { l[k][c++] = *p; continue; } l[k][c] = 0; if (sieq(l[k], v)) at = k; k++; c = 0; if (!*p) break; } theme_set(cu[i].k, at + 1 >= k ? "" : l[at + 1]); return; }
     int q = (v[0] ? katoi(v) : cu[i].d) + (n & 1 ? cu[i].step : -cu[i].step); if (q < cu[i].lo) q = cu[i].lo; if (q > cu[i].hi) q = cu[i].hi; fmt(b, sizeof b, "%d", q); theme_set(cu[i].k, b);
 }
-void settings_open(Win *w, const char *arg) { (void)w; if (arg) for (int i = 0; i < 8; i++) if (sieq(arg, pk[i])) pane = i; }
+void settings_open(Win *w, const char *arg) { (void)w; if (arg) for (int i = 0; i < 10; i++) if (sieq(arg, pk[i])) pane = i; }
 void settings_draw(Win *w, int ox, int oy, int cw, int ch) {
     char b[120], ip[16], u[80]; int X = ox + 220, y = oy + 22;
     rect(ox, oy, 196, ch, 0xF1EDF4); rect(ox + 196, oy, cw - 196, ch, 0xFFFFFF);
-    night = 0; circ(ox + 40, oy + 42, 20, accent(), 255); char ini[2] = {me.name[0] ? me.name[0] : 'T', 0}; head(ox + 40 - headw(ini) / 2, oy + 28, ini, 0xFFFFFF); night = me.dark;
+    night = 0; circ(ox + 40, oy + 42, 20, accent(), 255); char ini[2] = {me.name[0] ? me.name[0] : 'T', 0}; head(ox + 40 - headw(ini) / 2, oy + 28, ini, 0xFFFFFF); night = DUSK;
     textb(ox + 72, oy + 26, me.name[0] ? me.name : "Tandem", 0x241F2B); text(ox + 72, oy + 44, TANDEM_VERSION, 0x6A6372);
-    for (int i = 0; i < 8; i++) { int Y = oy + 84 + i * 40, h = hot(ox + 10, Y, 176, 34); if (pane == i) rrect(ox + 10, Y, 176, 34, 8, accent()); else if (h) rrect(ox + 10, Y, 176, 34, 8, 0xE2DCE6); if (pane == i) textb(ox + 24, Y + 9, pn[i], 0xFFFFFF); else text(ox + 24, Y + 9, pn[i], 0x241F2B); addhit(w, 10, Y - oy, 176, 34, 100 + i); }
+    static const int shown[10] = {0, 9, 1, 7, 8, 2, 3, 4, 5, 6};
+    for (int q = 0; q < 10; q++) { int i = shown[q], Y = oy + 78 + q * 38, h = hot(ox + 10, Y, 176, 34); if (pane == i) rrect(ox + 10, Y, 176, 34, 8, accent()); else if (h) rrect(ox + 10, Y, 176, 34, 8, 0xE2DCE6); if (pane == i) textb(ox + 24, Y + 9, pn[i], 0xFFFFFF); else text(ox + 24, Y + 9, pn[i], 0x241F2B); addhit(w, 10, Y - oy, 176, 34, 100 + i); }
     head(X, y, pn[pane], 0x241F2B); y += 48;
     if (pane == 0) {
-        textb(X, y, "Style", 0x6A6372); y += 24;
-        for (int i = 0; i < 5; i++) { int bw = textbw(style_names[i]) + 28; button(w, ox, oy, X - ox, y - oy, bw, style_names[i], 10 + i, style == i); X += bw + 8; } X = ox + 220; y += 46;
         textb(X, y, "Mode", 0x6A6372); y += 24; button(w, ox, oy, 220, y - oy, 90, "Light", 70, !me.dark); button(w, ox, oy, 318, y - oy, 90, "Dark", 71, me.dark); y += 46;
         textb(X, y, "Colour", 0x6A6372); y += 38;
-        for (int i = 0; i < 8; i++) { int cx = X + 16 + i * 44; if (me.acc == i + 1 || (!me.acc && accent() == accents[i])) { circ(cx, y, 17, 0x8A8494, 255); circ(cx, y, 15, 0xFFFFFF, 255); } night = 0; circ(cx, y, 12, accents[i], 255); night = me.dark; addhit(w, cx - ox - 18, y - oy - 18, 36, 36, 80 + i); }
+        for (int i = 0; i < 8; i++) { int cx = X + 16 + i * 44; if (me.acc == i + 1 || (!me.acc && accent() == accents[i])) { circ(cx, y, 17, 0x8A8494, 255); circ(cx, y, 15, 0xFFFFFF, 255); } night = 0; circ(cx, y, 12, accents[i], 255); night = DUSK; addhit(w, cx - ox - 18, y - oy - 18, 36, 36, 80 + i); }
         y += 36; textb(X, y, "Wallpaper", 0x6A6372); y += 26;
-        static const u32 wc[5][2] = {{0x3A2A5C, 0xF0A070}, {0x0B3D91, 0x62A0EA}, {0x12141A, 0x3DAEE9}, {0x1E5FC8, 0x4E9A2F}, {0x23262E, 0x8A94A6}}; static const char *const wn[5] = {"Dusk", "Lagoon", "Prism", "Meadow", "Slate"};
-        int bw = (cw - 244 - 40) / 5; night = 0;
-        for (int i = 0; i < 5; i++) { int x = X + i * (bw + 10); if (wallp == i) rrect(x - 3, y - 3, bw + 6, 62, 9, accent()); grad(x, y, bw, 56, wc[i][0], wc[i][1]); night = me.dark; text(x + (bw - textw(wn[i])) / 2, y + 66, wn[i], 0x241F2B); night = 0; addhit(w, x - ox, y - oy, bw, 82, 20 + i); }
-        night = me.dark;
+        int n = wall_count(), bw = (cw - 244 - 40) / 5; night = 0;
+        for (int i = 0; i < n; i++) { int x = X + i % 5 * (bw + 10), Y = y + i / 5 * 58; u32 a, c; wall_colours(i, &a, &c); if (wallp == i) rrect(x - 3, Y - 3, bw + 6, 40, 8, accent()); grad(x, Y, bw, 34, a, c); night = DUSK; text(x + (bw - textw(wall_name(i))) / 2, Y + 37, wall_name(i), 0x241F2B); night = 0; addhit(w, x - ox, Y - oy, bw, 54, 400 + i); }
+        night = DUSK; y += (n + 4) / 5 * 58 + 6;
+        textb(X, y, "Palette", 0x6A6372); y += 24; const char *now = theme_get("palette");
+        for (int i = -1; i < pal_count(); i++) { u32 bg = 0xFFFFFF, ink = 0x241F2B, ac = accent(); const char *pn_ = i < 0 ? "none" : pal_get(i, &bg, &ink, &ac); int k = i + 1, pw = (cw - 244 - 32) / 5, x = X + k % 5 * (pw + 8), Y = y + k / 5 * 29, me_ = i < 0 ? !now[0] : !scmp(now, pn_); night = 0; if (me_) rrect(x - 2, Y - 2, pw + 4, 28, 8, accent()); rrect(x, Y, pw, 24, 6, i < 0 ? 0xE9E4EE : bg); circ(x + 11, Y + 12, 4, ac, 255); int sv[4]; clip_save(sv); if (Y + 24 > oy + ch) break; clip(x, Y, pw - 3, 24); text(x + 19, Y + 5, pn_, ink); clip_load(sv); night = DUSK; addhit(w, x - ox, Y - oy, pw, 24, 430 + k); }
+    } else if (pane == 9) {
+        int n = style_count(), per = 5, bw = (cw - 244 - (per - 1) * 10) / per, bh = 58;
+        for (int i = 0; i < n; i++) { int x = X + i % per * (bw + 10), Y = y - 6 + i / per * (bh + 24); if (style == i) { night = 0; rrect(x - 3, Y - 3, bw + 6, bh + 6, 6, accent()); night = DUSK; } style_card(i, x, Y, bw, bh); int l = textw(style_names[i]); text(x + (bw - l) / 2, Y + bh + 5, style_names[i], 0x241F2B); addhit(w, x - ox, Y - oy, bw, bh + 20, 300 + i); }
+        text(X, y - 6 + (n + per - 1) / per * (bh + 24) + 4, "Four workspaces: Ctrl and left or right. i3, Sway and Hyprland tile.", 0x6A6372);
     } else if (pane == 1) {
         row(ox, y, cw, "Clawd", "Your companion on the desktop"); sw(w, ox, oy, cw - 74, y - oy + 6, clawd_on, 40); y += 66;
         row(ox, y, cw, "Apps run on", boot_mode ? "Fixed: Tandem started with one kernel" : app_runtime ? "Mach personality, started by launchd" : "TK native, started by tinit"); if (!boot_mode) button(w, ox, oy, cw - 124, y - oy + 6, 100, "Change", 30 + app_runtime, 0); y += 66;
@@ -305,6 +311,14 @@ void settings_draw(Win *w, int ox, int oy, int cw, int ch) {
         upd_describe(b, sizeof b); row(ox, y, cw, "This version", b); button(w, ox, oy, cw - 134, y - oy + 6, 110, upd_label(), 60, upd_ready()); y += 66;
         row(ox, y, cw, "Check every day", "Asks GitHub whether there is something new"); sw(w, ox, oy, cw - 74, y - oy + 6, upd_auto, 61); y += 66;
         if (wifi_built()) { text(X, y, "This Tandem has Wi-Fi files from your own Mac. An update from here", 0xB3261E); text(X, y + 20, "would remove them. Update the stick on your other computer instead.", 0xB3261E); }
+    } else if (pane == 8) {
+        static const char *const m[3] = {"Automatic", "Always fast", "Always quiet"}; char d[60]; power_describe(d, sizeof d);
+        row(ox, y, cw, "Right now", d); y += 66;
+        textb(X, y, "How hard it works", 0x241F2B); y += 28; for (int i = 0; i < 3; i++) { int bw = textw(m[i]) + 28; button(w, ox, oy, X - ox, y - oy, bw, m[i], 110 + i, me.power == i); X += bw + 8; } X = ox + 220; y += 44;
+        text(X, y, "Automatic: everything for a game, almost nothing when", 0x6A6372); text(X, y + 20, "you're away, and normal in between.", 0x6A6372); y += 62;
+        textb(X, y, "Pointer speed", 0x241F2B); int v = me.ptr ? me.ptr : 7; button(w, ox, oy, 220, y - oy + 28, 40, "-", 114, 0); button(w, ox, oy, 220 + 50 + 10 * 22 + 10, y - oy + 28, 40, "+", 115, 0);
+        for (int i = 0; i < 10; i++) rrect(X + 50 + i * 22, y + 36, 16, 14, 5, i < v ? accent() : 0xDDD6E3);
+        text(X, y + 72, "For the trackpad and mice. Slow moves stay exact, fast ones go far.", 0x6A6372);
     } else if (pane == 7) {
         custom_draw(w, ox, oy, cw, y);
     } else {
@@ -314,13 +328,16 @@ void settings_draw(Win *w, int ox, int oy, int cw, int ch) {
 }
 void settings_click(Win *w, int x, int y) {
     int id = hitat(w, x, y); char u[80];
-    if (id >= 100 && id < 108) pane = id - 100;
+    if (id >= 100 && id < 110) pane = id - 100;
     else if (id >= 200 && id < 240) custom_click(id - 200);
     else if (id == 73) theme_reset();
     else if (id == 74) { if (!theme_get("corners")[0]) theme_set("corners", "10"); win_open(app_find("notes"), "/Users/clawd/theme.txt"); }
     else if (id >= 75 && id < 80) { static const char *const t[5] = {"neon", "paper", "retro", "minimal", "giant"}; char *a[3] = {"theme", "use", (char *)t[id - 75]}; theme_cmd(3, a, nothing); }
     else if (id >= 10 && id < 15) set_style(id - 10);
     else if (id >= 20 && id < 25) set_wall(id - 20);
+    else if (id >= 300 && id < 300 + style_count()) { if (theme_get("palette")[0]) theme_set("palette", ""); set_style(id - 300); me_save(); }
+    else if (id >= 400 && id < 400 + wall_count()) set_wall(id - 400);
+    else if (id >= 430 && id <= 430 + pal_count()) { u32 a, b, c; theme_set("palette", id == 430 ? "" : pal_get(id - 431, &a, &b, &c)); }
     else if (id == 70 || id == 71) { me.dark = id - 70; me_save(); }
     else if (id >= 80 && id < 88) { me.acc = id - 79; me_save(); }
     else if (id == 30 || id == 31) { app_runtime = !app_runtime; toast("Apps run on", app_runtime ? "Mach/XNU personality via launchd" : "TK native personality via tinit"); }
@@ -328,6 +345,8 @@ void settings_click(Win *w, int x, int y) {
     else if (id == 40) clawd_on = !clawd_on;
     else if (id == 45) anet_set(!anet_state(u, sizeof u));
     else if (id == 46) win_open(app_find("agent"), 0);
+    else if (id >= 110 && id < 113) { me.power = id - 110; me_save(); }
+    else if (id == 114 || id == 115) { int v = (me.ptr ? me.ptr : 7) + (id == 115 ? 1 : -1); me.ptr = v < 1 ? 1 : v > 10 ? 10 : v; me_save(); }
     else if (id == 48) { if (!agent_input) { anet_esc(); anet_esc(); } }
     else if (id == 49) { if (!agent_input) anet_reopen(); }
     else if (id == 52) { if (!agent_input) anet_forget(); }

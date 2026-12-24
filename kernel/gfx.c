@@ -67,9 +67,12 @@ u32 mix(u32 a, u32 b, int t) {
 /* ---- dark mode. Apps draw in light colours; while `night` is set, light surfaces turn dark and dark letters turn light on their way to
  * the screen. Strong colours and surfaces that are dark already stay as they are. */
 int night;
+int palon; u32 palbg, palink;                                                 /* a colour palette (desks.h): light areas become its background, dark letters its ink */
+int lum(u32 c) { return (int)((c >> 16 & 255) * 3 + (c >> 8 & 255) * 6 + (c & 255)) / 10; }
 static u32 surf(u32 c) {
     int r = (int)(c >> 16 & 255), g = (int)(c >> 8 & 255), b = (int)(c & 255), hi = r > g ? r > b ? r : b : g > b ? g : b, lo = r < g ? r < b ? r : b : g < b ? g : b, l = (r * 3 + g * 6 + b) / 10;
     if (l < 90 || hi - lo > 60) return c;
+    if (palon) return mix(palink, palbg, (255 - l) * 7 / 16);
     int n = 285 - l; if (n < 27) n = 27;
     r = n + (r - l) / 2; g = n + (g - l) / 2; b = n + (b - l) / 2 + 3;
     return (u32)(r < 0 ? 0 : r) << 16 | (u32)(g < 0 ? 0 : g) << 8 | (u32)(b < 0 ? 0 : b > 255 ? 255 : b);
@@ -77,7 +80,8 @@ static u32 surf(u32 c) {
 static u32 inkc(u32 c) {
     int r = (int)(c >> 16 & 255), g = (int)(c >> 8 & 255), b = (int)(c & 255), hi = r > g ? r > b ? r : b : g > b ? g : b, lo = r < g ? r < b ? r : b : g < b ? g : b, l = (r * 3 + g * 6 + b) / 10;
     if (l > 165) return c;
-    if (hi - lo > 60) return mix(0xFFFFFF, c, l < 110 ? 130 : 60);
+    if (hi - lo > 60 && (!palon || lum(palbg) < 128)) return mix(0xFFFFFF, c, l < 110 ? 130 : 60);
+    if (palon) return hi - lo > 60 ? c : mix(palbg, palink, l * 3 / 4);
     int n = 282 - l; if (n > 240) n = 240; return (u32)n << 16 | (u32)n << 8 | (u32)(n + 4 > 255 ? 255 : n + 4);
 }
 #define SURF(c) (night ? surf(c) : (c))
@@ -361,10 +365,26 @@ void glass(int x, int y, int w, int h, int r, u32 tint, int a) {            /* t
 }
 
 /* Wallpapers: 0 Dusk (Tandem), 1 Lagoon (GNOME-ish), 2 Prism (KDE-ish), 3 Meadow (Windows-ish), 4 Slate (Mac-ish) */
+/* the desktops' own wallpapers, from number 5: two colours of sky, two for shapes, and what kind of shapes */
+static const struct { const char *n; u32 a, b, c, d; int k; } wp[] = {{"Aubergine", 0x2C0A24, 0xB8432E, 0x77216F, 0xE95420, 1}, {"Mint", 0x1E3B2A, 0x7DBB74, 0x4E8F58, 0xBFE3A8, 0}, {"Mouse", 0x1C3550, 0x5E92BE, 0x34618C, 0xA9CBE6, 0}, {"Tide", 0x0E1E3C, 0x3F7CC4, 0x5294E2, 0x8FE0E8, 2}, {"Valley", 0x5B7FA8, 0xF3D9B8, 0x55708F, 0x2C4258, 3}, {"Orbit", 0x07080F, 0x1B2440, 0x2AA1B3, 0x6F5BD6, 5}, {"Neon", 0x0B0B1A, 0x2A1248, 0x33CCFF, 0xC24BFF, 2}, {"Steel", 0x5B5B78, 0x3A3A52, 0x6C6C8C, 0x4B4B66, 4}, {"Motif", 0x4A7F87, 0x4A7F87, 0x5B929A, 0x3D6D75, 4}, {"Crystal", 0x2F66AE, 0x9CC4EE, 0x5F97DA, 0xE3F0FF, 1}};
+int wall_count(void) { return 5 + (int)(sizeof wp / sizeof *wp); }
+const char *wall_name(int i) { static const char *const f[5] = {"Dusk", "Lagoon", "Prism", "Meadow", "Slate"}; return i < 5 ? f[i] : wp[i - 5].n; }
+void wall_colours(int i, u32 *a, u32 *b) { static const u32 f[5][2] = {{0x3A2A5C, 0xF0A070}, {0x0B3D91, 0x62A0EA}, {0x12141A, 0x3DAEE9}, {0x1E5FC8, 0x4E9A2F}, {0x23262E, 0x8A94A6}}; if (i < 5) { *a = f[i][0]; *b = f[i][1]; } else { *a = wp[i - 5].a; *b = wp[i - 5].b; } }
+static void wall_more(int i) {
+    u32 a = wp[i].a, b = wp[i].b, c = wp[i].c, d = wp[i].d; grad(0, 0, W, H, a, b);
+    switch (wp[i].k) {
+    case 0: for (int k = 0; k < 5; k++) hill(H * (38 + k * 13) / 100, H / (9 + k), 1 + k % 2, 20 + k * 61, mix(k & 1 ? c : d, b, 210 - k * 34), 0); break;
+    case 1: for (int k = 0; k < 7; k++) { int x0 = -H + k * W / 5, th = W / 5 + k * 12; for (int y = 0; y < H; y++) recta(x0 + y * (k % 2 ? 5 : 3) / 4, y, th, 1, k & 1 ? c : d, 18 + k * 7); } break;
+    case 2: for (int k = 0; k < 6; k++) { int cx = W * (12 + k * 17) / 100, cy = H * (k & 1 ? 72 : 30) / 100, R = H / (3 + k % 3); for (int r = R; r > 0; r -= 6) circ(cx, cy, r, k & 1 ? c : d, 7); } break;
+    case 3: circ(W * 70 / 100, H * 30 / 100, H / 14, 0xFFF3DC, 235); for (int k = 0; k < 4; k++) ridge(H * (52 + k * 13) / 100, H / 9, 2 + k % 2, 40 + k * 77, mix(d, b, 70 + k * 60), mix(c, b, 60 + k * 50)); break;
+    case 4: for (int y = 0; y < H; y += 24) for (int x = 0; x < W; x += 24) { int o = (y / 24) % 2 * 12; rect(x + o, y, 11, 11, c); rect(x + o + 2, y + 2, 7, 7, d); } break;
+    default: for (int k = 0; k < 260; k++) pxa(wr() % W, wr() % H, 0xFFFFFF, 60 + wr() % 190); for (int r = H / 2; r > H / 5; r -= 5) circ(W * 74 / 100, H * 84 / 100, r, d, 9); circ(W * 74 / 100, H * 84 / 100, H / 5, 0x0C1022, 255); for (int r = H / 6; r > 0; r -= 5) circ(W * 71 / 100, H * 80 / 100, r, c, 9);
+    }
+}
 void wall_render(int n) {
     unclip();
     wseed = 1234 + n;
-    if (n == 0) {
+    if (n >= 5) wall_more(n - 5); else if (n == 0) {
         /* Dusk: a sky of five colours, dithered so it has no stripes, a glowing sun and soft hills in the mist */
         static const u32 sky[6] = {0x0B1026, 0x1C1D46, 0x4B2F62, 0xA5506A, 0xE98A62, 0xF9C98B};
         int hz = H * 74 / 100, sx = W * 68 / 100, sy = H * 60 / 100, sr = H / 13;

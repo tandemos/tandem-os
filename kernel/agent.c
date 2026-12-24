@@ -249,7 +249,7 @@ void agent_exec(const char *ln, Sb *o) {
         return;
     }
     if (!scmp(cmd, "style")) {
-        for (int s = 0; s < 5; s++) if (sieq(a, style_names[s])) { set_style(s); ok_str(o, style_names[s]); return; }
+        for (int s = 0; s < style_count(); s++) if (sieq(a, style_names[s])) { set_style(s); ok_str(o, style_names[s]); return; }
         err(o, "styles: Tandem GNOME KDE Mac Windows");
         return;
     }

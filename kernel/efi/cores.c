@@ -22,7 +22,7 @@ static void chores(u32 g) {                                                   /*
     }
 }
 static void helper(void *x) {
-    (void)x; u32 seen = __atomic_load_n(&gen, __ATOMIC_ACQUIRE); __atomic_add_fetch(&in, 1, __ATOMIC_RELEASE);
+    (void)x; power_core(); u32 seen = __atomic_load_n(&gen, __ATOMIC_ACQUIRE); __atomic_add_fetch(&in, 1, __ATOMIC_RELEASE);
     chores(seen);
     for (u32 k = 0;; k++) {
         u32 g = __atomic_load_n(&gen, __ATOMIC_ACQUIRE);

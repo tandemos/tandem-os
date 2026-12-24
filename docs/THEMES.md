@@ -1,5 +1,19 @@
 # Themes
 
+## Desktops, palettes and workspaces (5.0)
+
+Settings > **Desktops** shows 24 of them. Each one changes the bar, dock, window buttons, corners, colours and wallpaper, so Tandem looks and works
+like that desktop. They are drawn by Tandem itself; none of those projects' code is in it.
+
+    style Ubuntu        Tandem GNOME KDE Mac Windows Ubuntu Cinnamon XFCE MATE LXQt LXDE Budgie Pantheon Deepin COSMIC Unity
+                        Enlightenment i3 Sway Hyprland WindowMaker CDE Trinity GNOME2
+    palette nord        dracula catppuccin latte gruvbox solarized solarized-light tokyo-night everforest rose-pine monokai one-dark
+                        adwaita breeze arc kanagawa, or none
+    desk 2              four workspaces: also Ctrl and left or right, or click the marks in the bar
+
+**i3, Sway and Hyprland tile**: windows arrange themselves, the first on the left half and the others on the right.
+A palette goes with every desktop. In `theme.txt` it is the line `palette nord`, and `dock left` puts the dock at the side.
+
 Nearly everything about the look can be changed. **Settings > Customize** has the common things. The rest is in `theme.txt` in your Home folder:
 open it with Notes, change a line, press Save, and it happens right away.
 

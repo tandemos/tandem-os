@@ -56,18 +56,19 @@ void tandem_main(void) {
         disk_tick();
         upd_tick();
         setup_tick();
+        power_tick();
         tb_tick();
         bat_tick();
         sched_run();
         int lb = linux_tick();
         { static int was; char ip[16]; int on = net_online(ip) == 1; if (on && !was) toast("Online", ip); if (on != was) { was = on; redraw = 1; } }
-        if ((redraw && ticks - lastf >= 2) || ticks - lastf >= 25) {
+        if ((redraw && (power_now == 2 || ticks - lastf >= 2)) || ticks - lastf >= (power_doze() ? 200u : 25u)) {
             u64 t0 = cycles();
             redraw = 0;
             ui_frame();
             proc_charge("com.tandem.WindowServer", (u32)((cycles() - t0) >> 8));
             lastf = ticks;
         }
-        if (prog_busy() || lb) plat_poll(); else plat_idle();
+        if (prog_busy() || lb || (power_now == 2 && app_gaming())) plat_poll(); else plat_idle();
     }
 }

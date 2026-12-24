@@ -112,7 +112,7 @@ void unclip(void);
 void clip_save(int *c);
 void clip_load(const int *c);
 u32 mix(u32 a, u32 b, int t);
-typedef struct { char name[24]; int dark, acc, done; } Profile;      /* acc: 0 the style's colour, 1-8 accents[] */
+typedef struct { char name[24]; int dark, acc, done;  int ptr, power; } Profile;      /* acc: 0 the style's colour, 1-8 accents[] */
 extern Profile me; extern const u32 accents[8]; const char *accent_name(int i);
 void me_save(void); void me_load(void);
 extern int setup_on, quick_on;                        /* the first start; the panel behind the top right corner (setup.c) */
@@ -217,6 +217,7 @@ typedef struct { short x, y, w, h, id; } Hit;
 typedef struct Win {
     u32 born;                    /* when it opened */
     int used, id, app, x, y, w, h, min, max, sx, sy, sw, sh, pid;
+    int ws, tiled, fx, fy, fw, fh;      /* which workspace; tiled: where it was before a tiling desktop took over */
     int own;                /* dock entry + 1 when that isn't .app (a program's window), or 0 */
     char title[48];
     void *st;
@@ -244,7 +245,9 @@ extern int napps;
 #define MAXW 16
 extern Win wins[MAXW];
 extern int style, wallp, app_runtime, launcher_open, clawd_on, redraw, mx, my;
-extern const char *style_names[];
+extern const char *style_names[]; int style_count(void); void style_card(int i, int x, int y, int w, int h); int pal_count(void); const char *pal_get(int i, u32 *bg, u32 *ink, u32 *acc); extern int wspace; void ws_go(int n);
+extern int palon; extern u32 palbg, palink; int lum(u32 c); int wall_count(void); const char *wall_name(int i); void wall_colours(int i, u32 *a, u32 *b);
+#define DUSK (me.dark || palon)               /* light areas are drawn in other colours */
 int top_h(void);
 int bot_h(void);
 u32 accent(void);
@@ -302,6 +305,9 @@ int linux_have(void); int linux_state(void); const char *linux_ver(void); const 
 void linux_attach(void (*out)(void *, const char *, int), void *ctx); void linux_type(int k); void linux_register(void);
 int ed25519_ok(const u8 *pk, const u8 *sig, const u8 *m, u32 n);
 extern int agent_full;
+/* ---- power.c */
+extern int power_now; void power_tick(void); void power_core(void); int power_doze(void); void power_describe(char *b, int n); void power_cmd(int ac, char **av, void (*out)(const char *)); void ptr_pace(int *dx, int *dy, int mouse);
+u32 ui_quiet(void); int person_since(u32 t);       /* did a person (not an agent) use the keyboard or pointer in the last t ticks? */ int app_gaming(void); void plat_rate(int ms); int plat_guard(const char *what, void (*fn)(void *));       /* 0: it crashed, and was given up */ void ptr_describe(Sb *o);
 void anet_person(void); int anet_esc(void); int anet_full(char *who, int n); void anet_reopen(void); int anet_shut(void); int anet_trusted(void); void anet_forget(void);      /* agents that have taken over: agentnet.c */
 u8 *drive_file(const char *path, u32 *len, u32 max);  /* a file from the drive Tandem started from; max 0: only whether it is there */
 int cores(void); void cores_init(void); void spread(int n, void (*fn)(void *, int), void *arg);      /* the other processor cores (efi/cores.c) */

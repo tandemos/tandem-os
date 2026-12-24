@@ -14,7 +14,7 @@
 --at ADDRESS picks the computer (or TANDEM_AT); without it, the only one that is found. The secret key stays in
 ~/.config/tandem/agent.key. Every call is signed with it, so nobody on the network can act for this Mac. What is sent isn't
 encrypted: somebody who can listen in on the network could read it."""
-import base64, hashlib, http.client, json, os, re, secrets, socket, stat, struct, sys, time
+import base64, fcntl, hashlib, http.client, json, os, re, secrets, socket, stat, struct, sys, time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); KEY = os.path.expanduser("~/.config/tandem/agent.key"); LIST = os.path.join(ROOT, "trust", "AGENTS.TXT")
 # ---- Ed25519, from RFC 8032. Only signs, only on this Mac.
 P = 2**255 - 19; Q = 2**252 + 27742317777372353535851937790883648493; D = -121665 * pow(121666, P - 2, P) % P
@@ -61,10 +61,16 @@ class Tandem:
         if not at:
             f = find(); at = list(f)[0] if len(f) == 1 else sys.exit("No Tandem found on this network." if not f else "More than one Tandem: pick one with --at " + " or ".join(f"{a} ({n})" for a, n in f.items()))
         self.host, _, p = at.partition(":"); self.port = int(p or 4777); self.k = key(); self.pub = public(self.k); self.n = 0; self.sid = None
-        r = self.rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": me()}}); self.info = r["result"]
+        # one connection for all commands: it is kept in a file, and only one command at a time uses it
+        self.f = open(os.path.join(os.path.dirname(KEY), f"session-{re.sub('[^0-9A-Za-z.]', '-', at)}.json"), "a+", opener=lambda p, fl: os.open(p, fl, 0o600)); fcntl.flock(self.f, fcntl.LOCK_EX); self.f.seek(0)
+        try: o = json.loads(self.f.read()); self.sid, self.n = o["sid"], o["n"]; self.rpc("tools/list", {}, 10); self.info = o["info"]
+        except (ValueError, KeyError, RuntimeError, OSError): self.hello()
+    def hello(self): self.sid = None; self.n = 0; self.info = self.rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": me()}})["result"]; self.keep()
+    def keep(self): self.f.seek(0); self.f.truncate(); self.f.write(json.dumps({"sid": self.sid, "n": self.n, "info": self.info})); self.f.flush()
     def rpc(self, method, params, wait=75):
         body = json.dumps({"jsonrpc": "2.0", "id": self.n + 1, "method": method, "params": params}).encode(); h = {"Content-Type": "application/json", "Accept": "application/json"}
-        if self.sid: self.n += 1; h["Mcp-Session-Id"] = self.sid; h["X-Tandem-Key"] = self.pub.hex(); h["X-Tandem-Count"] = str(self.n); h["X-Tandem-Signature"] = sign(self.k, self.pub, f"tandem-agent-1\n{self.sid}\n{self.n}\n".encode() + body).hex()
+        if self.sid:
+            self.n += 1; hasattr(self, "info") and self.keep(); h["Mcp-Session-Id"] = self.sid; h["X-Tandem-Key"] = self.pub.hex(); h["X-Tandem-Count"] = str(self.n); h["X-Tandem-Signature"] = sign(self.k, self.pub, f"tandem-agent-1\n{self.sid}\n{self.n}\n".encode() + body).hex()
         c = http.client.HTTPConnection(self.host, self.port, timeout=wait); c.request("POST", "/mcp", body, h); r = c.getresponse(); b = r.read(); c.close()
         if r.status != 200: raise RuntimeError(f"Tandem said {r.status}: {b.decode(errors='replace').strip()}")
         self.sid = r.getheader("Mcp-Session-Id") or self.sid; return json.loads(b)
@@ -98,7 +104,7 @@ def mcp(at):
                     try: r = t.rpc(m["method"], m.get("params") or {})
                     except (OSError, RuntimeError) as e:
                         if m["method"] != "tools/call" or "404" not in str(e) and not isinstance(e, OSError): raise
-                        t = Tandem(at); r = t.rpc(m["method"], m.get("params") or {})                 # Tandem was started again
+                        t.hello(); r = t.rpc(m["method"], m.get("params") or {})                 # Tandem was started again
             r = {k: r[k] for k in ("result", "error") if k in r}
         except (Exception, SystemExit) as e: r = {"error": {"code": -32000, "message": str(e)}}
         print(json.dumps({"jsonrpc": "2.0", "id": m["id"], **r}), flush=True)

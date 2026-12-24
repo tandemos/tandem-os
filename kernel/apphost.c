@@ -509,6 +509,10 @@ static void app_tick(Proc *p) {
     if (ai->quit) { win_close(w); return; }
     /* About 33 pictures a second are enough: the processor rests in between, which keeps a laptop cool. A program that needs longer than that leaves Tandem a fifth of the time. */
     u32 gap = 3;
+    static u64 lastns; if (ai->quad && power_now == 2 && w == win_focused() && !ai->crashed) {                /* playing: 60 pictures a second, and all the time there is */
+        if (w->min) { ai->last = ticks; return; }
+        u64 n = plat_ns(); if (n - lastns < 16300000) return; lastns = n; ai->last = ticks; quad_tick(ai); return;
+    }
     if (ai->quad) { gap = ai->fdur < 2 ? 3 - ai->fdur : 1; if (ai->fdur / 4 > gap) gap = ai->fdur / 4; if (w->min) { ai->last = ticks; return; } }
     if (ai->crashed || ticks - ai->last < gap) return;
     u64 dt = (ticks - ai->last) * 10;
@@ -614,3 +618,4 @@ static void app_close(Win *w) {
     if (ai->quad && !scmp(ai->tap->id, "hollow")) { clawd_say(ai->frames > 3 ? "...I still think about that house." : "Phew. Can we play Notes next time?", 5); eye.have = eye.dark = 0; }
     kfree(ai->canvas);
 }
+int app_gaming(void) { Win *w = win_focused(); if (!w || !w->st || apps[w->app].ext < 1) return 0; AppInst *ai = w->st; return ai->quad && !ai->crashed && !ai->quit; }

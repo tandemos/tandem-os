@@ -90,6 +90,8 @@ u64 plat_ns(void) {                       /* monotonic nanoseconds */
     return c / cfreq * 1000000000ull + c % cfreq * 1000000000ull / cfreq;
 }
 void plat_poll(void) { update_ticks(); }
+int plat_guard(const char *what, void (*fn)(void *)) { return guard(what, fn, 0); }
+void plat_rate(int ms) { static int now = 10; if (ms == now || !tick_ev) return; now = ms; BS->SetTimer(tick_ev, TimerPeriodic, (u64)ms * 10000); }       /* how often idle() comes back when nothing happens */
 void sleep_ticks(u32 n) {
     u32 t = ticks + n;
     while ((int)(t - ticks) > 0) plat_idle();
@@ -478,6 +480,7 @@ int ms_get(int *dx, int *dy, int *b) {
     if (pqt != pqh) {
         PEv e = pq[pqt];
         pqt = (pqt + 1) & 255;
+        if (!e.abs) ptr_pace(&e.x, &e.y, 1);
         *dx = e.abs ? (int)(((long long)e.x * (W - 1) + 32767) / 65535) - mx : e.x;
         *dy = e.abs ? (int)(((long long)e.y * (H - 1) + 32767) / 65535) - my : e.y;
         *b = e.b & 3;
@@ -506,11 +509,17 @@ int ms_get(int *dx, int *dy, int *b) {
         int rx = fsp[i]->Mode->ResolutionX ? (int)fsp[i]->Mode->ResolutionX * 2 : 2, ry = fsp[i]->Mode->ResolutionY ? (int)fsp[i]->Mode->ResolutionY * 2 : 2;
         fx[i] += s.RelativeMovementX * 5; fy[i] += s.RelativeMovementY * 5;
         *dx = fx[i] / rx; *dy = fy[i] / ry;
-        fx[i] %= rx; fy[i] %= ry;
+        fx[i] %= rx; fy[i] %= ry; ptr_pace(dx, dy, 0);
         *b = (s.LeftButton != 0) | (s.RightButton != 0) << 1;
         return 1;
     }
     return 0;
+}
+
+void ptr_describe(Sb *o) {
+    for (int i = 0; i < nfsp; i++) sb_fmt(o, "firmware pointer %d: %u x %u counts a mm\n", i + 1, (u32)fsp[i]->Mode->ResolutionX, (u32)fsp[i]->Mode->ResolutionY);
+    for (int i = 0; i < nfap; i++) sb_fmt(o, "firmware touch surface %d\n", i + 1);
+    sb_fmt(o, "USB pointers of our own: %d\n", usbptrs);
 }
 
 /* ---------------------------------------------------------------- clock, power */

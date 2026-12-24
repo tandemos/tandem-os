@@ -27,6 +27,7 @@ static void gfx_target(GfxTarget *s, u32 *b, int w, int h) { (void)s; (void)w; (
 static void tb_draw(int x, int y) { (void)x; (void)y; for (int i = 0; i < TBW * TBH; i++) target[i] = (u32)(i % TBW) << 8 | (u32)(i / TBW) | (i % TBW < 100 ? tint << 16 : 0); }
 static void tb_press(int x) { pressed_at = x; }
 static void toast(const char *a, const char *b) { (void)a; (void)b; }
+static int person, boots; static int person_since(u32 t) { (void)t; return person; } static void reboot(void) { boots++; }
 #include <setjmp.h>
 static jmp_buf *back; static int crashes;
 static int guard(const char *n, void (*f)(void *), void *a) { jmp_buf j, *o = back; (void)n; back = &j; if (setjmp(j)) { back = o; return 0; } f(a); back = o; return 1; }

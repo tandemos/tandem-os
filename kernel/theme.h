@@ -2,11 +2,10 @@
  * theme doesn't mention comes from the desktop style. Saving the file in Notes, the theme command and Settings > Customize all end up here. */
 #define THEME "/Users/clawd/theme.txt"
 extern int monofont;
-static struct { int dsz, dglass, shadow, btn, icons, glide, h12, csz, bglass, dark; u32 dcol; char pins[160]; } tm;      /* -1: as the style wants */
 static const struct { const char *k, *help; int lo, hi; } tk[] = {                                /* hi 0: words; -1: a colour */
-    {"style", "Tandem GNOME KDE Mac Windows", 0, 0}, {"mode", "light dark", 0, 0}, {"accent", "", 0, -1}, {"wallpaper", "", 0, 4}, {"font", "smooth mono", 0, 0},
+    {"style", "Tandem GNOME KDE Mac Windows Ubuntu Cinnamon XFCE MATE LXQt LXDE Budgie Pantheon Deepin COSMIC Unity Enlightenment i3 Sway Hyprland WindowMaker CDE Trinity GNOME2", 0, 0}, {"palette", "nord dracula catppuccin latte gruvbox solarized solarized-light tokyo-night everforest rose-pine monokai one-dark adwaita breeze arc kanagawa", 0, 0}, {"mode", "light dark", 0, 0}, {"accent", "", 0, -1}, {"wallpaper", "", 0, 14}, {"font", "smooth mono", 0, 0},
     {"bar", "on off", 0, 0}, {"bar-height", "", 20, 60}, {"bar-color", "", 0, -1}, {"bar-glass", "", 0, 255}, {"clock", "24 12", 0, 0},
-    {"dock", "dock panel taskbar off", 0, 0}, {"dock-size", "", 24, 80}, {"dock-color", "", 0, -1}, {"dock-glass", "", 0, 255}, {"dock-apps", "", 0, 0},
+    {"dock", "dock panel taskbar off left", 0, 0}, {"dock-size", "", 24, 80}, {"dock-color", "", 0, -1}, {"dock-glass", "", 0, 255}, {"dock-apps", "", 0, 0},
     {"corners", "", 0, 16}, {"buttons", "left right single", 0, 0}, {"shadow", "", 0, 120}, {"glide", "on off", 0, 0}, {"icons", "on off", 0, 0}, {"clawd-size", "", 2, 9}};
 #define NTK ((int)(sizeof tk / sizeof *tk))
 static char tv[NTK][160];
@@ -26,7 +25,8 @@ static int num(const char *k, int d) { const char *v = V(k); return v[0] ? katoi
 static int one(const char *k, int d) { int i = tix(k); return tv[i][0] ? word(tk[i].help, tv[i]) : d; }
 static void theme_apply(void) {                                               /* over the style that was just set */
     u32 c; cs = shs[style];
-    int dk = one("dock", -1); if (dk >= 0) { cs.dock = dk == 3 ? 0 : dk + 1; if (dk == 1 || dk == 2) cs.lfull = 0; }
+    int dk = one("dock", -1); if (dk >= 0) { cs.dock = dk == 3 ? 0 : dk == 4 ? 4 : dk + 1; if (dk == 1 || dk == 2) cs.lfull = 0; }
+    int pl = one("palette", -1); palon = pl >= 0; if (palon) { palbg = pals[pl].bg; palink = pals[pl].ink; cs.acc = pals[pl].acc; cs.topc = cs.dockc = palbg; cs.toptx = palink; if (lum(cs.tact) < 140) { cs.tact = 0xE4E0E8; cs.tin = 0xF4F2F6; cs.ttx = 0x202020; } cs.frm = mix(palink, palbg, 60); if (cs.tile) cs.frm = cs.acc; }
     int b = one("bar", -1); if (b == 1) cs.top = 0; else if (b == 0 && !cs.top) { cs.top = 28; cs.topc = 0x17141C; cs.toptx = 0xF4EFE8; }
     if (cs.top) cs.top = num("bar-height", cs.top);
     tm.bglass = num("bar-glass", -1); if (hexc(V("bar-color"), &c)) { cs.topc = c; cs.toptx = ((c >> 16 & 255) * 3 + (c >> 8 & 255) * 6 + (c & 255)) / 10 > 140 ? 0x1D1D1F : 0xF4F1F8; }
@@ -34,12 +34,12 @@ static void theme_apply(void) {                                               /*
     tm.dsz = num("dock-size", 48); tm.dglass = num("dock-glass", -1); tm.dcol = hexc(V("dock-color"), &c) ? c : 0xFFFFFFFF; tm.shadow = num("shadow", 46); tm.btn = one("buttons", -1);
     tm.icons = one("icons", 0) == 0; tm.glide = one("glide", 0) == 0; tm.h12 = one("clock", 0) == 1; tm.csz = num("clawd-size", 4); monofont = one("font", 0) == 1; scpy(tm.pins, V("dock-apps"), sizeof tm.pins);
     if (tm.btn >= 0) cs.btnleft = tm.btn == 0;
-    tm.dark = tm.dcol != 0xFFFFFFFF ? ((tm.dcol >> 16 & 255) * 3 + (tm.dcol >> 8 & 255) * 6 + (tm.dcol & 255)) / 10 < 140 : cs.dock == 2 ? 1 : cs.dock == 3 ? -1 : -2;      /* light or dark letters on the dock; -1 as the mode, -2 as the style */
+    tm.dark = tm.dcol != 0xFFFFFFFF ? ((tm.dcol >> 16 & 255) * 3 + (tm.dcol >> 8 & 255) * 6 + (tm.dcol & 255)) / 10 < 140 : cs.dockc ? lum(cs.dockc) < 140 : cs.dock == 2 || cs.dock == 4 ? 1 : cs.dock == 3 ? -1 : -2;      /* light or dark letters on the dock; -1 as the mode, -2 as the style */
     cl_y = -1; redraw = 1;
 }
 static void theme_whole(void) {                                               /* style, mode and wallpaper too */
     int s = one("style", -1), m = one("mode", -1); if (s >= 0 && s != style) { style = s; }
-    if (m >= 0) me.dark = m; u32 c; if (hexc(V("accent"), &c)) me.acc = 0;
+    if (m >= 0) me.dark = m; u32 c; if (hexc(V("accent"), &c)) me.acc = 0; int pl = one("palette", -1); static int before = -1; if (pl >= 0) { if (before < 0) before = me.dark; me.acc = 0; if (m < 0) me.dark = pals[pl].dark; } else if (before >= 0) { if (m < 0) me.dark = before; before = -1; }
     theme_apply(); int w = num("wallpaper", s >= 0 ? cs.wall : wallp); if (w != wallp) set_wall(w);
     for (int i = 0; i < MAXW; i++) if (wins[i].used && wins[i].max) { wins[i].max = 0; toggle_max(&wins[i]); }
 }

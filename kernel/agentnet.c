@@ -88,7 +88,7 @@ static Ses *snew(u32 ip) {
         Ses *s = &ses[i];
         if (i == ask) continue;
         if (!s->st) { b = s; break; }
-        if (s->st == S_OK && now - s->used < 8ull * 3600 * 1000) continue;
+        if (s->st == S_OK && now - s->used < (s->full ? 20000 : 8ull * 3600 * 1000)) continue;       /* a trusted agent can come back by itself, so its place may be taken */
         if (!b || s->used < b->used) b = s;
     }
     if (!b) return 0;
@@ -134,7 +134,12 @@ static void remember(Ses *s) {
     if (fs[f].len) sb_addn(&b, fs[f].data, (int)fs[f].len);
     sb_add(&b, l); if (b.b) fs_set(f, b.b, b.n); kfree(b.b);
 }
-static void takeover(Ses *s) { s->st = S_OK; s->full = 1; s->used = net_ms(); klog("agents: '%s' has taken over", s->name); toast(s->name, "has taken over"); redraw = 1; }
+static void takeover(Ses *s) {
+    int news = 1; u64 t = net_ms();
+    for (int i = 0; i < NSES; i++) if (&ses[i] != s && ses[i].full && ses[i].st == S_OK) { news = 0; if (!memcmp(ses[i].key, s->key, 32) && t - ses[i].used > 20000) { ses[i].st = 0; ses[i].full = 0; for (int k = 0; k < NCON; k++) if (con[k].s == &ses[i]) con[k].s = 0; } }       /* its own old connections */
+    s->st = S_OK; s->full = 1; s->used = t; redraw = 1;
+    if (news) { klog("agents: '%s' has taken over", s->name); toast(s->name, "has taken over"); }
+}
 int anet_full(char *who, int n) { for (int i = 0; i < NSES; i++) if (ses[i].st == S_OK && ses[i].full) { if (who) scpy(who, ses[i].name, n); return 1; } return 0; }
 void anet_person(void) { person = net_ms(); }
 int anet_shut(void) { return shut; }

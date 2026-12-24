@@ -416,9 +416,9 @@ static void cmd_help(void) {
         "  \x01" "4packages\x01" "0 poj list | search | install | installed | remove\n"
         "  \x01" "4root\x01" "0     root  sudo <command>  passwd   (to change Tandem's own folders)\n"
         "  \x01" "4files\x01" "0    ls  cd  pwd  cat  echo [text > file]  mkdir  touch  rm  disks  sync\n"
-        "  \x01" "4desktop\x01" "0  open <app> [file]  apps  style <name>  wallpaper <0-4>  notify <text>\n"
+        "  \x01" "4desktop\x01" "0  open <app> [file]  apps  style <name>  palette <name>  desk <1-4>  wallpaper <0-14>  notify <text>\n"
         "  \x01" "4clawd\x01" "0    clawd say <text> | clawd pet | clawd hide | clawd show\n"
-        "  \x01" "4other\x01" "0    neofetch  agent  whoami  hostname  clear  exit  update  crash  hardware [save|wifi]  gpu  fps  battery  reboot  shutdown\n");
+        "  \x01" "4other\x01" "0    neofetch  agent  whoami  hostname  clear  exit  update  crash  hardware [save|wifi]  gpu  fps  power  pointer  battery  reboot  shutdown\n");
 }
 static int newpath(const char *path, int cwd, int dir, const char *data) {     /* a new file or folder; the folder it goes in must exist */
     char p[128];
@@ -528,8 +528,11 @@ static void run_line(char *line) {
     } else if (!scmp(c, "apps")) { for (int a = 0; a < napps; a++) outf("  %-10s %s\n", apps[a].key, apps[a].name); }
     else if (!scmp(c, "style")) {
         int s = -1;
-        for (int i = 0; i < 5; i++) if (ac > 1 && (sieq(av[1], style_names[i]) || katoi(av[1]) == i && av[1][0] >= '0' && av[1][0] <= '9')) s = i;
-        if (s < 0) out("style: Tandem, GNOME, KDE, Mac or Windows\n"); else { set_style(s); outf("desktop style: %s\n", style_names[s]); }
+        for (int i = 0; i < style_count(); i++) if (ac > 1 && (sieq(av[1], style_names[i]) || (av[1][0] >= '0' && av[1][0] <= '9' && katoi(av[1]) == i))) s = i;
+        if (s < 0) { out("style NAME, one of:\n"); for (int i = 0; i < style_count(); i++) outf("%s%s", style_names[i], i % 8 == 7 || i == style_count() - 1 ? "\n" : "  "); } else { set_style(s); outf("desktop style: %s\n", style_names[s]); }
+    } else if (!scmp(c, "palette")) {
+        u32 a, b, d; if (ac > 1 && theme_set("palette", sieq(av[1], "none") ? "" : av[1])) outf("palette: %s\n", av[1]); else { out("palette none, or one of:\n"); for (int i = 0; i < pal_count(); i++) outf("%s%s", pal_get(i, &a, &b, &d), i % 6 == 5 || i == pal_count() - 1 ? "\n" : "  "); }
+    } else if (!scmp(c, "desk")) { if (ac > 1) ws_go(katoi(av[1]) - 1); outf("workspace %d of 4\n", wspace + 1);
     } else if (!scmp(c, "wallpaper")) { set_wall(ac > 1 ? katoi(av[1]) : wallp + 1); outf("wallpaper %d\n", wallp); }
     else if (!scmp(c, "notify")) { toast("Terminal", argrest); out("sent\n"); }
     else if (!scmp(c, "clawd")) {
@@ -548,6 +551,7 @@ static void run_line(char *line) {
     else if (!scmp(c, "update")) { char b[120]; if (ac > 1 && !scmp(av[1], "check")) upd_check(); upd_describe(b, sizeof b); outf("Tandem " TANDEM_VERSION ". %s\n", b); if (ac < 2) out("update check asks GitHub; Settings > Updates installs it.\n"); }
     else if (!scmp(c, "touchbar")) {
         if (ac > 1 && (!scmp(av[1], "find") || !scmp(av[1], "keys"))) { Sb s = {0}; tb_find(&s, av[1][0] == 'k'); if (s.b) { out(s.b); if (hw_save(s.b, s.n)) out("Saved as TANDEM/HARDWARE.TXT.\n"); } kfree(s.b); }
+        else if (ac > 1 && !scmp(av[1], "wake") && (ac < 3 || scmp(av[2], "now"))) out("On a T2 MacBook the keyboard and trackpad hang on the same chip as the Touch Bar. This takes all three away from Apple's\ndriver for a moment. If they don't come back, the computer starts again by itself after 30 seconds. Save your work, then type:\n  touchbar wake now\n");
         else if (ac > 1 && !scmp(av[1], "wake")) { Sb s = {0}; tb_wake(&s); if (s.b) { out(s.b); hw_save(s.b, s.n); } kfree(s.b); }
         else if (ac > 1 && !scmp(av[1], "sleep")) { tb_sleep(); out("The Touch Bar is off, and the T2 is back with the firmware's driver.\n"); }
         else if (ac > 2 && !scmp(av[1], "star")) out(tb_star(!scmp(av[2], "nothing") ? "" : av[2]) ? "The star button is set.\n" : "There's no app with that name.\n");
@@ -561,6 +565,8 @@ static void run_line(char *line) {
     else if (!scmp(c, "guard")) guard_cmd(ac, av, (osb || agent_input) && !agent_full, out);
     else if (!scmp(c, "fps")) fps_cmd(out);
     else if (!scmp(c, "cpu")) cpu_cmd(out);
+    else if (!scmp(c, "power")) power_cmd(ac, av, out);
+    else if (!scmp(c, "pointer")) { if (ac > 1) { int v = katoi(av[1]); if (v >= 1 && v <= 10) { me.ptr = v; me_save(); } else out("pointer 1 to 10: how fast the trackpad and mouse go\n"); } Sb s = {0}; sb_fmt(&s, "Pointer speed %d of 10\n", me.ptr ? me.ptr : 7); ptr_describe(&s); if (s.b) out(s.b); kfree(s.b); }
     else if (!scmp(c, "theme")) theme_cmd(ac, av, out);
     else if (!scmp(c, "linux")) cmd_linux(ac, av);
     else if (!scmp(c, "poj")) cmd_poj(ac, av, argrest);
@@ -1116,7 +1122,7 @@ App apps[MAXAPPS] = {
     {"terminal", "Terminal", 0x2B2D3A, 780, 470, term_open, term_draw, 0, 0, term_key, term_close},
     {"files", "Files", 0x3D8BFD, 700, 440, files_open, files_draw, files_click, 0, 0, 0},
     {"notes", "Notes", 0xF5B83D, 620, 460, notes_open, notes_draw, notes_click, 0, notes_key, notes_close},
-    {"settings", "Settings", 0x7A7F8C, 760, 500, settings_open, settings_draw, settings_click, 0, 0, 0},
+    {"settings", "Settings", 0x7A7F8C, 760, 640, settings_open, settings_draw, settings_click, 0, 0, 0},
     {"activity", "Activity Monitor", 0x30A46C, 720, 480, act_open, act_draw, act_click, 0, 0, 0},
     {"agent", "Agent Bridge", 0x3E63DD, 660, 500, 0, agent_draw, agent_click, 0, 0, 0},
     {"sketch", "Sketch", 0xD97757, 380, 310, sk_open, sk_draw, sk_click, sk_drag, 0, 0},

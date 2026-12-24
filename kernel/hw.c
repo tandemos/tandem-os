@@ -413,6 +413,7 @@ void anet_set(int v) { (void)v; }
 int anet_peer(int i, char *b, int n) { (void)i; (void)b; (void)n; return 0; }
 void anet_drop(int i) { (void)i; }
 void anet_draw(void) {}
+int power_now = 1; void power_tick(void) {} int power_doze(void) { return 0; } int app_gaming(void) { return 0; } void ptr_describe(Sb *o) { (void)o; } void power_describe(char *b, int n) { scpy(b, "Normal", n); } void power_cmd(int ac, char **av, void (*out)(const char *)) { (void)ac; (void)av; out("Needs the UEFI version of Tandem.\n"); }
 void anet_person(void) {} int anet_esc(void) { return 0; } int anet_full(char *w, int n) { (void)w; (void)n; return 0; } void anet_reopen(void) {} int anet_shut(void) { return 0; } int anet_trusted(void) { return 0; } void anet_forget(void) {}
 int anet_click(int x, int y, int r) { (void)x; (void)y; (void)r; return 0; }
 void web_text(Win *w, Sb *o) { (void)w; (void)o; }
