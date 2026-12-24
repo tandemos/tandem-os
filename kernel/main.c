@@ -8,6 +8,7 @@ void tandem_main(void) {
     boot_step("apps and programs", plat_load_apps);
     web_register();
     guard_register();
+    linux_register();
     if (W >= TBW + 40) tb_register();
     boot_step("saved files", disk_load);
     boot_step("packages", poj_boot);
@@ -56,6 +57,7 @@ void tandem_main(void) {
         tb_tick();
         bat_tick();
         sched_run();
+        int lb = linux_tick();
         { static int was; char ip[16]; int on = net_online(ip) == 1; if (on && !was) toast("Online", ip); if (on != was) { was = on; redraw = 1; } }
         if ((redraw && ticks - lastf >= 2) || ticks - lastf >= 25) {
             u64 t0 = cycles();
@@ -64,6 +66,6 @@ void tandem_main(void) {
             proc_charge("com.tandem.WindowServer", (u32)((cycles() - t0) >> 8));
             lastf = ticks;
         }
-        if (prog_busy()) plat_poll(); else plat_idle();
+        if (prog_busy() || lb) plat_poll(); else plat_idle();
     }
 }

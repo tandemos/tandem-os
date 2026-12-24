@@ -351,6 +351,14 @@ int wifi_count(void) { return 0; }
 const Bss *wifi_net(int i) { (void)i; return 0; }
 int wifi_join(const char *n, int l, const char *p) { (void)n; (void)l; (void)p; return 0; }
 const char *wifi_why(void) { return "This simpler version of Tandem has no networking."; }
+int linux_have(void) { return 0; }
+int linux_state(void) { return 0; }
+const char *linux_ver(void) { return ""; }
+const char *linux_start(void) { return "Needs the UEFI version of Tandem."; }
+void linux_stop(void) {}
+int linux_tick(void) { return 0; }
+void linux_attach(void (*o)(void *, const char *, int), void *c) { (void)o; (void)c; }
+void linux_type(int k) { (void)k; }
 /* no Guard here, so no root either (see cmd_root) */
 int guard_locked(int n) { (void)n; return 0; }
 int guard_new(const char *prog, int parent, const char *name) { (void)prog; (void)parent; (void)name; return 0; }

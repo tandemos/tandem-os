@@ -241,6 +241,10 @@ static void draw_icon_(int a, int x, int y, int sz) {
         rrect(x + 2 * u, y + 2 * u, 12 * u, 12 * u, u, 0x101418);
         static const char lf[6][7] = {".#....", "..#...", "###...", "....##", "...#.#", ".....#"};
         for (int j = 0; j < 6; j++) for (int i = 0; i < 6; i++) if (lf[j][i] == '#') rect(x + (2 + i * 2) * u + 1, y + (2 + j * 2) * u + 1, 2 * u - 1, 2 * u - 1, 0x8BD17C);
+    } else if (!scmp(k, "linux")) {                                          /* a penguin, our own */
+        circ(cx, cy + u, 5 * u + u / 2, 0x111318, 255); circ(cx, cy - 3 * u, 3 * u + u / 2, 0x111318, 255); circ(cx, cy + 2 * u, 4 * u, 0xF4F4F6, 255);
+        circ(cx - u - u / 2, cy - 4 * u, u, 0xFFFFFF, 255); circ(cx + u + u / 2, cy - 4 * u, u, 0xFFFFFF, 255); circ(cx - u, cy - 4 * u, u / 2, 0x111318, 255); circ(cx + u, cy - 4 * u, u / 2, 0x111318, 255);
+        rrect(cx - u - u / 2, cy - 3 * u, 3 * u, u + u / 2, u / 2, 0xF2A33A); rrect(cx - 5 * u, cy + 6 * u - u / 2, 4 * u, u + u / 2, u / 2, 0xF2A33A); rrect(cx + u, cy + 6 * u - u / 2, 4 * u, u + u / 2, u / 2, 0xF2A33A);
     } else if (!scmp(k, "about")) {
         draw_logo(x + 3 * u, y + 3 * u, 10 * u, 0xFFFFFF, 0xF6C8B4);
     } else if (!scmp(k, "guard")) {
@@ -509,7 +513,7 @@ static void draw_topbar(void) {
 typedef struct { int kind, app, x, y, w, h; } DI;
 static DI di[MAXAPPS + 2];
 static int ndi, dkx, dky, dkw, dkh;
-static int pinned(int a) { static const char *const P[] = {"terminal", "files", "web", "notes", "settings", "hollow"}; for (int i = 0; i < 6; i++) if (!scmp(apps[a].key, P[i])) return 1; return !apps[a].prog && apps[a].ext && disk_live() && 0; }
+static int pinned(int a) { static const char *const P[] = {"terminal", "files", "web", "notes", "settings", "linux", "hollow"}; for (int i = 0; i < 7; i++) if (!scmp(apps[a].key, P[i])) return 1; return !apps[a].prog && apps[a].ext && disk_live() && 0; }
 static int dlist[MAXAPPS], nd;
 static void dock_layout(void) {
     ndi = nd = 0;
@@ -806,7 +810,7 @@ static void corners(Win *w, int r, int restore) {
 }
 static int inlist(const char *k, const char *const *l) { for (; *l; l++) if (!scmp(k, *l)) return 1; return 0; }
 static void draw_win(Win *w, int act) {
-    static const char *const ui[] = {"files", "settings", "agent", "about", "guard", "install", "activity", 0}, *const plain[] = {"terminal", "sketch", "touchbar", 0};
+    static const char *const ui[] = {"files", "settings", "agent", "about", "guard", "install", "activity", 0}, *const plain[] = {"terminal", "linux", "sketch", "touchbar", 0};
     int age = (int)(ticks - w->born), glide = age < 14 && !w->max ? (14 - age) * (14 - age) / 9 : 0, own = w->app < napps && !apps[w->app].ext && !apps[w->app].prog;
     if (glide) redraw = 1;
     w->y += glide; night = me.dark; prop = 1;

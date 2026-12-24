@@ -20,6 +20,7 @@ typedef struct {
     int nh, hp;
     int net;                                     /* running ping or nslookup */
     int ask, agent; char want[TC], pw[TC];       /* asking for the root password: 1 new, 2 again, 3 enter it; an agent typed in this line; what to run then */
+    int lin;                                     /* this window shows the Linux beside Tandem */
     int run, up, esc, ep[8], nep, u8c, u8n;      /* running program; cursor lines above the last; escape and UTF-8 state */
 } Term;
 
@@ -115,7 +116,7 @@ static void prog_out(void *ctx, const char *s, int n) {
 static void prompt(Term *t);
 static void prog_done(void *ctx, int code, const char *err) {
     Term *t = ctx;
-    t->run = t->net = 0; t->esc = 0; t->up = 0; t->col = 0;
+    t->run = t->net = t->lin = 0; t->esc = 0; t->up = 0; t->col = 0;
     if (t->x) tnl(t);
     if (err) { t->col = 5; tput(t, err); t->col = 0; tnl(t); }
     else if (code) { char b[40]; fmt(b, sizeof b, "\x01" "6[exit code %d]\x01" "0\n", code); tput(t, b); }
@@ -390,6 +391,18 @@ static void cmd_poj(int ac, char **av, const char *rest) {
         if (pj.run) ot->run = pj.run; else outf("\x01" "5%s\x01" "0\n", prog_error());
     } else out("\x01" "1poj\x01" "0 - packages for Tandem\n  poj list            what there is\n  poj search WORD\n  poj install NAME    get it, or its newest version\n  poj installed       what you have\n  poj remove NAME\n");
 }
+/* Linux beside Tandem: this window becomes its console. Closing the window or Ctrl+] leaves it running */
+static Term *linterm;
+static void lin_out(void *ctx, const char *s, int n) { prog_out(ctx, s, n); }
+static void cmd_linux(int ac, char **av) {
+    if (ac > 1 && !scmp(av[1], "stop")) { out(linux_state() ? "Linux is switched off.\n" : "Linux isn't running.\n"); linux_stop(); return; }
+    if (ac > 1 && !scmp(av[1], "status")) { if (linux_state() == 2) outf("Linux %s runs beside Tandem.\n", linux_ver()); else out(linux_state() ? "Linux is starting.\n" : "Linux isn't running. Start it with: linux\n"); return; }
+    if (ac > 1) { out("linux            the Linux that runs beside Tandem; Ctrl+] comes back here\nlinux status\nlinux stop\n"); return; }
+    const char *e = linux_start(); if (e) { outf("%s\n", e); return; }
+    if (!ot) { out("Linux is starting beside Tandem. Look at it with: open linux\n"); return; }
+    if (linterm) for (int i = 0; i < MAXW; i++) if (wins[i].used && wins[i].st == linterm && linterm != ot && linterm->lin) { linterm->lin = 0; prog_done(linterm, 0, 0); }
+    linterm = ot; ot->lin = 1; linux_attach(lin_out, ot);
+}
 static void cmd_help(void) {
     out("\x01" "1Tandem shell\x01" "0 - commands:\n"
         "  \x01" "4system\x01" "0   uname [-a]  ps  kill <pid>  kernel  ports  mem  uptime  date\n"
@@ -398,6 +411,7 @@ static void cmd_help(void) {
         "  \x01" "4programs\x01" "0 run <file> [args], ./<file>, or a name from /Programs (Linux, Windows, Mac)\n"
         "  \x01" "4network\x01" "0  wifi  ifconfig  netstat  ping [-c n] <host>  nslookup <name>  fetch <address>  web <address>\n"
         "           serve <port> [folder]  broadcast on|off\n"
+        "  \x01" "4linux\x01" "0    linux [status | stop]   a real Linux kernel, running beside Tandem\n"
         "  \x01" "4packages\x01" "0 poj list | search | install | installed | remove\n"
         "  \x01" "4root\x01" "0     root  sudo <command>  passwd   (to change Tandem's own folders)\n"
         "  \x01" "4files\x01" "0    ls  cd  pwd  cat  echo [text > file]  mkdir  touch  rm  disks  sync\n"
@@ -464,6 +478,7 @@ static void run_line(char *line) {
         outf("boot entry: %s\n", boot_mode == 0 ? "dual kernel" : boot_mode == 1 ? "TK native only" : "Mach/XNU personality only");
         outf("  TK native        %s  init: tinit\n", has_pers(PERS_TK) ? "\x01" "2running\x01" "0" : "\x01" "6off\x01" "0");
         outf("  Mach/XNU         %s  init: launchd, IPC: Mach ports, bootstrap: com.tandem.bootstrap\n", has_pers(PERS_MACH) ? "\x01" "2running\x01" "0" : "\x01" "6off\x01" "0");
+        if (linux_have()) outf("  Linux            %s  on a RISC-V computer made of software (lin.c)\n", linux_state() ? "\x01" "2running\x01" "0" : "\x01" "6off\x01" "0");
         outf("  this shell runs on: %s\n", pers_name(cur_pers()));
     } else if (!scmp(c, "ports") || !scmp(c, "lsmp")) {
         out("\x01" "6PORT  OWNER  QUEUED  SENT  NAME\x01" "0\n");
@@ -544,6 +559,7 @@ static void run_line(char *line) {
     }
     else if (!scmp(c, "guard")) guard_cmd(ac, av, osb || agent_input, out);
     else if (!scmp(c, "fps")) fps_cmd(out);
+    else if (!scmp(c, "linux")) cmd_linux(ac, av);
     else if (!scmp(c, "poj")) cmd_poj(ac, av, argrest);
     else if (!scmp(c, "gpu")) { Sb s = {0}; gpu_describe(&s); if (s.b) out(s.b); kfree(s.b); }
     else if (!scmp(c, "root") || !scmp(c, "sudo") || !scmp(c, "su")) cmd_root(argrest, 0);
@@ -638,7 +654,7 @@ static void term_open(Win *w, const char *arg) {
         outf("Shell on the %s personality. Type \x01" "4help\x01" "0 for commands.\n", pers_name(t->pers));
     }
     prompt(t);
-    if (arg) { char l[TC]; scpy(l, arg, sizeof l); tput(t, l); tnl(t); run_line(l); if (ot && !ot->run && !ot->net) prompt(ot); }
+    if (arg) { char l[TC]; scpy(l, arg, sizeof l); tput(t, l); tnl(t); run_line(l); if (ot && !ot->run && !ot->net && !ot->lin) prompt(ot); }
     ot = 0;
 }
 static void hide_pass(char *s) {                                             /* "wifi 2 password" and "wifi join name password": the password shows as stars */
@@ -670,12 +686,13 @@ static void term_draw(Win *w, int ox, int oy, int cw, int ch) {
 static void term_key(Win *w, int k) {
     Term *t = w->st;
     if (t->run) { prog_input(t->run, k); return; }
+    if (t->lin) { if (k == (K_CTRL | ']') || !linux_state()) { linux_attach(0, 0); prog_done(t, 0, 0); } else linux_type(k); return; }
     if (t->net) { if (k == (K_CTRL | 'c')) { tput(t, "^C"); tnl(t); netcmd_stop(t->net, 0); } return; }
     if (agent_input) { if (t->ask) return; t->agent = 1; }                   /* agents don't get to try passwords, and what they type never runs as root */
     if (t->ask && (k == '\n' || k == (K_CTRL | 'c'))) {
         char pw[TC]; scpy(pw, t->in, TC); memset(t->in, 0, TC); t->il = 0; tnl(t); t->agent = 0;
         if (k != '\n') { t->ask = 0; memset(t->pw, 0, TC); prompt(t); return; }
-        ot = t; pw_line(t, pw); memset(pw, 0, TC); if (ot && !ot->run && !ot->net && !ot->ask) prompt(ot); ot = 0; return;
+        ot = t; pw_line(t, pw); memset(pw, 0, TC); if (ot && !ot->run && !ot->net && !ot->ask && !ot->lin) prompt(ot); ot = 0; return;
     }
     if (k == '\n') {
         t->in[t->il] = 0;
@@ -690,7 +707,7 @@ static void term_key(Win *w, int k) {
         ot = t; rootrun = root_live() && !t->agent && !agent_input;
         run_line(line);
         rootrun = 0; if (ot) ot->agent = 0;
-        if (ot && !ot->run && !ot->net && !ot->ask) prompt(ot);
+        if (ot && !ot->run && !ot->net && !ot->ask && !ot->lin) prompt(ot);
         ot = 0;
     } else if (k == 8) { if (t->il) t->in[--t->il] = 0; }
     else if (k == K_UP && t->hp > 0 && t->nh - t->hp < 7) { t->hp--; scpy(t->in, t->hist[t->hp % 8], TC); t->il = slen(t->in); }
@@ -700,7 +717,7 @@ static void term_key(Win *w, int k) {
     else if (k >= 32 && k < 127 && t->il < TWRAP - t->x - 1) { t->in[t->il++] = (char)k; t->in[t->il] = 0; }
 }
 
-static void term_close(Win *w) { Term *t = w->st; if (t && t->run) { int r = t->run; t->run = 0; if (r == pj.run) pj.run = 0; prog_kill(r); } if (t && t->net) netcmd_stop(t->net, 1); }
+static void term_close(Win *w) { Term *t = w->st; if (t && t->lin) linux_attach(0, 0); if (t && t->run) { int r = t->run; t->run = 0; if (r == pj.run) pj.run = 0; prog_kill(r); } if (t && t->net) netcmd_stop(t->net, 1); }
 
 /* ================================================================ Files */
 typedef struct { int dir, scroll; } Fl;
@@ -850,18 +867,19 @@ static void act_draw(Win *w, int ox, int oy, int cw, int ch) {
     Am *am = w->st;
     rect(ox, oy, cw, 50, 0xF7F3EE);
     int x = ox + 16;
-    for (int p = 0; p < 2; p++) {
-        int on = has_pers(p);
+    for (int p = 0; p < 3; p++) {
+        if (p == 2 && !linux_have()) break;
+        int on = p == 2 ? linux_state() != 0 : has_pers(p);
         char b[48];
-        fmt(b, sizeof b, "%s %s", pers_name(p), on ? "running" : "off");
+        fmt(b, sizeof b, "%s %s", p == 2 ? "Linux" : pers_name(p), on ? "running" : "off");
         int bw = textw(b) + 30;
-        rrect(x, oy + 12, bw, 26, 13, on ? (p ? 0xDCE6FB : 0xF8E0D6) : 0xE6E1DA);
-        circ(x + 13, oy + 25, 4, on ? (p ? 0x3E63DD : 0xD97757) : 0x999999, 255);
+        rrect(x, oy + 12, bw, 26, 13, on ? (p == 2 ? 0xF9EBC8 : p ? 0xDCE6FB : 0xF8E0D6) : 0xE6E1DA);
+        circ(x + 13, oy + 25, 4, on ? (p == 2 ? 0xE0A21B : p ? 0x3E63DD : 0xD97757) : 0x999999, 255);
         text(x + 23, oy + 17, b, 0x2A2522);
         x += bw + 8;
     }
     char s[96];
-    fmt(s, sizeof s, "%d processes  \xFA  heap %u KiB  \xFA  up %u s", proc_count(), heap_used() >> 10, ticks / 100);
+    fmt(s, sizeof s, "%d processes  \xFA  %u MB  \xFA  up %u s", proc_count(), heap_used() >> 20, ticks / 100);
     text(x + 6, oy + 17, s, 0x5C544C);
     int y = oy + 58;
     static const char *hd[] = {"PID", "NS", "Personality", "Init", "State", "CPU", "Name"};
@@ -877,7 +895,7 @@ static void act_draw(Win *w, int ox, int oy, int cw, int ch) {
         char c[16];
         fmt(c, sizeof c, "%u", p->pid); text(ox + hx[0], y, c, 0x2A2522);
         fmt(c, sizeof c, "%u", p->nspid); text(ox + hx[1], y, c, 0x8A8178);
-        circ(ox + hx[2] + 4, y + 8, 3, p->pers == PERS_TK ? 0xD97757 : p->pers == PERS_MACH ? 0x3E63DD : 0x777777, 255);
+        circ(ox + hx[2] + 4, y + 8, 3, p->pers == PERS_TK ? 0xD97757 : p->pers == PERS_MACH ? 0x3E63DD : p->pers == PERS_LINUX ? 0xE0A21B : 0x777777, 255);
         text(ox + hx[2] + 12, y, pers_name(p->pers), 0x2A2522);
         text(ox + hx[3], y, init_name(p->init), 0x2A2522);
         text(ox + hx[4], y, p->state == 0 ? "running" : "sleeping", 0x5C544C);
@@ -1048,7 +1066,7 @@ static void about_draw(Win *w, int ox, int oy, int cw, int ch) {
     night = 0; grad(ox, oy, cw, 132, mix(0x1C1430, accent(), 150), accent());
     draw_logo(ox + 34, oy + 32, 66, 0xFFFFFF, mix(0xFFFFFF, accent(), 120));
     hero(ox + 124, oy + 22, "Tandem", 0xFFFFFF); text(ox + 128, oy + 92, "Version " TANDEM_VERSION ", built from scratch", 0xFFFFFF); draw_clawd(ox + cw - 80, oy + 96, 4, 0, 0, 0); night = nt;
-    fmt(v[0], 100, "%s%s%s", has_pers(PERS_TK) ? "TK native" : "", boot_mode ? "" : " and ", has_pers(PERS_MACH) ? "Mach/XNU personality" : "");
+    fmt(v[0], 100, "%s%s%s", has_pers(PERS_TK) ? "TK native" : "", boot_mode ? "" : " and ", has_pers(PERS_MACH) ? "Mach/XNU" : ""); if (linux_state() == 2) { char q[60]; fmt(q, 60, " and Linux %s", linux_ver()); int l = slen(v[0]); scpy(v[0] + l, q, 100 - l); }
     fmt(v[1], 100, "%s%s%s", has_pers(PERS_TK) ? "tinit" : "", boot_mode ? "" : " and ", has_pers(PERS_MACH) ? "launchd" : ""); fmt(v[2], 100, "%s", plat_name()); fmt(v[3], 100, "%s", cpu_brand);
     scpy(v[4], "Drawn by the processor", 100); fmt(v[5], 100, "%u MB", mem_total >> 20); fmt(v[6], 100, "%d x %d, %s style", W, H, style_names[style]); fmt(v[7], 100, "%s", clawd_mood());
     for (int i = 0; i < 8; i++) { int y = oy + 152 + i * 27; if (y > oy + ch - 40) break; textb(ox + 34, y, k[i], 0x6A6372); text(ox + 140, y, v[i], 0x241F2B); }
@@ -1057,7 +1075,7 @@ static void about_draw(Win *w, int ox, int oy, int cw, int ch) {
 
 /* ================================================================ text dump for agents */
 void app_text(Win *w, Sb *o) {
-    if (w->app == A_TERM) {
+    if (w->app == A_TERM || apps[w->app].draw == term_draw) {
         Term *t = w->st;
         int st = t->n > 40 ? t->n - 40 : 0;
         for (int i = st; i < t->n; i++) { sb_add(o, t->l[i]); if (i == t->n - 1) sb_add(o, t->in); sb_add(o, "\n"); }
@@ -1078,6 +1096,12 @@ void app_text(Win *w, Sb *o) {
         sb_fmt(o, "%s window, %dx%d\n", apps[w->app].name, w->w, w->h);
         for (int i = 0; i < w->nhit; i++) sb_fmt(o, "control %d at %d,%d size %dx%d\n", w->hit[i].id, w->x + 1 + w->hit[i].x, w->y + 31 + w->hit[i].y, w->hit[i].w, w->hit[i].h);
     }
+}
+
+static void lin_open(Win *w, const char *a) { (void)a; term_open(w, "linux"); scpy(w->title, "Linux", sizeof w->title); }
+void linux_register(void) {
+    static const App a = {"linux", "Linux", 0x23262E, 830, 520, lin_open, term_draw, 0, 0, term_key, term_close, 0, 0};
+    if (linux_have() && napps < APP_FOREIGN) apps[napps++] = a;
 }
 
 App apps[MAXAPPS] = {

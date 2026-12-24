@@ -158,7 +158,7 @@ void wall_render(int n);
 void wall_blit(void);
 
 /* ---- proc.c ---- */
-enum { PERS_TK = 0, PERS_MACH = 1, PERS_KERNEL = 2 };
+enum { PERS_TK = 0, PERS_MACH = 1, PERS_KERNEL = 2, PERS_LINUX = 3 };
 enum { INIT_TINIT = 0, INIT_LAUNCHD = 1, INIT_KERNEL = 2 };
 typedef struct Proc {
     int used, pid, nspid, pers, init, state, job, win, port;
@@ -297,6 +297,10 @@ void guard_hash(const u8 *d, u32 n, char *hex);       /* SHA-256, 64 letters and
 void poj_boot(void);                                  /* installs what is in /Packages */
 int root_may(int node);                               /* may the person at the keyboard change this file or folder now? */
 void gpu_describe(Sb *o);
+/* Linux beside Tandem (linapp.c) */
+int linux_have(void); int linux_state(void); const char *linux_ver(void); const char *linux_start(void); void linux_stop(void); int linux_tick(void);
+void linux_attach(void (*out)(void *, const char *, int), void *ctx); void linux_type(int k); void linux_register(void);
+u8 *drive_file(const char *path, u32 *len, u32 max);  /* a file from the drive Tandem started from; max 0: only whether it is there */
 void fps_cmd(void (*out)(const char *));                /* the fps command */
 void tapp_cmd(int file, void (*out)(const char *));      /* the install command */
 int tapp_install(const u8 *pkg, u32 len, const char *origin);

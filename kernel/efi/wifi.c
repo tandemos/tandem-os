@@ -42,16 +42,15 @@ static u8 *dma_alloc(u32 size, u64 *dev) {                                   /* 
     if (((EFI_STATUS (*)(void *, u32, void *, UINTN *, u64 *, void **))io[9])(io, 2, p, &n, dev, &map) || n < size) return 0;
     return p;
 }
-static u8 *file_load(const char *name, u32 *len) {                           /* from \TANDEM\WIFI on the drive we started from */
-    EFI_GUID gs = GUID_SFS; EFI_SFS *s; EFI_FILE *root, *f; CHAR16 path[80]; u8 *b = 0;
-    static const char dir[] = "\\TANDEM\\WIFI\\"; int k = 0;
-    for (const char *p = dir; *p; p++) path[k++] = (CHAR16)*p;
+u8 *drive_file(const char *name, u32 *len, u32 max) {                         /* max 0: only whether it is there (then not 0) */
+    EFI_GUID gs = GUID_SFS; EFI_SFS *s; EFI_FILE *root, *f; CHAR16 path[80]; u8 *b = 0; int k = 0;
     for (; *name && k < 79; name++) path[k++] = (CHAR16)*name;
     path[k] = 0;
     if (!bootdev || BS->HandleProtocol(bootdev, &gs, (void **)&s) || s->OpenVolume(s, &root)) return 0;
     if (!root->Open(root, &f, path, 1, 0)) {
         u64 n = 0; f->SetPosition(f, ~0ull); f->GetPosition(f, &n); f->SetPosition(f, 0);
-        if (n && n < (4u << 20) && (b = kmalloc((u32)n + 8))) {
+        if (!max) b = n ? (u8 *)1 : 0;
+        else if (n && n < max && (b = kmalloc((u32)n + 8))) {
             u64 at = 0;
             while (at < n) { UINTN got = n - at; if (f->Read(f, &got, b + at) || !got) break; at += got; }
             if (at < n) { kfree(b); b = 0; } else { memset(b + n, 0, 8); *len = (u32)n; }
@@ -61,6 +60,7 @@ static u8 *file_load(const char *name, u32 *len) {                           /* 
     root->Close(root);
     return b;
 }
+static u8 *file_load(const char *name, u32 *len) { char p[80]; fmt(p, sizeof p, "\\TANDEM\\WIFI\\%s", name); return drive_file(p, len, 4u << 20); }
 #endif
 #include "wifi.h"
 

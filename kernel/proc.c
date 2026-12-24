@@ -14,7 +14,7 @@ int has_pers(int p) {
     if (p == PERS_MACH) return boot_mode != 1;
     return 1;
 }
-const char *pers_name(int p) { return p == PERS_TK ? "TK native" : p == PERS_MACH ? "Mach/XNU" : "kernel"; }
+const char *pers_name(int p) { return p == PERS_TK ? "TK native" : p == PERS_MACH ? "Mach/XNU" : p == PERS_LINUX ? "Linux" : "kernel"; }
 const char *init_name(int i) { return i == INIT_TINIT ? "tinit" : i == INIT_LAUNCHD ? "launchd" : "kernel"; }
 
 Proc *proc_get(int pid) {

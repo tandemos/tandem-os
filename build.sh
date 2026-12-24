@@ -15,6 +15,7 @@ CFLAGS="--target=i686-elf -ffreestanding -fno-builtin -nostdlib -fno-stack-prote
 rm -rf build && mkdir -p build/obj build/iso/boot
 nasm -f elf32 kernel/entry.asm -o build/obj/0entry.o
 for f in kernel/*.c; do
+  case $f in kernel/lin.c|kernel/linapp.c) continue ;; esac      # 64-bit only
   case "$f" in kernel/wasm.c|kernel/apphost.c|kernel/net.c|kernel/netcmd.c|kernel/web.c|kernel/agentnet.c|kernel/png.c|kernel/update.c|kernel/touchbar.c|kernel/guard.c|kernel/glsl.c|kernel/glsw.c|kernel/quadhost.c|kernel/quadfs.c) continue ;; esac   # app runtime: UEFI builds only
   clang $CFLAGS -c "$f" -o "build/obj/$(basename "${f%.c}").o"
 done
@@ -31,7 +32,7 @@ printf 'Tandem OS 1.0 "Clawd" - boot this disc on a BIOS/legacy PC or in QEMU.\n
 build_efi_kernel() {  # $1 clang arch, $2 lld machine, $3 output
   local o=build/efi/$1; mkdir -p $o
   local pids=() extra=""; [ $1 = x86_64 ] && extra="-mno-red-zone"; extra="$extra $DV"
-  for f in lib gfx proc ui apps setup agent main wasm apphost net netcmd web agentnet png update touchbar guard glsl glsw quadhost quadfs; do
+  for f in lib gfx proc ui apps setup lin linapp agent main wasm apphost net netcmd web agentnet png update touchbar guard glsl glsw quadhost quadfs; do
     clang --target=$1-unknown-windows -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -fshort-wchar \
       -O2 -std=gnu11 -fno-math-errno -Wall -Wno-unused-parameter -Wno-sign-compare -Wno-missing-field-initializers \
       -Wno-logical-op-parentheses -mno-stack-arg-probe $extra -Ikernel -Ibuild/ccl -c kernel/$f.c -o $o/$f.o
@@ -81,7 +82,8 @@ if [ "${NO_CCL:-}" != 1 ]; then
   if [ -f $K ]; then security find-certificate -a -p $K > build/etc/ssl/cert.pem
   else for c in /etc/ssl/cert.pem /etc/ssl/certs/ca-certificates.crt; do [ -f $c ] && cp $c build/etc/ssl/cert.pem && break; done; fi
   FILES="$FILES TANDEM/ETC=build/etc"
-  [ "${TANDEM_LINUX:-}" = 1 ] && [ -d linux/efi ] && FILES="$FILES TANDEM/LINUX=linux/efi"        # tools/linux/get.sh
+  mkdir -p build/lin; [ -f linux/app/RVLINUX.GZ ] && cp linux/app/* build/lin/
+  if [ -f linux/app/RVLINUX.GZ ]; then [ "${TANDEM_LINUX:-}" = 1 ] && cp linux/efi/* build/lin/ 2>/dev/null; FILES="$FILES TANDEM/LINUX=build/lin"; fi      # beside Tandem (kernel/lin.c); tools/linux/get.sh
   [ -f wifi/CHIP.TRX ] && FILES="$FILES TANDEM/WIFI=wifi"        # your Mac's own Wi-Fi files, see docs/WIFI.md
   [ -n "${TANDEM_EXTRA:-}" ] && FILES="$FILES TANDEM/PROGRAMS=$TANDEM_EXTRA"
   [ -n "$(ls programs/mine)" ] && FILES="$FILES TANDEM/PROGRAMS=programs/mine"
