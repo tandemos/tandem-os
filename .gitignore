@@ -21,3 +21,4 @@ website/public/poj/
 linux/
 # signed by Microsoft and Debian: tools/secureboot/get.sh
 shim/
+/stick-before.img

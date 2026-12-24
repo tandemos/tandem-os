@@ -1,6 +1,7 @@
 #!/bin/bash
 # Puts this build of Tandem on a USB stick that already has Tandem (macOS). Everything else on that stick is replaced.
 # usage: sudo tools/stick-update.sh     First saves the stick's hardware report, if there is one, as HARDWARE.TXT.
+# When macOS can't open the stick, all of it is kept as stick-before.img instead.
 cd "$(dirname "$0")/.." || exit 1
 [ "$(id -u)" = 0 ] || { echo "Run it with sudo."; exit 1; }
 iso=build/tandem.iso; [ -s $iso ] || { echo "Build Tandem first: ./build.sh"; exit 1; }
@@ -17,7 +18,12 @@ done
 if diskutil mount readOnly "${found}s1" > /dev/null; then
   m=$(diskutil info "${found}s1" | sed -n 's/^ *Mount Point: *//p')
   [ -f "$m/TANDEM/HARDWARE.TXT" ] && cat "$m/TANDEM/HARDWARE.TXT" > HARDWARE.TXT && chmod 644 HARDWARE.TXT && echo "Saved the hardware report."
-else echo "Couldn't open the stick to look for a hardware report. Close Fedora Media Writer and try again."; exit 1; fi
+else                                                                        # keep all of what is there, so a report on it isn't lost
+  echo "macOS can't open what's on the stick now. Keeping a copy of it as stick-before.img..."
+  p=$(diskutil info "${found}s1" | sed -n 's/.*Disk Size:.*(\([0-9]*\) Bytes).*/\1/p')
+  [ "${p:-0}" -gt 0 ] && [ "$p" -lt 1000000000 ] && dd if="/dev/r$found" of=stick-before.img bs=1m count=$((p / 1048576 + 3)) 2> /dev/null && chmod 644 stick-before.img || { echo "Couldn't read the stick. Pull it out, plug it in and try again."; exit 1; }
+  [ -n "$SUDO_USER" ] && chown "$SUDO_USER" stick-before.img
+fi
 diskutil unmountDisk "$found" > /dev/null || { echo "macOS won't let go of the stick."; exit 1; }
 echo "Writing Tandem $(cat VERSION) to $name ($found)..."
 n=$(stat -f %z $iso)
