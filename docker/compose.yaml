@@ -1,0 +1,10 @@
+# docker/build.sh first, then: docker compose -f docker/compose.yaml up
+services:
+  tandem:
+    image: tandem
+    ports: ["127.0.0.1:6080:6080", "127.0.0.1:4777:4777"]
+    volumes: ["tandem:/data"]
+    # On Linux, much faster with hardware virtualization:
+    # devices: ["/dev/kvm"]
+    # group_add: ["${KVM_GID:-992}"]
+volumes: { tandem: {} }

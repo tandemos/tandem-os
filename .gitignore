@@ -25,3 +25,4 @@ shim/
 /apps/captcha/app.wasm
 # who may take over a stick built here: tools/tandem_agent.py trust
 /trust/
+/docker/tandem.iso

@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tandem OS</title><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-1 -2 14 14'%3E%3Cpath fill='%23d97757' d='M2 0h8v2h2v2h-2v3H2V4H0V2h2zM2 7h1v2H2zm2 0h1v2H4zm3 0h1v2H7zm2 0h1v2H9z'/%3E%3C/svg%3E">
+<style>
+html,body{margin:0;height:100%;background:#120d1a;color:#f3ecf8;font:16px/1.5 system-ui,sans-serif;overflow:hidden}
+#screen{position:fixed;inset:0}
+#wait{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:18px;text-align:center;padding:0 24px}
+#wait[hidden]{display:none}
+h1{margin:0;font-size:28px;letter-spacing:-.02em}
+p{margin:0;color:#b9adc6;max-width:44ch}
+form{display:flex;gap:8px}form[hidden]{display:none}
+input,button{font:inherit;border:0;border-radius:12px;padding:10px 16px;background:#2a2036;color:inherit}
+button{background:#d97757;color:#1b0f0a;font-weight:600;cursor:pointer}
+:focus-visible{outline:2px solid #f0a184;outline-offset:2px}
+svg{width:88px}
+@media (prefers-reduced-motion:no-preference){svg{animation:b 1.6s ease-in-out infinite}@keyframes b{50%{transform:translateY(-6px)}}}
+</style></head><body>
+<div id="screen"></div>
+<div id="wait" role="status">
+<svg viewBox="0 0 12 9" aria-hidden="true"><path fill="#d97757" d="M2 0h8v2h2v2h-2v3H2V4H0V2h2zM2 7h1v2H2zm2 0h1v2H4zm3 0h1v2H7zm2 0h1v2H9z"/><path fill="#120d1a" d="M3 2h1v2H3zm5 0h1v2H8z"/></svg>
+<h1 id="t">Tandem is starting</h1><p id="s">This takes up to a minute without hardware virtualization.</p>
+<form id="f" hidden><input id="p" type="password" autocomplete="current-password" aria-label="Password"><button>Open</button></form></div>
+<script type="module">
+const $ = i => document.getElementById(i), say = (t, s) => { $("t").textContent = t; $("s").textContent = s; $("wait").hidden = false; };
+let r, seen = false, RFB;
+function open() {
+  $("screen").textContent = ""; let ask = false;
+  r = new RFB($("screen"), (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/screen");
+  r.scaleViewport = true; r.background = "#120d1a"; r.focusOnClick = true;
+  r.addEventListener("connect", () => { seen = true; $("wait").hidden = true; r.focus(); });
+  r.addEventListener("credentialsrequired", () => { ask = true; say("Password", "The one given as TANDEM_PASSWORD."); $("f").hidden = false; $("p").focus(); });
+  r.addEventListener("securityfailure", () => { ask = false; say("That's not the password", "Try again in a moment."); });
+  r.addEventListener("disconnect", () => { if (ask) return; $("f").hidden = true; if (seen) say("Tandem was switched off", "This page comes back when the container runs again."); setTimeout(open, 1500); });
+}
+$("f").onsubmit = e => { e.preventDefault(); $("f").hidden = true; r.sendCredentials({ password: $("p").value }); $("p").value = ""; };
+import("./core/rfb.js").then(m => { RFB = m.default; open(); }, () => setTimeout(() => location.reload(), 2000));      // the container is just starting
+</script></body></html>
