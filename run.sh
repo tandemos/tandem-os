@@ -68,7 +68,7 @@ case $MODE in
     [ -n "${INSTALLED:-}" ] && MEDIA=(-device qemu-xhci,id=xhci -device usb-kbd,bus=xhci.0 -device usb-tablet,bus=xhci.0)
     # XNU only accepts Intel family-6 CPUs (Penryn..Comet Lake); Haswell C0 works under TCG.
     # 4 GiB because XNU expects Mac-sized RAM.
-    exec qemu-system-x86_64 -machine pc -cpu Haswell-noTSX,stepping=3,+invtsc -smp ${QEMU_SMP:-1} -m ${QEMU_MEM:-4096} -vga std \
+    exec qemu-system-x86_64 -machine pc -cpu ${QEMU_CPU:-Haswell-noTSX,stepping=3,+invtsc} -smp ${QEMU_SMP:-1} -m ${QEMU_MEM:-4096} -vga std \
       -drive if=pflash,format=raw,readonly=on,file="$Q/edk2-x86_64-code.fd" \
       -drive if=pflash,format=raw,file=$V-x64.fd "${MEDIA[@]}" "${HD[@]}" "${NET[@]}" -device e1000,netdev=n0 "${IO[@]}" ${QEMU_EXTRA:-} ;;
   arm)

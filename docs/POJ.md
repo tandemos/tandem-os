@@ -33,7 +33,10 @@ The first time, it asks you to choose a password. **Agents can't become root**, 
 even if you press Enter. Tandem still has one user, and the kernel isn't split into users: root protects files, not memory. If the
 password is forgotten on an installed Tandem, there is no way to reset it yet.
 
-# Graphics cards
+# Graphics cards and processors
 
-`gpu` shows the card. Tandem draws on the screen that the card's own firmware sets up, which should work with NVIDIA, AMD and Intel alike.
-**There are no 3D drivers** for any of them: the processor draws everything. Only virtual screens and a 2019 MacBook Pro (Intel) were tried.
+`gpu` shows the card, and knows the names of about two thousand NVIDIA and AMD models. Tandem draws on the screen that the card's own firmware sets up,
+which should work with NVIDIA, AMD and Intel alike. **There are no 3D drivers** for any of them: the processor's cores draw everything.
+Real NVIDIA and AMD cards are untested; only virtual screens and a 2019 MacBook Pro (Intel) were tried.
+
+`cpu` shows the processor and how fast it really runs. Tandem needs a 64-bit Intel or AMD processor, or a 64-bit ARM one with UEFI firmware.

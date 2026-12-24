@@ -197,7 +197,8 @@ from 2013.
 
 ## License
 
-The letters are Geist Mono ([SIL Open Font License](third_party/geist/LICENSE.txt)). The rest is
+The letters are Geist and Geist Mono ([SIL Open Font License](third_party/geist/LICENSE.txt)). The names of graphics cards in `etc/gpus.txt`
+come from the [PCI ID project](https://pci-ids.ucw.cz) (3-clause BSD License). The rest is
 [MIT](LICENSE), except `xnu/patches/`, which changes Apple's XNU and is under the
 [Apple Public Source License 2.0](https://opensource.org/license/apsl-2-0-php). Apple's sources aren't included;
 `xnu/build-xnu.sh` downloads them.

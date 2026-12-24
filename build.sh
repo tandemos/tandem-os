@@ -83,6 +83,7 @@ if [ "${NO_CCL:-}" != 1 ]; then
   K=/System/Library/Keychains/SystemRootCertificates.keychain
   if [ -f $K ]; then security find-certificate -a -p $K > build/etc/ssl/cert.pem
   else for c in /etc/ssl/cert.pem /etc/ssl/certs/ca-certificates.crt; do [ -f $c ] && cp $c build/etc/ssl/cert.pem && break; done; fi
+  cp etc/* build/etc/
   FILES="$FILES TANDEM/ETC=build/etc"
   mkdir -p build/lin; [ -f linux/app/RVLINUX.GZ ] && cp linux/app/* build/lin/
   if [ -f linux/app/RVLINUX.GZ ]; then [ "${TANDEM_LINUX:-}" = 1 ] && cp linux/efi/* build/lin/ 2>/dev/null; FILES="$FILES TANDEM/LINUX=build/lin"; fi      # beside Tandem (kernel/lin.c); tools/linux/get.sh
