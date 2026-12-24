@@ -22,7 +22,7 @@ struct Vm {
     u64 *globals;
     u32 nglobals;
     u8 *mem;
-    u32 pages, maxpages;
+    u32 pages, maxpages, room;               /* room: pages that are really there; the rest of them is ready to grow into */
     struct { char name[24]; u32 idx; } exports[24];
     int nexports;
     u32 *ends, *elses;          /* side tables indexed by code offset: end / else of each block */

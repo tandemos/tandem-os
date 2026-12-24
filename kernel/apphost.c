@@ -489,6 +489,7 @@ static void quad_open(AppInst *ai) {
     if (!ai->gl) { scpy(ai->vm.trap, "out of memory for its graphics", sizeof ai->vm.trap); crash(ai); return; }
     if (!scmp(ai->tap->id, "hollow")) clawd_say("Ooh, a cozy house game!", 5);
     quad_init(&ai->qa, ai->gl, ai->tap->id, 0);
+    { const u8 *m; u32 ml; char v[8]; if (pkg_file(ai->tap, "manifest", &m, &ml)) { man_val((const char *)m, ml, "network", v, sizeof v); ai->qa.lan = !scmp(v, "lan"); } }
     ai->qa.ctx = ai; ai->qa.now = q_now; ai->qa.wall = q_wall; ai->qa.rand = q_rand; ai->qa.log = q_log; ai->qa.out = q_out;
     ai->qa.env[ai->qa.nenv++] = "HOME=/Users/clawd";
     ai->qa.env[ai->qa.nenv++] = "USER=clawd";
@@ -608,6 +609,7 @@ static void app_close(Win *w) {
     AppInst *ai = w->st;
     if (!ai) return;
     wasm_free(&ai->vm);
+    quad_close(&ai->qa);
     if (ai->gl) glsw_free(ai->gl);
     if (ai->quad && !scmp(ai->tap->id, "hollow")) { clawd_say(ai->frames > 3 ? "...I still think about that house." : "Phew. Can we play Notes next time?", 5); eye.have = eye.dark = 0; }
     kfree(ai->canvas);

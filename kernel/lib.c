@@ -164,6 +164,7 @@ void *kmalloc(u32 n) {
             if (!h->free) continue;
             while (h->next && h->next->free) {       /* join free neighbours as we pass them */
                 if (h->next == start) start = h;
+                if (h->next == rover) rover = h;
                 h->size += h->next->size + sizeof(HB);
                 h->next = h->next->next;
             }
@@ -180,7 +181,8 @@ void *kmalloc(u32 n) {
             rover = h->next;
             return h + 1;
         }
-    klog("kmalloc: out of memory (%u bytes)", n);
+    rover = 0;
+    klog("kmalloc: out of memory (%u bytes, %u of %u KB are used)", n, heap_used() >> 10, heap_sz >> 10);
     return 0;
 }
 void kfree(void *p) {

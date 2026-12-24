@@ -418,6 +418,11 @@ static void upload(Texture *t, int x, int y, int w, int h, u32 fmt, u32 type, co
     if (!px || !t->px) return;
     int tb = texel_bytes(fmt, type), row = w * tb;
     if (align > 1) row = (row + align - 1) / align * align;
+    if (fmt == GL_RGBA && type == GL_UNSIGNED_BYTE) {                        /* already the way we keep it: games send whole sheets of letters again and again */
+        int a = x < 0 ? -x : 0, b = x + w > t->w ? t->w - x : w;
+        if (a < b) for (int j = 0; j < h; j++) if (y + j >= 0 && y + j < t->h) memcpy(t->px + ((y + j) * t->w + x + a) * 4, px + j * row + a * 4, (size_t)(b - a) * 4);
+        return;
+    }
     for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) {
         int tx = x + i, ty = y + j;
         if (tx < 0 || ty < 0 || tx >= t->w || ty >= t->h) continue;

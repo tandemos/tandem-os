@@ -492,13 +492,8 @@ static int run(Vm *vm, u32 fi) {
             u32 n = (u32)POP(), old = vm->pages;
             if ((u64)old + n > vm->maxpages) { PUSH(0xFFFFFFFFu); break; }
             if (n) {
-                u8 *nm = kmalloc((old + n) * 65536);
-                if (!nm) { PUSH(0xFFFFFFFFu); break; }
-                if (vm->mem) memcpy(nm, vm->mem, (size_t)old * 65536);
-                memset(nm + (size_t)old * 65536, 0, (size_t)n * 65536);
-                kfree(vm->mem);
-                vm->mem = mem = nm;
-                vm->pages = old + n;
+                if (wasm_grow(vm, n) < 0) { PUSH(0xFFFFFFFFu); break; }
+                mem = vm->mem;
                 memsz = (u64)vm->pages * 65536;
             }
             PUSH(old);
@@ -750,12 +745,16 @@ static int wasm_call_(Vm *vm, const char *name, const u64 *args, int nargs, u64 
 int wasm_grow(Vm *vm, u32 n) {
     u32 old = vm->pages;
     if ((u64)old + n > vm->maxpages) return -1;
-    u8 *nm = kmalloc((old + n) * 65536);
-    if (!nm) return -1;
-    if (vm->mem) memcpy(nm, vm->mem, (size_t)old * 65536);
-    memset(nm + (size_t)old * 65536, 0, (size_t)n * 65536);
-    kfree(vm->mem);
-    vm->mem = nm;
+    if (old + n > vm->room) {                                                /* moving for every page would leave nothing but holes in Tandem's memory: take a good piece more */
+        u32 want = old + n + (old + n) / 2 + 16; u8 *nm;
+        if (want > vm->maxpages) want = vm->maxpages;
+        if (!(nm = kmalloc(want * 65536))) { want = old + n; nm = kmalloc(want * 65536); }
+        if (!nm) return -1;
+        if (vm->mem) memcpy(nm, vm->mem, (size_t)old * 65536);
+        kfree(vm->mem);
+        vm->mem = nm; vm->room = want;
+    }
+    memset(vm->mem + (size_t)old * 65536, 0, (size_t)n * 65536);
     vm->pages = old + n;
     return (int)old;
 }

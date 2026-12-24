@@ -21,10 +21,12 @@ typedef struct QuadApp {
     char argv0[32];
     const char *env[8]; int nenv;
     QFd fds[QFD_MAX];
+    int lan, sock[4];                                  /* network=lan in the manifest: it may talk to computers nearby; its connections + 1 */
     int root;                                          /* the Tandem folder the program sees as "/" */
 } QuadApp;
 
 const HostDef *quad_hosts(int *n);
+void quad_close(QuadApp *a);                            /* ends its connections */
 void quad_init(QuadApp *a, GLCtx *gl, const char *name, int root);
 
 /* WASI files over Tandem's file system (quadfs.c). Return WASI error numbers. */

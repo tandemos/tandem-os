@@ -5,6 +5,7 @@
  * driver (glsw.c), the canvas is a window. WASI (wasi_snapshot_preview1) gives the program its
  * standard library: clock, randomness, console output, arguments, environment and files. */
 #include "quadhost.h"
+#include "net.h"
 
 #define A(i) (args[i])
 #define U(i) ((u32)args[i])
@@ -46,6 +47,32 @@ static void h_console(Vm *vm, const u64 *args, u64 *ret) {
     if (APP->log) APP->log(APP->ctx, b);
     *ret = 0;
 }
+
+/* ---------------- network: only for apps whose manifest says network=lan, only to computers nearby, never to Tandem itself ---------------- */
+
+static int nearby(u32 ip) {
+    if (!net.ip || ip == net.ip) return 0;                                   /* Tandem's own doors, the one for agents too, stay closed */
+    u8 a = (u8)(ip >> 24), b = (u8)(ip >> 16);
+    return a == 10 || (a == 172 && b >= 16 && b < 32) || (a == 192 && b == 168);
+}
+static int own_sock(QuadApp *a, u32 h) { return h < 4 && a->sock[h] ? a->sock[h] - 1 : -1; }
+static void n_open(Vm *vm, const u64 *args, u64 *ret) {                      /* (address, its length, port) -> a number from 0, or -errno */
+    char s[20]; u32 n = U(1), ip; const u8 *p = n < sizeof s ? P(U(0), n) : 0; int h = 0, port = I(2);
+    *ret = (u32)-13; if (!APP->lan) return;
+    *ret = (u32)-22; if (!p || port < 1024 || port > 65535) return;
+    memcpy(s, p, n); s[n] = 0; if (!ip_parse(s, &ip)) return;
+    *ret = (u32)-13; if (!nearby(ip)) return;
+    while (h < 4 && APP->sock[h]) h++;
+    *ret = (u32)-24; if (h == 4) return;
+    int k = so_new(1); if (k < 0) { *ret = (u32)k; return; }
+    int r = so_connect(k, ip, port); if (r < 0 && r != -115) { so_close(k); *ret = (u32)r; return; }
+    APP->sock[h] = k + 1; *ret = (u32)h;
+}
+static void n_state(Vm *vm, const u64 *args, u64 *ret) { int k = own_sock(APP, U(0)); *ret = (u32)(k < 0 ? -9 : so_state(k)); }
+static void n_send(Vm *vm, const u64 *args, u64 *ret) { int k = own_sock(APP, U(0)); u32 n = U(2) > 65536 ? 65536 : U(2); const u8 *p = P(U(1), n); *ret = (u32)(k < 0 ? -9 : !p ? -14 : so_send(k, p, (int)n)); }
+static void n_recv(Vm *vm, const u64 *args, u64 *ret) { int k = own_sock(APP, U(0)); u32 n = U(2) > 65536 ? 65536 : U(2); u8 *p = P(U(1), n); *ret = (u32)(k < 0 ? -9 : !p ? -14 : so_recv(k, p, (int)n, 0, 0, 0)); }
+static void n_close(Vm *vm, const u64 *args, u64 *ret) { int k = own_sock(APP, U(0)); if (k >= 0) { so_close(k); APP->sock[U(0)] = 0; } *ret = 0; }
+void quad_close(QuadApp *a) { for (int i = 0; i < 4; i++) if (a->sock[i]) { so_close(a->sock[i] - 1); a->sock[i] = 0; } }
 
 /* ---------------- canvas and window ---------------- */
 
@@ -340,6 +367,7 @@ static const HostDef HOSTS[] = {
     {"init_webgl", h_init_webgl}, {"setup_canvas_size", h_setup_canvas}, {"canvas_width", h_canvas_w}, {"canvas_height", h_canvas_h},
     {"dpi_scale", h_dpi}, {"run_animation_loop", h_run_loop}, {"now", h_now}, {"sapp_schedule_update", h_noop},
     {"sapp_set_cursor_grab", h_cursor_grab}, {"sapp_set_cursor", h_noop}, {"sapp_set_fullscreen", h_fullscreen}, {"sapp_set_clipboard", h_clipboard},
+    {"tandem_net_open", n_open}, {"tandem_net_state", n_state}, {"tandem_net_send", n_send}, {"tandem_net_recv", n_recv}, {"tandem_net_close", n_close},
     {"fs_get_buffer_size", h_fs_size}, {"fs_take_buffer", h_noop},
     /* WebGL */
     {"glClearColor", h_glClearColor}, {"glClear", h_glClear}, {"glClearDepthf", h_glClearDepthf}, {"glClearStencil", h_glClearStencil},

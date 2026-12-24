@@ -22,3 +22,4 @@ linux/
 # signed by Microsoft and Debian: tools/secureboot/get.sh
 shim/
 /stick-before.img
+/apps/captcha/app.wasm

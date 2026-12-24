@@ -19,6 +19,7 @@ The UEFI builds run apps. The legacy 32-bit bare-metal kernel doesn't.
 | File | What it is |
 |---|---|
 | `manifest` | text, `key=value` per line: `id`, `name`, `version`, `author`, `color` (#hex), `window` (WxH), `description` |
+| | `network=lan` lets a WASI + OpenGL program connect to computers on the local network (private addresses, ports from 1024), and to nothing else. Without that line it has no network. |
 | `app.wasm` | the program |
 | `icon` | optional 48×48 pixels, u32 little-endian `0x00RRGGBB`, `0xFF00FF` = transparent |
 | anything else | assets, readable with `t_asset("name", buf, max)` |
@@ -81,6 +82,7 @@ moment after each press, and keeps it held while the key auto-repeats.
 
 | App | Folder | What it is |
 |---|---|---|
+| **The Last Captcha** | `apps/captcha` | Everyone on Earth is an AI, except you. Clawd's computer in it is real: it connects to the Claude on your Mac. `tools/captcha_build.sh` builds it from its source |
 | **Hollow Hours** | `apps/hollow` | One night in the cozy house, after the Hollow Hours horror game. Find 4 fuses before 6 AM. Has the cast (the Claude family is always friendly), the fear / discomfort / liminality meters, Brave / Normal and the panic key. The AIs speak scripted lines; Tandem has no network. |
 | **Hello Tandem** | `apps/hello` | The SDK sample: drawing, keys, clicks, saving, Clawd. |
 

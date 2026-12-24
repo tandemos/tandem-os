@@ -1,0 +1,8 @@
+id=captcha
+name=The Last Captcha
+version=0.2.0
+author=Everyone is an AI, except you
+color=#2F2247
+window=960x640
+network=lan
+description=You are the only human on Earth. Eat, drink, sleep, solve captchas, and visit Clawd, whose computer is a real one: it talks to the Claude on your Mac.
