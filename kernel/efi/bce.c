@@ -208,6 +208,20 @@ static int t2forget(Sb *o) {
     if (o) sb_fmt(o, "  T2: asked to forget: %x %x%s\n", x ? (u32)(a >> 58) : 0, y ? (u32)(b >> 58) : 0, y && b >> 58 == 0x15 ? ", done" : "");
     return y && b >> 58 == 0x15;
 }
+/* What a real MacBook Pro of 2019 said (24 December 2026): it takes our first two queues and an unnamed third, and refuses the first one with a name,
+ * state 1, also after "forget". Linux sends the same thing and is accepted, but Linux comes when Apple's firmware is gone. So a queue with that name may
+ * still be there, from Apple's driver, under a number we don't know: close them all */
+static void t2sweep(Sb *o) {
+    int gone = 0, silent = 0; sb_add(o, "  T2: old queues closed:");
+    for (int id = 2; id < 256 && silent < 2; id++) { if (cmdq(0x30, 0, id, 0, 0)) { gone++; sb_fmt(o, " %d", id); } else if (!fin[1].done) silent++; }
+    sb_add(o, gone ? "\n" : silent ? " it stopped answering\n" : " none\n");
+}
+static void t2probe(Sb *o) {                                                  /* still refused: small experiments, so that one try tells why */
+    static const struct { const char *what, *name; int flags, n; } t[] = {{"system events", "VHC1HostSystemEvents", 3, 256}, {"to us", "VHC1FirmwareCommands", 2, 256}, {"other direction", "VHC1HostCommands", 2, 256}, {"short", "VHC1HostCommands", 3, 32}, {"sound", "com.apple.BridgeAudio.IntelToARM", 3, 32}, {"made up", "TandemTest", 3, 32}, {"no name", 0, 1, 32}};
+    int c = cqueue(256); sb_fmt(o, "  T2: experiments: list %d,", c >= 0);
+    for (u32 i = 0; c >= 0 && i < sizeof t / sizeof *t; i++) { int q = newq(t[i].n, 32, c); if (q < 0) break; int ok = cmdq(0x20, t[i].flags, q, &qs[q], t[i].name); sb_fmt(o, " %s %s%d,", t[i].what, fin[1].done ? "" : "silent ", fin[1].done ? fin[1].st : 0); if (ok) cmdq(0x30, 0, q, 0, 0); }
+    sb_add(o, "\n");
+}
 static int fresh_;                                                            /* it was emptied: the first two queues have to be made again */
 /* ---------------------------------------------------------------- start and stop */
 static int t2fail(Sb *o, const char *s) { scpy(t2why, s, sizeof t2why); sb_fmt(o, "  T2: %s\n", s); return 0; }
@@ -229,10 +243,11 @@ static int t2start(Sb *o) {
     if (!mail(8, d, &a) || a >> 58 != 0xB) return t2fail(o, "it refuses the first queue");
     pu(cfg + 64, 1, 2); pu(cfg + 66, 32, 2); pu(cfg + 72, qs[s].dev, 8); pu(cfg + 80, 32 * 64, 8); fence();
     if (!mail(7, d + 64, &a) || a >> 58 != 0xB) return t2fail(o, "it refuses the command queue");
+    t2sweep(o);
     if (!(bounce = take(BNC, &bouncedev))) return 0;
     for (int i = 0; i < 5; i++) {
         Mq q; q.q = squeue(256, cqueue(256), host[i], 1); q.m = take(4096, &q.dev);
-        if (q.q < 0 || !q.m) { sb_fmt(o, "  T2: queue %d, answer %d, state %d\n", nq - 1, fin[1].done, fin[1].st); return t2fail(o, "it refuses our message queues"); }
+        if (q.q < 0 || !q.m) { sb_fmt(o, "  T2: queue %d, answer %d, state %d\n", nq - 1, fin[1].done, fin[1].st); t2probe(o); return t2fail(o, "it refuses our message queues"); }
         if (i == 0) hcmd = q; if (i == 1) hsys = q; if (i == 4) hasy = q;
     }
     int ev = cqueue(256);

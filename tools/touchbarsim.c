@@ -83,7 +83,8 @@ static u32 mbr(u32 a) {
     if (a == 0x81C) { if (nbox) { nbox--; box[0] = box[1]; } return 0; }
     return 0;
 }
-static int stale, asleep, forgot;                                             /* stale: it still holds the queues of whoever was here before */
+static int forgot, leaves; static u8 held[256];                               /* queues of whoever was here before, under numbers we don't know */
+static int holds(void) { for (int i = 0; i < 256; i++) if (held[i]) return 1; return 0; }
 static void mbw(u32 a, u32 v) {
     if (a == 0xC000) { stamps++; return; } if (a == 0xC008) return;
     if (a < 0x820 || a > 0x82C) die("mailbox register"); out[(a - 0x820) / 4] = v; if (a != 0x82C) return;
@@ -91,15 +92,17 @@ static void mbw(u32 a, u32 v) {
     u64 m = out[0] | (u64)out[1] << 32, val = m & 0x3FFFFFFFFFFFFFFull; int t = (int)(m >> 58);
     if (t == 0xC) box[nbox++] = m;
     else if (t == 8 || t == 7) { u8 *c = hp(val, 24); int q = (int)le(c, 2); if (q != 8 - t || le(c + 2, 2) != 32) die("first queues"); memset(&sq[q], 0, sizeof sq[q]); sq[q].on = 1; sq[q].count = 32; sq[q].cq = 0; sq[q].addr = le(c + 8, 4) | (u64)le(c + 12, 4) << 32; sq[q].el = t == 7 ? 64 : 24; if (le(c + 16, 4) != 32 * sq[q].el) die("queue size"); box[nbox++] = 0xBull << 58; alive_ = 1; }
-    else if (t == 0x14) { memset(sq, 0, sizeof sq); asleep = 1; box[nbox++] = m; }
-    else if (t == 0x15) { if (!asleep) die("woken while awake"); asleep = 0; stale = 0; box[nbox++] = m; forgot++; }
+    else if (t == 0x14) forgot++;                                              /* as the real one: no answer, and nothing is forgotten */
+    else if (t == 0x15) box[nbox++] = m;
     else die("mail type");
 }
 static void dmw(u32 a, u32 v) {
     static int deep; int q = (int)(a - 0x44000) / 4; if (a < 0x44000 || q > 255 || !sq[q].on || (int)v >= sq[q].count) die("doorbell"); if (sq[q].el == 24) return; sq[q].tail = (int)v;
     if (q == 1) while (sq[1].head != sq[1].tail) {
         u8 *c = hp(sq[1].addr + (u64)sq[1].head * 64, 64); int op = (int)le(c, 2), id = (int)le(c + 4, 2);
-        if (op == 0x20 && stale) { sq[1].head = (sq[1].head + 1) % 32; sq[1].head = (sq[1].head + 31) % 32; complete_(1, 1, 0); continue; }
+        if (op == 0x20 && le(c + 2, 2) & 2 && holds()) { complete_(1, 1, 0); continue; }
+        if (op == 0x20 && !(le(c + 2, 2) & 2) && le(c + 56, 4) / le(c + 8, 2) == 32) { complete_(1, 1, 0); continue; }      /* a sending queue without a name */
+        if (op == 0x30 && id > 1 && !sq[id].on) { complete_(1, held[id] && leaves < 2 ? 0 : 1, 0); if (leaves < 2) held[id] = 0; continue; }
         if (op == 0x20) { if (sq[id].on) die("queue made twice"); memset(&sq[id], 0, sizeof sq[id]); sq[id].on = 1; sq[id].count = (int)le(c + 8, 2); sq[id].cq = (int)le(c + 10, 2); sq[id].addr = le(c + 48, 4) | (u64)le(c + 52, 4) << 32; sq[id].el = le(c + 56, 4) / (u32)sq[id].count; int nm = le(c + 2, 2) & 2; if (nm) memcpy(sq[id].name, c + 16, le(c + 14, 2)); if (sq[id].el != (nm ? 32u : 24u) || (nm && (!sq[sq[id].cq].on || sq[sq[id].cq].el != 24))) die("queue shape"); if (nm && !!(le(c + 2, 2) & 1) != (strstr(sq[id].name, "Host") || (!strstr(sq[id].name, "Firm") && !strstr(sq[id].name, "-8")))) die("queue direction"); }
         else if (op == 0x40) while (sq[id].head != sq[id].tail) complete_(id, 2, 0); else if (op == 0x30) { if (id < 2 || !sq[id].on) die("removed nothing"); sq[id].on = 0; } else die("engine command");
         complete_(1, 0, 0);
@@ -108,8 +111,8 @@ static void dmw(u32 a, u32 v) {
         if (!strcmp(sq[q].name, "VHC1HostCommands")) vhost(m); else if (!strcmp(sq[q].name, "VHC1HostAsynchronousEvents")) { int i = epi((int)le(m + 4, 1), (int)m[5]); if (le(m, 2) != 0x1000 || i < 0) die("transfer request"); ue[i].hostreq = le(m + 8, 4); } }
     if (!deep) { deep = 1; usb(); deep = 0; }
 }
-static int leaves; static int t2take(Sb *o) { (void)o; apple = 0; stale = leaves; return 1; }
-static void t2give(void) { apple = 1; if (stale || asleep) die("Apple's driver finds the T2 full of old queues"); for (int i = 2; i < 256; i++) if (sq[i].on) die("a queue was left behind"); memset(sq, 0, sizeof sq); memset(pw, 0, sizeof pw); memset(en, 0, sizeof en); memset(ad, 0, sizeof ad); memset(cf, 0, sizeof cf); nue = 0; nbox = 0; ready = ansn = 0; }
+static int t2take(Sb *o) { (void)o; apple = 0; if (leaves) for (int i = 40; i < 51; i++) held[i] = 1; return 1; }
+static void t2give(void) { apple = 1;  for (int i = 2; i < 256; i++) if (sq[i].on) die("a queue was left behind"); memset(sq, 0, sizeof sq); memset(pw, 0, sizeof pw); memset(en, 0, sizeof en); memset(ad, 0, sizeof ad); memset(cf, 0, sizeof cf); nue = 0; nbox = 0; ready = ansn = 0; }
 static u8 *t2mem(u32 n, u64 *d) { hmem = calloc(1, n); hsize = n; *d = HB; return hmem; }
 static struct Hc *find_t2(void) { return 0; }
 /* ---- the test */
@@ -122,7 +125,7 @@ int main(void) {
     setvbuf(stdout, 0, _IONBF, 0); Sb o = {0};
     for (int round = 0; round < 2; round++) {
         printf("== round %d\n", round + 1); drawn = bright = 0; memset(scr, 0, sizeof scr); tint = 0;
-        leaves = round; forgot = 0; tb_wake(&o); if (round) check("the T2 was full of Apple's queues: it forgot them", forgot == 1); check("wakes up", live && t2on); if (!live) return 1; check("lights up", bright == 1); check("every pixel is right", right()); check("in 8 pieces", drawn == 8); check("the camera stays off", !pw[2]); check("a refusal was survived", stalls > 0);
+        leaves = round; forgot = 0; tb_wake(&o); if (round) check("the T2 still had Apple's queues: they were closed", !holds() && !forgot); check("wakes up", live && t2on); if (!live) return 1; check("lights up", bright == 1); check("every pixel is right", right()); check("in 8 pieces", drawn == 8); check("the camera stays off", !pw[2]); check("a refusal was survived", stalls > 0);
         turn(); check("draws nothing when nothing changed", drawn == 8); tint = 9; turn(); check("only the changed piece", drawn == 9 && right());
         pressed_at = -1; finger(0x4000, 1); check("a touch in the middle", pressed_at > 498 && pressed_at < 506); pressed_at = -1; finger(0x4100, 1); check("holding isn't pressing again", pressed_at == -1); finger(0, 0); finger(0x7FFF, 1); check("the right end", pressed_at == 1003); finger(0, 0);
         key(0, 4); check("a", lastkey == 'a'); key(2, 4); check("shift a", lastkey == 'A'); key(0, 0x28); check("enter", lastkey == '\n'); key(0, 0x2C); check("space", lastkey == ' '); key(0, 0x2A); check("backspace", lastkey == 8); key(0, 0x38); check("slash", lastkey == '/'); key(0, 0x2D); check("minus", lastkey == '-'); key(0, 0x33); check("semicolon", lastkey == ';'); key(0, 0x34); check("quote", lastkey == '\''); key(2, 0x37); check("greater", lastkey == '>'); key(1, 6); check("ctrl c", lastkey == (K_CTRL | 'c')); key(0, 0x52); check("up", lastkey == K_UP); key(0, 0x27); check("0", lastkey == '0'); key(2, 0x1E); check("!", lastkey == '!');
@@ -138,7 +141,8 @@ int main(void) {
         check("waits 19 seconds", t2on); for (int i = 0; i < 30; i++) turn();
         check(!c ? "nothing answers: Apple's driver comes back" : c == 1 ? "only the keyboard: Apple's driver comes back" : "only the trackpad: Apple's driver comes back", apple && !t2on && !live);
     }
-    puts("== locked out?"); person = 0; boots = 0; for (int i = 0; i < 280; i++) turn(); check("gives you 28 seconds", !boots); check("the firmware watches too, in case Tandem hangs", dog == 60); for (int i = 0; i < 40; i++) turn(); check("nobody can type: starts again by itself", boots == 1); for (int i = 0; i < 400; i++) turn(); check("only once", boots == 1);
+    puts("== a T2 that refuses names whatever we do"); leaves = 2; tb_wake(&o); check("gives up and hands it back", apple && !t2on && !live); leaves = 0; memset(held, 0, sizeof held); person = 1; turn(); person = 0;
+    puts("== locked out?"); backat = ticks | 1; person = 0; boots = 0; for (int i = 0; i < 280; i++) turn(); check("gives you 28 seconds", !boots); check("the firmware watches too, in case Tandem hangs", dog == 60); for (int i = 0; i < 40; i++) turn(); check("nobody can type: starts again by itself", boots == 1); for (int i = 0; i < 400; i++) turn(); check("only once", boots == 1);
     memset(scr, 0, sizeof scr); tint = 0; tb_wake(&o); for (int i = 0; i < 260; i++) turn(); check("given back again", !t2on); person = 1; turn(); person = 0; for (int i = 0; i < 400; i++) turn(); check("a key was pressed: no restart", boots == 1); check("and the firmware stops watching", !dog);
     printf("%d failed\n", bad); return bad > 0;
 }
