@@ -18,10 +18,12 @@ static const Sh shs[5] = {
     {26, 0xF5F5F5, 200, 0x1D1D1F, 1, 1, 11, 0xE8E6E5, 0xF5F5F5, 0x3C3C3C, 0xFFFFFF, 0x007AFF, 0xB4B4B4, 1, 4},
     {0, 0, 0, 0, 3, 0, 8, 0xF3F3F3, 0xFAFAFA, 0x1B1B1B, 0xFFFFFF, 0x0067C0, 0xA8A8A8, 0, 3},
 };
-#define S (shs[style])
+static Sh cs = {28, 0x17141C, 215, 0xF4EFE8, 1, 1, 10, 0xF6F1EA, 0xEAE4DC, 0x2A2522, 0xFFFFFF, 0xD97757, 0xB9AFA4, 1, 0};      /* the style with the theme over it (theme.h) */
+#define S cs
+static int cl_x = -1, cl_y = -1;
+static void toggle_max(Win *w);
 
 int top_h(void) { return S.top; }
-int bot_h(void) { return S.dock == 1 ? 80 : S.dock == 2 ? 44 : S.dock == 3 ? 48 : 0; }
 u32 accent(void) { return me.acc ? accents[me.acc - 1] : S.acc; }
 
 static const u32 tpal[8] = {0xE6E1D8, 0xD97757, 0x8BD17C, 0x7AA2F7, 0xE5C07B, 0xF07178, 0x8A8F98, 0xFFFFFF};
@@ -38,6 +40,9 @@ static void textp(int x, int y, const char *s, u32 def) {
 
 /* ================================================================ windows */
 Win wins[MAXW];
+void set_wall(int n);
+#include "theme.h"
+int bot_h(void) { return S.dock == 1 ? tm.dsz + 32 : S.dock == 2 ? 44 : S.dock == 3 ? 48 : 0; }
 static int zo[MAXW], nz, nextid = 1, focus_id, opened;
 static int drag_id, drag_ox, drag_oy, rs_id, cap_id, mb_down, last_title_id;
 static u32 last_title_t, last_input;
@@ -297,7 +302,7 @@ static void draw_clawd_(int x, int y, int sc, int legs, int blink, int sad) {
 void draw_clawd(int x, int y, int sc, int legs, int blink, int sad) { int sv = night, pv = prop; night = prop = 0; draw_clawd_(x, y, sc, legs, blink, sad); night = sv; prop = pv; }
 
 /* ================================================================ Clawd companion */
-static int cl_x = -1, cl_y = -1, cl_vy, cl_tx, cl_state, cl_timer, cl_legs, cl_drag, cl_moved, cl_offx, cl_offy;
+static int cl_vy, cl_tx, cl_state, cl_timer, cl_legs, cl_drag, cl_moved, cl_offx, cl_offy;
 static u32 cl_last, cl_blink_until, cl_next_blink = 300, cl_say_until, cl_agent_said;
 static char cl_say[100];
 static struct { int x, y; u32 t; } hearts[6];
@@ -313,8 +318,8 @@ static const char *tips[] = {
     "Apps launch through launchd or tinit - your pick.",
 };
 static const char *petl[] = {"Hehe!", "\x03 \x03 \x03", "That tickles!", "Best day ever.", "More pets please."};
-#define CLW 48
-#define CLH 36
+#define CLW (12 * tm.csz)
+#define CLH (9 * tm.csz)
 static int clawd_ground(void) { return H - bot_h() - CLH - 2; }
 static int clawd_alive(void) { return clawd_on && proc_named("clawdd"); }
 int clawd_x(void) { return cl_x; }
@@ -407,7 +412,7 @@ static void draw_clawd_layer(void) {
     if (sh > 0) rrecta(cl_x + 4, g + CLH - 3, CLW - 8, 6, 3, 0x000000, sh);
     int bob = cl_state == 1 ? (cl_legs ? 0 : 2) : 0;
     int sleep = cl_state == 2;
-    draw_clawd(cl_x, cl_y + bob, 4, cl_legs, sleep || ticks < cl_blink_until, 0);
+    draw_clawd(cl_x, cl_y + bob, tm.csz, cl_legs, sleep || ticks < cl_blink_until, 0);
     for (int i = 0; i < 6; i++)
         if (hearts[i].t > ticks) {
             int age = 80 - (int)(hearts[i].t - ticks);
@@ -450,6 +455,7 @@ static void clock_str(char *b, int n, int with_day) {
     rtc_time(&h, &m, &s);
     rtc_date(&y, &mo, &d);
     if (mo < 1 || mo > 12) mo = 1;
+    if (tm.h12) { char t[24]; fmt(t, sizeof t, "%d:%02d %s", h % 12 ? h % 12 : 12, m, h < 12 ? "am" : "pm"); if (with_day) fmt(b, n, "%s %s %d  %s", dn[weekday(y, mo, d)], mn[mo - 1], d, t); else scpy(b, t, n); return; }
     if (with_day) fmt(b, n, "%s %s %d  %02d:%02d", dn[weekday(y, mo, d)], mn[mo - 1], d, h, m);
     else fmt(b, n, "%02d:%02d", h, m);
 }
@@ -489,7 +495,7 @@ static void draw_topbar(void) {
     if (!S.top) return;
     int th = S.top, ty = (th - 16) / 2;
     u32 tx = S.toptx;
-    glass(0, 0, W, th, 0, style == 3 ? 0xF7F5F9 : S.topc, style == 1 ? 215 : 120); prop = 1;
+    glass(0, 0, W, th, 0, style == 3 && !theme_get("bar-color")[0] ? 0xF7F5F9 : S.topc, tm.bglass >= 0 ? tm.bglass : style == 1 ? 215 : 120); prop = 1;
     char clk[40];
     clock_str(clk, sizeof clk, 1);
     if (style == 1) {
@@ -513,13 +519,14 @@ static void draw_topbar(void) {
 typedef struct { int kind, app, x, y, w, h; } DI;
 static DI di[MAXAPPS + 2];
 static int ndi, dkx, dky, dkw, dkh;
-static int pinned(int a) { static const char *const P[] = {"terminal", "files", "web", "notes", "settings", "linux", "hollow"}; for (int i = 0; i < 7; i++) if (!scmp(apps[a].key, P[i])) return 1; return !apps[a].prog && apps[a].ext && disk_live() && 0; }
+static int pinned(int a) { static const char *const P[] = {"terminal", "files", "web", "notes", "settings", "linux", "hollow"}; if (tm.pins[0]) { const char *q = tm.pins; char t[24]; while (*q) { int k = 0; while (*q && *q != ',' && *q != ' ') { if (k < 23) t[k++] = *q; q++; } t[k] = 0; while (*q == ',' || *q == ' ') q++; if (k && sieq(t, apps[a].key)) return 1; } return 0; }
+    for (int i = 0; i < 7; i++) if (!scmp(apps[a].key, P[i])) return 1; return !apps[a].prog && apps[a].ext && disk_live() && 0; }
 static int dlist[MAXAPPS], nd;
 static void dock_layout(void) {
     ndi = nd = 0;
     for (int k = 0; k < 2; k++) for (int a = 0; a < napps; a++) if (pinned(a) == !k && (!k || app_running(a))) dlist[nd++] = a;
     if (S.dock == 1) {
-        int isz = 48, gap = 10, n = nd + 1;
+        int isz = tm.dsz, gap = 10, n = nd + 1;
         while (isz > 20 && n * isz + (n - 1) * gap + 54 > W) { isz -= 2; gap = isz < 40 ? 6 : 8; }      /* many apps or a small screen */
         dkw = n * isz + (n - 1) * gap + 24 + 14;
         dkh = isz + 20;
@@ -549,16 +556,16 @@ static void dock_layout(void) {
 static void draw_dock(void) {
     if (!S.dock) return;
     dock_layout();
-    int dark = (style != 3 && style != 4) || me.dark; prop = 1;
+    int dark = tm.dark >= 0 ? tm.dark : tm.dark == -1 ? me.dark : (style != 3 && style != 4) || me.dark; prop = 1;
     if (S.dock == 1) {
-        shadow(dkx, dky, dkw, dkh, 22, 34); glass(dkx, dky, dkw, dkh, 22, dark ? 0x1E1A26 : 0xF7F5F9, dark ? 130 : 120);
+        shadow(dkx, dky, dkw, dkh, 22, 34); glass(dkx, dky, dkw, dkh, 22, tm.dcol != 0xFFFFFFFF ? tm.dcol : dark ? 0x1E1A26 : 0xF7F5F9, tm.dglass >= 0 ? tm.dglass : dark ? 130 : 120);
         int sx = di[0].x + di[0].w + 11;
         rect(sx, dky + 14, 1, dkh - 28, dark ? 0x55505C : 0xBBBBBB);
     } else if (S.dock == 2) {
-        glass(0, dky, W, dkh, 0, 0x1F2329, 205);
+        glass(0, dky, W, dkh, 0, tm.dcol != 0xFFFFFFFF ? tm.dcol : 0x1F2329, tm.dglass >= 0 ? tm.dglass : 205);
         hline(0, dky, W, 0x3B4048);
     } else {
-        glass(0, dky, W, dkh, 0, me.dark ? 0x201F24 : 0xF1F0F3, 185);
+        glass(0, dky, W, dkh, 0, tm.dcol != 0xFFFFFFFF ? tm.dcol : me.dark ? 0x201F24 : 0xF1F0F3, tm.dglass >= 0 ? tm.dglass : 185);
         hline(0, dky, W, me.dark ? 0x3A393F : 0xD6D4DA);
     }
     int hov_i = -1;
@@ -726,6 +733,7 @@ static const DIc dicons[] = {
 };
 #define NDI ((int)(sizeof dicons / sizeof dicons[0]) - (!disk_live() || app_find("install") < 0))
 static void draw_desk_icons(void) {
+    if (!tm.icons) return;
     prop = 1;
     for (int i = 0; i < NDI; i++) {
         int x = 16, y = top_h() + 16 + i * 96;
@@ -740,6 +748,7 @@ static void draw_desk_icons(void) {
     prop = 0;
 }
 static int desk_icon_click(void) {
+    if (!tm.icons) return 0;
     for (int i = 0; i < NDI; i++) {
         int x = 16, y = top_h() + 16 + i * 96;
         if (mx >= x && mx < x + 84 && my >= y && my < y + 84) { win_open(app_find(dicons[i].app), dicons[i].arg); return 1; }
@@ -783,7 +792,7 @@ static int tb_hit(Win *w, int x, int y) {
         }
         return 0;
     }
-    if (style == 1) {
+    if (tm.btn < 0 ? style == 1 : tm.btn == 2) {
         int dx = x - (w->x + w->w - 20), dy = y - (w->y + 15);
         return dx * dx + dy * dy <= 144 ? 1 : 0;
     }
@@ -811,12 +820,12 @@ static void corners(Win *w, int r, int restore) {
 static int inlist(const char *k, const char *const *l) { for (; *l; l++) if (!scmp(k, *l)) return 1; return 0; }
 static void draw_win(Win *w, int act) {
     static const char *const ui[] = {"files", "settings", "agent", "about", "guard", "install", "activity", 0}, *const plain[] = {"terminal", "linux", "sketch", "touchbar", 0};
-    int age = (int)(ticks - w->born), glide = age < 14 && !w->max ? (14 - age) * (14 - age) / 9 : 0, own = w->app < napps && !apps[w->app].ext && !apps[w->app].prog;
+    int age = (int)(ticks - w->born), glide = tm.glide && age < 14 && !w->max ? (14 - age) * (14 - age) / 9 : 0, own = w->app < napps && !apps[w->app].ext && !apps[w->app].prog;
     if (glide) redraw = 1;
     w->y += glide; night = me.dark; prop = 1;
     int r = w->max ? 0 : S.rad + (S.rad > 6 ? 2 : 0), x = w->x, y = w->y, ww = w->w, hh = w->h;
     if (r > 16) r = 16;
-    shadow(x, y, ww, hh, r, act ? 46 : 26);
+    if (tm.shadow) shadow(x, y, ww, hh, r, act ? tm.shadow : tm.shadow * 26 / 46);
     corners(w, r, 0);
     rrect(x, y, ww, hh, r, act ? mix(0, S.frm, 30) : S.frm);
     u32 tc = act ? S.tact : S.tin;
@@ -841,7 +850,7 @@ static void draw_win(Win *w, int act) {
             }
         }
         textb(x + ww / 2 - textbw(w->title) / 2, y + 7, w->title, ttx);
-    } else if (style == 1) {
+    } else if (tm.btn < 0 ? style == 1 : tm.btn == 2) {
         int hv = tb_hit(w, mx, my) == 1;
         circ(x + ww - 20, y + 15, 11, hv ? 0xCFCDC9 : 0xDEDDDA, 255);
         line(x + ww - 24, y + 11, x + ww - 16, y + 19, 0x2E3436);
@@ -976,7 +985,8 @@ static void draw_cursor(void) {
 void set_wall(int n) { wallp = ((n % 5) + 5) % 5; wall_render(wallp); redraw = 1; }
 void set_style(int s) {
     style = ((s % 5) + 5) % 5;
-    set_wall(S.wall);
+    if (theme_get("style")[0]) theme_set("style", style_names[style]);
+    theme_apply(); set_wall(theme_get("wallpaper")[0] ? katoi(theme_get("wallpaper")) : S.wall);
     for (int i = 0; i < MAXW; i++) if (wins[i].used && wins[i].max) { wins[i].max = 0; toggle_max(&wins[i]); }
     char b[64];
     fmt(b, sizeof b, "Ta-da! %s style.", style_names[style]);

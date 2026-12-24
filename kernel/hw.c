@@ -359,6 +359,9 @@ void linux_stop(void) {}
 int linux_tick(void) { return 0; }
 void linux_attach(void (*o)(void *, const char *, int), void *c) { (void)o; (void)c; }
 void linux_type(int k) { (void)k; }
+int cores(void) { return 1; }
+void cores_init(void) {}
+void cpu_cmd(void (*out)(const char *)) { out("Needs the UEFI version of Tandem.\n"); }
 /* no Guard here, so no root either (see cmd_root) */
 int guard_locked(int n) { (void)n; return 0; }
 int guard_new(const char *prog, int parent, const char *name) { (void)prog; (void)parent; (void)name; return 0; }

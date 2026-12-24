@@ -244,16 +244,36 @@ int quick_click(void) {                                                      /* 
 }
 
 /* ================================================================ Settings */
-static int pane; static const char *const pn[] = {"Appearance", "Desktop", "Network", "Agents", "Security", "Updates", "About"}, *const pk[] = {"appearance", "desktop", "network", "agents", "security", "updates", "about"};
+static int pane; static const char *const pn[] = {"Appearance", "Desktop", "Network", "Agents", "Security", "Updates", "About", "Customize"}, *const pk[] = {"appearance", "desktop", "network", "agents", "security", "updates", "about", "customize"};
 static void sw(Win *w, int ox, int oy, int x, int y, int on, int id) { rrect(ox + x, oy + y, 46, 26, 13, on ? accent() : 0xC9C4CE); night = 0; circ(ox + x + (on ? 33 : 13), oy + y + 13, 9, 0xFFFFFF, 255); night = me.dark; addhit(w, x - 6, y - 6, 58, 38, id); }
 static void row(int ox, int y, int cw, const char *t, const char *s) { textb(ox + 220, y, t, 0x241F2B); if (s) text(ox + 220, y + 21, s, 0x6A6372); hline(ox + 220, y + 48, cw - 244, 0xE3DEE7); }
-void settings_open(Win *w, const char *arg) { (void)w; if (arg) for (int i = 0; i < 7; i++) if (sieq(arg, pk[i])) pane = i; }
+/* everything a theme can change with a click; the rest is in theme.txt */
+static const struct { const char *k, *t; int d, step, lo, hi; const char *w; } cu[] = {{"corners", "Round corners", 10, 2, 0, 16, 0}, {"dock-size", "Dock size", 48, 4, 24, 80, 0}, {"bar-height", "Top bar height", 28, 2, 20, 60, 0}, {"shadow", "Shadows", 46, 10, 0, 120, 0}, {"clawd-size", "Clawd's size", 4, 1, 2, 9, 0},
+    {"dock", "Dock", 0, 0, 0, 0, "dock panel taskbar off"}, {"buttons", "Window buttons", 0, 0, 0, 0, "left right single"}, {"font", "Letters", 0, 0, 0, 0, "smooth mono"}};
+static void nothing(const char *s) { (void)s; }
+static void custom_draw(Win *w, int ox, int oy, int cw, int y) {
+    int X = ox + 220; char b[40]; static const char *const t[5] = {"Neon", "Paper", "Retro", "Minimal", "Giant"};
+    for (int i = 0; i < 5; i++) { int bw = textw(t[i]) + 28; button(w, ox, oy, X - ox, y - oy, bw, t[i], 75 + i, 0); X += bw + 8; } y += 46; X = ox + 220;
+    for (int i = 0; i < 8; i++) {
+        const char *v = theme_get(cu[i].k); text(X, y + 6, cu[i].t, 0x241F2B); int R = cw - 24;
+        if (cu[i].w) { if (v[0]) scpy(b, v, sizeof b); else scpy(b, "as the style", sizeof b); button(w, ox, oy, R - 150, y - oy, 150, b, 200 + i * 2, v[0] != 0); }
+        else { fmt(b, sizeof b, "%d", v[0] ? katoi(v) : cu[i].d); button(w, ox, oy, R - 150, y - oy, 40, "-", 200 + i * 2, 0); text(ox + R - 75 - textw(b) / 2, y + 6, b, 0x241F2B); button(w, ox, oy, R - 40, y - oy, 40, "+", 201 + i * 2, 0); }
+        y += 36;
+    }
+    y += 8; button(w, ox, oy, 220, y - oy, 160, "Edit theme.txt", 74, 0); button(w, ox, oy, 390, y - oy, 130, "Reset all", 73, 0);
+}
+static void custom_click(int n) {
+    int i = n / 2; char b[24]; if (i > 7) return; const char *v = theme_get(cu[i].k);
+    if (cu[i].w) { char l[4][12]; int k = 0, c = 0, at = -1; for (const char *p = cu[i].w; k < 4; p++) { if (*p && *p != ' ') { l[k][c++] = *p; continue; } l[k][c] = 0; if (sieq(l[k], v)) at = k; k++; c = 0; if (!*p) break; } theme_set(cu[i].k, at + 1 >= k ? "" : l[at + 1]); return; }
+    int q = (v[0] ? katoi(v) : cu[i].d) + (n & 1 ? cu[i].step : -cu[i].step); if (q < cu[i].lo) q = cu[i].lo; if (q > cu[i].hi) q = cu[i].hi; fmt(b, sizeof b, "%d", q); theme_set(cu[i].k, b);
+}
+void settings_open(Win *w, const char *arg) { (void)w; if (arg) for (int i = 0; i < 8; i++) if (sieq(arg, pk[i])) pane = i; }
 void settings_draw(Win *w, int ox, int oy, int cw, int ch) {
     char b[120], ip[16], u[80]; int X = ox + 220, y = oy + 22;
     rect(ox, oy, 196, ch, 0xF1EDF4); rect(ox + 196, oy, cw - 196, ch, 0xFFFFFF);
     night = 0; circ(ox + 40, oy + 42, 20, accent(), 255); char ini[2] = {me.name[0] ? me.name[0] : 'T', 0}; head(ox + 40 - headw(ini) / 2, oy + 28, ini, 0xFFFFFF); night = me.dark;
     textb(ox + 72, oy + 26, me.name[0] ? me.name : "Tandem", 0x241F2B); text(ox + 72, oy + 44, TANDEM_VERSION, 0x6A6372);
-    for (int i = 0; i < 7; i++) { int Y = oy + 84 + i * 40, h = hot(ox + 10, Y, 176, 34); if (pane == i) rrect(ox + 10, Y, 176, 34, 8, accent()); else if (h) rrect(ox + 10, Y, 176, 34, 8, 0xE2DCE6); if (pane == i) textb(ox + 24, Y + 9, pn[i], 0xFFFFFF); else text(ox + 24, Y + 9, pn[i], 0x241F2B); addhit(w, 10, Y - oy, 176, 34, 100 + i); }
+    for (int i = 0; i < 8; i++) { int Y = oy + 84 + i * 40, h = hot(ox + 10, Y, 176, 34); if (pane == i) rrect(ox + 10, Y, 176, 34, 8, accent()); else if (h) rrect(ox + 10, Y, 176, 34, 8, 0xE2DCE6); if (pane == i) textb(ox + 24, Y + 9, pn[i], 0xFFFFFF); else text(ox + 24, Y + 9, pn[i], 0x241F2B); addhit(w, 10, Y - oy, 176, 34, 100 + i); }
     head(X, y, pn[pane], 0x241F2B); y += 48;
     if (pane == 0) {
         textb(X, y, "Style", 0x6A6372); y += 24;
@@ -283,6 +303,8 @@ void settings_draw(Win *w, int ox, int oy, int cw, int ch) {
         upd_describe(b, sizeof b); row(ox, y, cw, "This version", b); button(w, ox, oy, cw - 134, y - oy + 6, 110, upd_label(), 60, upd_ready()); y += 66;
         row(ox, y, cw, "Check every day", "Asks GitHub whether there is something new"); sw(w, ox, oy, cw - 74, y - oy + 6, upd_auto, 61); y += 66;
         if (wifi_built()) { text(X, y, "This Tandem has Wi-Fi files from your own Mac. An update from here", 0xB3261E); text(X, y + 20, "would remove them. Update the stick on your other computer instead.", 0xB3261E); }
+    } else if (pane == 7) {
+        custom_draw(w, ox, oy, cw, y);
     } else {
         fmt(b, sizeof b, "%s, %s", TANDEM_VERSION, TANDEM_ARCH); row(ox, y, cw, "Tandem OS", b); y += 66; row(ox, y, cw, "Processor", cpu_brand); y += 66; fmt(b, sizeof b, "%u MB", mem_total >> 20); row(ox, y, cw, "Memory", b); y += 66; fmt(b, sizeof b, "%d x %d", W, H); row(ox, y, cw, "Screen", b); y += 66;
         text(X, y, "Free and open source: github.com/tandemos", 0x6A6372);
@@ -290,7 +312,11 @@ void settings_draw(Win *w, int ox, int oy, int cw, int ch) {
 }
 void settings_click(Win *w, int x, int y) {
     int id = hitat(w, x, y); char u[80];
-    if (id >= 100 && id < 107) pane = id - 100;
+    if (id >= 100 && id < 108) pane = id - 100;
+    else if (id >= 200 && id < 240) custom_click(id - 200);
+    else if (id == 73) theme_reset();
+    else if (id == 74) { if (!theme_get("corners")[0]) theme_set("corners", "10"); win_open(app_find("notes"), "/Users/clawd/theme.txt"); }
+    else if (id >= 75 && id < 80) { static const char *const t[5] = {"neon", "paper", "retro", "minimal", "giant"}; char *a[3] = {"theme", "use", (char *)t[id - 75]}; theme_cmd(3, a, nothing); }
     else if (id >= 10 && id < 15) set_style(id - 10);
     else if (id >= 20 && id < 25) set_wall(id - 20);
     else if (id == 70 || id == 71) { me.dark = id - 70; me_save(); }

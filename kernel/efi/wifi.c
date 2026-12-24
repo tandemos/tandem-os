@@ -109,7 +109,7 @@ static void bw(u32 a, u32 v) { a = win(a); w32(a, v); }
 static int find(u16 id, int nth) { for (int i = 0; i < ncore; i++) if (core[i].id == id && !nth--) return i; return -1; }
 enum { CC = 0x800, D11 = 0x812, CR4 = 0x83E, PCIE2 = 0x83C, IOCTL = 0x408, RESET = 0x800 };
 
-static int cores(void) {                                                     /* the chip's own list of its parts */
+static int chipcores(void) {                                                     /* the chip's own list of its parts */
     u32 e = br(ccbase + 0xFC), end = e + 4096;
     ncore = 0;
     while (e < end) {
@@ -190,7 +190,7 @@ static int identify(void) {
     if (chip != 0x4364) return fail("chip %x revision %u isn't supported yet, only 4364", chip, chiprev);
     if ((v >> 28) != 1) return fail("the chip's bus is a kind we don't know (%x)", v);
     ram = 0x160000;
-    if (!cores()) return 0;
+    if (!chipcores()) return 0;
     if (find(CR4, 0) < 0 || find(PCIE2, 0) < 0 || find(D11, 0) < 0) return fail("the chip misses a part we need (%d found)", ncore);
     pcie_rev = core[find(PCIE2, 0)].rev;
     bell0 = pcie_rev >= 64 ? 0xA20 : 0x140; bell1 = bell0 + 4;

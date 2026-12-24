@@ -559,6 +559,8 @@ static void run_line(char *line) {
     }
     else if (!scmp(c, "guard")) guard_cmd(ac, av, osb || agent_input, out);
     else if (!scmp(c, "fps")) fps_cmd(out);
+    else if (!scmp(c, "cpu")) cpu_cmd(out);
+    else if (!scmp(c, "theme")) theme_cmd(ac, av, out);
     else if (!scmp(c, "linux")) cmd_linux(ac, av);
     else if (!scmp(c, "poj")) cmd_poj(ac, av, argrest);
     else if (!scmp(c, "gpu")) { Sb s = {0}; gpu_describe(&s); if (s.b) out(s.b); kfree(s.b); }
@@ -820,6 +822,7 @@ static void notes_save(Win *w) {
     if (f > 0) fs_set(f, n->buf, n->len);
     n->dirty = 0;
     toast("Saved", n->path);
+    if (!scmp(n->path, "/Users/clawd/theme.txt")) theme_load();
 }
 static void notes_draw(Win *w, int ox, int oy, int cw, int ch) {
     Nt *n = w->st;

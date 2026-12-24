@@ -301,6 +301,9 @@ void gpu_describe(Sb *o);
 int linux_have(void); int linux_state(void); const char *linux_ver(void); const char *linux_start(void); void linux_stop(void); int linux_tick(void);
 void linux_attach(void (*out)(void *, const char *, int), void *ctx); void linux_type(int k); void linux_register(void);
 u8 *drive_file(const char *path, u32 *len, u32 max);  /* a file from the drive Tandem started from; max 0: only whether it is there */
+int cores(void); void cores_init(void); void spread(int n, void (*fn)(void *, int), void *arg);      /* the other processor cores (efi/cores.c) */
+void cpu_cmd(void (*out)(const char *));
+void theme_load(void); int theme_set(const char *k, const char *v); const char *theme_get(const char *k); void theme_cmd(int ac, char **av, void (*out)(const char *)); void theme_reset(void);
 void fps_cmd(void (*out)(const char *));                /* the fps command */
 void tapp_cmd(int file, void (*out)(const char *));      /* the install command */
 int tapp_install(const u8 *pkg, u32 len, const char *origin);

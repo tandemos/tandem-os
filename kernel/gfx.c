@@ -211,7 +211,7 @@ static void soft(int x, int y, const u8 *g, int w, int h, u32 c) {
 static int bold;
 /* The interface has a font with letters of different widths; programs and the Terminal keep the one where all are equally wide. */
 typedef struct { u8 up, h, sub; const u16 *adv; const u8 *w; const u32 *off; const u8 *ink; } Face;
-int prop;                                                                    /* text() uses the interface font */
+int prop, monofont;                                                          /* text() uses the interface font; the theme wants typewriter letters everywhere */
 #if __SIZEOF_POINTER__ == 8
 #include "uifont.h"
 static int fwidth(const Face *f, const char *s) { int n = 0; for (; *s; s++) { if (*s == 1) { if (s[1]) s++; continue; } u8 c = (u8)*s; n += c >= 32 && c < 127 ? f->adv[c - 32] : 512; } return (n + 32) >> 6; }
@@ -238,8 +238,8 @@ int headw(const char *s) { return textw(s); }
 static void texts_(int x, int y, const char *s, u32 c, int sc);
 void texts(int x, int y, const char *s, u32 c, int sc) {
 #if __SIZEOF_POINTER__ == 8
-    if (prop && sc == 1) { fdraw(bold ? &f15b : &f15, x, y + 13, s, night ? inkc(c) : c); return; }
-    if (prop && sc == 2) { fdraw(&f22, x, y + 24, s, night ? inkc(c) : c); return; }
+    if (prop && !monofont && sc == 1) { fdraw(bold ? &f15b : &f15, x, y + 13, s, night ? inkc(c) : c); return; }
+    if (prop && !monofont && sc == 2) { fdraw(&f22, x, y + 24, s, night ? inkc(c) : c); return; }
 #endif
     { int nt = night; if (nt) c = inkc(c); night = 0; texts_(x, y, s, c, sc); night = nt; }
 }
@@ -281,13 +281,13 @@ void textn(int x, int y, const char *s, int n, u32 c) {
 }
 int textbw(const char *s) {
 #if __SIZEOF_POINTER__ == 8
-    if (prop) return fwidth(&f15b, s);
+    if (prop && !monofont) return fwidth(&f15b, s);
 #endif
     return textw(s);
 }
 int textw(const char *s) {
 #if __SIZEOF_POINTER__ == 8
-    if (prop) return fwidth(&f15, s);
+    if (prop && !monofont) return fwidth(&f15, s);
 #endif
     int n = 0;
     for (; *s; s++) { if (*s == 1) { if (s[1]) s++; continue; } n++; }
@@ -304,16 +304,7 @@ int isin(int a) {
 
 static u32 wseed;
 static u32 wr(void) { wseed = wseed * 1103515245 + 12345; return (wseed >> 8) & 0xFFFFFF; }
-static void hill(int base, int amp, int freq, int ph, u32 c, u32 c2) {
-    for (int x = 0; x < W; x++) {
-        int a = (x * 256 * freq / W + ph) & 255;
-        int y = base - isin(a) * amp / 1024 - isin((a * 2 + ph * 3) & 255) * amp / 3072;
-        if (y < 0) y = 0;
-        if (c2) grad(x, y, 1, H - y, c, c2); else rect(x, y, 1, H - y, c);
-        rect(x, y, 1, 2, mix(0xFFFFFF, c, 40));
-    }
-}
-/* like hill, with fine steps, a soft edge, and mist rising from below */
+/* hills with fine steps, a soft edge, and mist rising from below */
 static int fsin(int a) { a &= 65535; int x = a & 32767, v = (int)((u32)x * (u32)(32768 - x) >> 18); return a & 32768 ? -v : v; }      /* 0..65535 is a whole turn, -1024..1024 */
 static void ridge(int base, int amp, int freq, int ph, u32 top, u32 low) {
     for (int x = 0; x < W; x++) {
@@ -325,6 +316,7 @@ static void ridge(int base, int amp, int freq, int ph, u32 top, u32 low) {
         if (y + 1 < H) grad(x, y + 1, 1, H - y - 1, top, low);
     }
 }
+static void hill(int base, int amp, int freq, int ph, u32 c, u32 low) { ridge(base, amp, freq, ph, c, low ? low : mix(0xFFFFFF, c, 26)); }
 static void cloud(int x, int y, int s) {
     circ(x, y, s, 0xFFFFFF, 210);
     circ(x + s, y - s / 2, s * 5 / 4, 0xFFFFFF, 210);

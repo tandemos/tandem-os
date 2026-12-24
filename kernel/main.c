@@ -5,6 +5,7 @@ void tandem_main(void) {
     klog("Tandem OS kernel " TANDEM_VERSION " \"Clawd\" on %s - %s", plat_name(), cpu_brand);
     fs_init();
     gui_register();
+    boot_step("processor cores", cores_init);
     boot_step("apps and programs", plat_load_apps);
     web_register();
     guard_register();
@@ -30,6 +31,7 @@ void tandem_main(void) {
     ui_init();
     disk_settings();
     me_load();
+    theme_load();
     if (!me.done && sizeof(void *) == 8) setup_start();
     {
         char ev[200];

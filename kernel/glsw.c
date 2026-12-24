@@ -647,6 +647,7 @@ typedef struct {
     int x0, y0, x1, y1;            /* clip box */
     int nf;
     int span;                      /* the fast lane applies to this draw */
+    u8 *bin; int nbin, bincap, stride; long long area;        /* triangles waiting to be drawn, three corners each */
     int fastv, vuv, vcol;          /* the usual vertex shader, run natively: where uv and color go */
     float m[16]; const Attr *at[3]; const Buffer *vb[3];
 } Draw;
@@ -1113,6 +1114,32 @@ static void raster_tri(Draw *d, const SVert *a, const SVert *b, const SVert *c) 
     }
 }
 
+/* ---- several cores: the triangles of a draw call are collected, then the picture is cut into strips and every core draws all triangles in its strips,
+ * in the same order. No two cores ever touch the same pixel, so the picture is the same as with one. */
+int cores(void); void spread(int n, void (*fn)(void *, int), void *arg);
+typedef struct { Draw *d; int y0, h, n; float *mem; u32 slots; } Strips;
+static void strip(void *x, int i) {
+    Strips *s = x; Draw d = *s->d; int a = s->y0 + (int)((long long)s->h * i / s->n), b = s->y0 + (int)((long long)s->h * (i + 1) / s->n);
+    d.bin = 0; d.y0 = a; d.y1 = b; if (s->mem) d.fmem = s->mem + (u32)i * s->slots;
+    for (int k = 0; k < s->d->nbin; k++) { const u8 *q = s->d->bin + k * 3 * s->d->stride; const SVert *A = (const SVert *)q, *B = (const SVert *)(q + s->d->stride), *C = (const SVert *)(q + 2 * s->d->stride);
+        if ((A->y < a && B->y < a && C->y < a) || (A->y > b && B->y > b && C->y > b)) continue;
+        raster_tri(&d, A, B, C); }
+}
+static void flush_bin(Draw *d) {
+    if (!d->bin || !d->nbin) return;
+    int n = cores(), h = d->y1 - d->y0; Strips s = {d, d->y0, h, 1, 0, 0};
+    if (n > 1 && d->area > 12000 && h >= 16) { s.n = n * 3; if (s.n > h / 4) s.n = h / 4; if (s.n > 48) s.n = 48; }
+    if (s.n > 1 && !d->span) { s.slots = (d->p->fs->nslots + 31) & ~15u; s.mem = kmalloc((u32)s.n * s.slots * 4); if (!s.mem) s.n = 1; }
+#ifdef QUADBENCH
+    extern u64 glsw_px, glsw_flush[4]; u64 t0 = plat_ns(); glsw_flush[s.n > 1]++; glsw_flush[2] += (u64)d->nbin;
+#endif
+    if (s.n > 1) spread(s.n, strip, &s); else strip(&s, 0);
+#ifdef QUADBENCH
+    glsw_px += plat_ns() - t0; if (s.n < 2) glsw_flush[3] += plat_ns() - t0;
+#endif
+    kfree(s.mem); d->nbin = 0; d->area = 0;
+}
+
 /* Cut the polygon in[] at one plane: 0 is the near plane (z >= -w), 1 is "in front of the eye" (w > 0). */
 static float side(const Vert *v, int plane) { return plane ? v->pos[3] - 1e-6f : v->pos[2] + v->pos[3]; }
 static int cut(Draw *d, const Vert *const *in, int n, int plane, Vert *out) {
@@ -1146,10 +1173,22 @@ static void draw_tri(Draw *d, const Vert *a, const Vert *b, const Vert *c) {
     if (n < 3) return;
     SVert s[8];
     for (int i = 0; i < n; i++) { to_screen(d, in[i], &s[i]); if (!(s[i].iw > 0)) return; }
-    for (int i = 1; i + 1 < n; i++) raster_tri(d, &s[0], &s[i], &s[i + 1]);
+    for (int i = 1; i + 1 < n; i++) {
+        if (!d->bin) { raster_tri(d, &s[0], &s[i], &s[i + 1]); continue; }
+        /* thrown away here already if nothing of it can be seen */
+        const SVert *A = &s[0], *B = &s[i], *C = &s[i + 1]; GLCtx *g = d->g; float ar = (B->x - A->x) * (C->y - A->y) - (C->x - A->x) * (B->y - A->y); if (ar == 0 || ar != ar) continue;
+        int front = g->frontface == GL_CCW ? ar > 0 : ar < 0; if (g->cull && (g->cullface == GL_FRONT_AND_BACK || (g->cullface == GL_BACK) == !front)) continue;
+        float x0 = A->x, x1 = x0, y0 = A->y, y1 = y0; const SVert *q[2] = {B, C}; for (int k = 0; k < 2; k++) { if (q[k]->x < x0) x0 = q[k]->x; if (q[k]->x > x1) x1 = q[k]->x; if (q[k]->y < y0) y0 = q[k]->y; if (q[k]->y > y1) y1 = q[k]->y; }
+        if (x1 < d->x0 || y1 < d->y0 || x0 > d->x1 || y0 > d->y1) continue;
+        if (x0 < d->x0) x0 = d->x0; if (y0 < d->y0) y0 = d->y0; if (x1 > d->x1) x1 = d->x1; if (y1 > d->y1) y1 = d->y1; float seen = (x1 - x0) * (y1 - y0) / 2, half = (ar < 0 ? -ar : ar) / 2; d->area += (long long)(half < seen ? half : seen) + 16;
+        if (d->nbin == d->bincap) flush_bin(d);
+        const SVert *v3[3] = {A, B, C}; for (int k = 0; k < 3; k++) { SVert *o = (SVert *)(d->bin + (d->nbin * 3 + k) * d->stride); o->x = v3[k]->x; o->y = v3[k]->y; o->z = v3[k]->z; o->iw = v3[k]->iw; for (int m = 0; m < d->nf; m++) o->v[m] = v3[k]->v[m]; }
+        d->nbin++;
+    }
 }
 
 static void draw_line(Draw *d, const Vert *a, const Vert *b) {
+    flush_bin(d);
     if (a->pos[3] <= 1e-6f || b->pos[3] <= 1e-6f) return;
     SVert s, e; to_screen(d, a, &s); to_screen(d, b, &e);
     float dx = e.x - s.x, dy = e.y - s.y, len = dx < 0 ? -dx : dx; float ady = dy < 0 ? -dy : dy; if (ady > len) len = ady;
@@ -1184,7 +1223,9 @@ static int setup(GLCtx *g, Draw *d) {
     d->span = span_ok(d); setup_vertex(d);
     d->vmem = kmalloc((p->vs->nslots + 16) * 4);
     d->fmem = kmalloc((p->fs->nslots + 16) * 4);
+    d->stride = 16 + d->nf * 4; d->bincap = 1024; d->nbin = 0; d->area = 0; d->bin = cores() > 1 ? kmalloc((u32)(d->bincap * 3 * d->stride)) : 0;      /* without room, triangles are drawn at once */
     if (d->vmem && d->fmem) return 1;
+    kfree(d->bin);
     kfree(d->vmem); kfree(d->fmem); return 0;
 }
 
@@ -1202,7 +1243,7 @@ static void draw_common2(GLCtx *g, u32 mode, int count, const u8 *idx, u32 itype
     if (count <= 0 || !setup(g, &d)) return;
     Vert *cache = kmalloc(sizeof(Vert) * VC);
     u32 ckey[VC];
-    if (!cache) { kfree(d.vmem); kfree(d.fmem); return; }
+    if (!cache) { kfree(d.bin); kfree(d.vmem); kfree(d.fmem); return; }
     if (instances < 1) instances = 1;
     u64 stop = plat_ns() + 3000000000ull; late = stop;      /* nothing else in Tandem runs meanwhile, so one call may take 3 seconds at most */
     for (int inst = 0; inst < instances; inst++) {
@@ -1241,6 +1282,7 @@ static void draw_common2(GLCtx *g, u32 mode, int count, const u8 *idx, u32 itype
                 if (mode == GL_LINE_LOOP && i == count - 1 && count > 2) draw_line(&d, v, &first_v);
                 break;
             case GL_POINTS: {
+                flush_bin(&d);
                 if (v->pos[3] <= 1e-6f) break;
                 SVert s; to_screen(&d, v, &s);
                 int x = (int)ffloor(s.x), y = (int)ffloor(s.y);
@@ -1250,6 +1292,7 @@ static void draw_common2(GLCtx *g, u32 mode, int count, const u8 *idx, u32 itype
             }
         }
     }
+    flush_bin(&d); kfree(d.bin);
     kfree(cache); kfree(d.vmem); kfree(d.fmem);
 }
 

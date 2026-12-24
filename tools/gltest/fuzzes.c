@@ -1,5 +1,6 @@
 /* Throws nonsense at the OpenGL ES driver and the shader compiler: an app must not be able to hurt the kernel with them.
  *   cc -fsanitize=address,bounds -g -O1 -w -Ikernel -DTANDEM_VERSION='""' tools/gltest/fuzzes.c kernel/compat/kmath.c -o build/glesfuzz && build/glesfuzz SEED SECONDS */
+int cores(void) { return 4; } void spread(int n, void (*fn)(void *, int), void *arg) { while (n--) fn(arg, n); }        /* strips in the wrong order, to find anything that depends on it */
 #include "../../kernel/glsl.c"
 #undef P
 #include "../../kernel/glsw.c"
