@@ -24,4 +24,4 @@ touch /tmp/tandem-on
 exec qemu-system-$A -name "Tandem OS" $ACC $B -smp "$C" -m "$M" $FW $S -vnc "127.0.0.1:0,websocket=127.0.0.1:5700$P" -display none -monitor none -serial none -parallel none \
   -drive if=none,id=d,format=raw,file=/data/disk.img -device nvme,serial=tandem,drive=d,bootindex=0 \
   -drive if=none,id=s,format=raw,file=/srv/tandem.iso,readonly=on,snapshot=off -device usb-storage,bus=x.0,drive=s,bootindex=1 \
-  -device usb-kbd,bus=x.0 -device usb-tablet,bus=x.0 -netdev user,id=n,hostfwd=tcp:0.0.0.0:4777-:4777 -device virtio-net-pci,netdev=n
+  -device usb-kbd,bus=x.0 -device usb-tablet,bus=x.0 -netdev user,id=n,hostfwd=tcp:127.0.0.1:4770-:4777 -device virtio-net-pci,netdev=n
