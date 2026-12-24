@@ -201,15 +201,8 @@ static int t2device(Sb *o, int p) {                                          /* 
 static void t2poll(void) { drain(); answers(); }
 static Hc t2hc = {0, 0, 0, 0, tControl, tBulk, tAsync, 0, 0, 0, 0, 0, 0};
 
-/* The T2 remembers queues from whoever drove it before: Apple's driver lets go without taking its own away, and then ours, with the same numbers, are
- * refused, and afterwards Apple's too. "Sleep, and forget" followed by "wake up" (what Linux sends around the Mac's sleep) empties it. 1: it's empty */
-static int t2forget(Sb *o) {
-    u64 a = 0, b = 0; int x = mail(0x14, 0, &a), y; ms(50); y = mail(0x15, 0, &b); ms(50);
-    if (o) sb_fmt(o, "  T2: asked to forget: %x %x%s\n", x ? (u32)(a >> 58) : 0, y ? (u32)(b >> 58) : 0, y && b >> 58 == 0x15 ? ", done" : "");
-    return y && b >> 58 == 0x15;
-}
 /* What a real MacBook Pro of 2019 said (24 December 2026): it takes our first two queues and an unnamed third, and refuses the first one with a name,
- * state 1, also after "forget". Linux sends the same thing and is accepted, but Linux comes when Apple's firmware is gone. So a queue with that name may
+ * state 1. Its sleep and wake messages (0x14, 0x15) change nothing: the first isn't even answered. Linux sends the same thing and is accepted, but Linux comes when Apple's firmware is gone. So a queue with that name may
  * still be there, from Apple's driver, under a number we don't know: close them all */
 static void t2sweep(Sb *o) {
     int gone = 0, silent = 0; sb_add(o, "  T2: old queues closed:");
@@ -222,14 +215,13 @@ static void t2probe(Sb *o) {                                                  /*
     for (u32 i = 0; c >= 0 && i < sizeof t / sizeof *t; i++) { int q = newq(t[i].n, 32, c); if (q < 0) break; int ok = cmdq(0x20, t[i].flags, q, &qs[q], t[i].name); sb_fmt(o, " %s %s%d,", t[i].what, fin[1].done ? "" : "silent ", fin[1].done ? fin[1].st : 0); if (ok) cmdq(0x30, 0, q, 0, 0); }
     sb_add(o, "\n");
 }
-static int fresh_;                                                            /* it was emptied: the first two queues have to be made again */
 /* ---------------------------------------------------------------- start and stop */
 static int t2fail(Sb *o, const char *s) { scpy(t2why, s, sizeof t2why); sb_fmt(o, "  T2: %s\n", s); return 0; }
 static int t2start(Sb *o) {
     static const char *const host[] = {"VHC1HostCommands", "VHC1HostSystemEvents", "VHC1HostIsochronousEvents", "VHC1HostInterruptEvents", "VHC1HostAsynchronousEvents"};
     static const char *const firm[] = {"VHC1FirmwareCommands", "VHC1FirmwareSystemEvents", "VHC1FirmwareIsochronousEvents", "VHC1FirmwareInterruptEvents", "VHC1FirmwareAsynchronousEvents"};
     u64 a = 0, d; u8 *cfg;
-    if (!(fresh_ ? regs_ok() : t2take(o))) return 0;                         /* Apple's driver lets go; registers mapped */
+    if (!t2take(o)) return 0;                                                /* Apple's driver lets go; registers mapped */
     if (!pool && !(pool = t2mem(POOL, &pooldev))) return t2fail(o, "no memory it can reach");
     memset(pool, 0, POOL); poolat = 0; nq = neps = ntodo = 0; memset(fev, 0, sizeof fev);
     mbr(0xC000); mbw(0xC008, 0xFFFFFFFCu); mbw(0xC000, 0xFFFFFFFFu); stampt = nanos();
@@ -237,7 +229,6 @@ static int t2start(Sb *o) {
     sb_fmt(o, "  T2: says hello, version %x\n", (u32)a);
     if (a >> 58 != 0xC || (u32)a != 0x20001) return t2fail(o, "it speaks another version");
     if (!(cfg = take(4096, &d))) return 0;
-    if (fresh_ && !t2forget(o)) sb_add(o, "  T2: it may not have forgotten\n");
     int c = newq(32, 24, 0xFFFF), s = newq(32, 64, 0);
     pu(cfg, 0, 2); pu(cfg + 2, 32, 2); pu(cfg + 8, qs[c].dev, 8); pu(cfg + 16, 32 * 24, 8); fence();
     if (!mail(8, d, &a) || a >> 58 != 0xB) return t2fail(o, "it refuses the first queue");
@@ -267,9 +258,8 @@ static int t2start(Sb *o) {
     return 1;
 }
 static void t2stop(void) {
-    int spoke = nq > 1;
-    if (nq > 2 && hcmd.m) { vcmd(4, 0, 0, 0, 2000); vcmd(2, 0, 0, 0, 2000); for (int i = nq - 1; i > 1; i--) cmdq(0x30, 0, i, 0, 0); }
-    if (regs_ok() && spoke) t2forget(0);                                     /* Apple's driver should find it empty */
+    if (nq > 2 && hcmd.m && t2on) { vcmd(4, 0, 0, 0, 2000); vcmd(2, 0, 0, 0, 2000); }
+    for (int i = nq - 1; i > 1; i--) if (!cmdq(0x30, 0, i, 0, 0) && !fin[1].done) break;       /* also after a failed start: Apple's driver mustn't find anything of ours */
     if (regs_ok()) { mbw(0xC008, 0xFFFFFFFEu); mbw(0xC000, 0xFFFFFFFFu); }
     t2on = 0; nq = neps = 0; memset(fev, 0, sizeof fev); memset(&hcmd, 0, sizeof hcmd);
     t2give(); plat_ptr_reset();                                                                /* Apple's driver, and with it the keyboard, comes back */

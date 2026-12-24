@@ -263,9 +263,7 @@ static void wake(void *x) {
     if (!io && !(io = tb_mem(IOSZ))) { sb_add(o, "No memory.\n"); return; }
     if (!t2on) {
         kbd = 0; bar.addr = light.addr = 0;
-        fresh_ = 0; int ok = t2start(o);
-        if (!ok && nq > 1) { sb_add(o, "  T2: once more, after it has forgotten the old queues\n"); fresh_ = 1; ok = t2start(o); fresh_ = 0; }
-        if (!ok) return;
+        if (!t2start(o)) return;
         plat_ptr_reset();                                                    /* Apple's trackpad driver is gone */
         hc = &t2hc;
         for (int i = 0; i < (int)sizeof order && !(kbd && bar.addr && light.addr); i++) {
