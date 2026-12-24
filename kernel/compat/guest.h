@@ -49,6 +49,7 @@ typedef struct Guest {
     u64 t0;                                              /* ms at start */
     u32 rseed;
     void *objc;
+    void *vk;                                            /* Vulkan (vulkan.c) */
     void *gl;                                            /* OpenGL contexts (glapi.c) */
     void *os_data, *ui;                                  /* per-OS state (win.c / mac.c), windows (gui.c) */
     void (*os_free)(struct Guest *);
@@ -141,6 +142,8 @@ int gs_err(Guest *g, int fd);
 int gs_edge(Guest *g, int fd, int wr, u32 *last);        /* something new since last time? */
 extern const Sym gl_syms[], wgl_syms[];                  /* glapi.c: OpenGL and GLU; the Windows side of it */
 void glapi_free(Guest *g);
+extern const Sym vk_syms[];                              /* vulkan.c */
+void vk_free(Guest *g);
 extern const Sym sock_syms[], msock_syms[], wsock_syms[];
 #define RET(v) return (u64)(v)
 #define A(i) ga(g, t, i)

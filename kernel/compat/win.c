@@ -458,7 +458,7 @@ F(GetConsoleCP) { UN; return 65001; }
 F(GetACP) { UN; return 65001; }
 
 /* ---------------------------------------------------------------- process, modules, environment */
-static const char *mods[] = {"kernel32", "kernelbase", "ntdll", "user32", "gdi32", "msvcrt", "ucrtbase", "advapi32", "shell32", "shlwapi", "ole32", "comctl32", "comdlg32", "winmm", "ws2_32", "mswsock", "iphlpapi", "dnsapi", "bcryptprimitives", "version", "vcruntime140", "vcruntime140_1", "userenv", "uxtheme", "imm32", "dwmapi", "opengl32", "glu32"};
+static const char *mods[] = {"kernel32", "kernelbase", "ntdll", "user32", "gdi32", "msvcrt", "ucrtbase", "advapi32", "shell32", "shlwapi", "ole32", "comctl32", "comdlg32", "winmm", "ws2_32", "mswsock", "iphlpapi", "dnsapi", "bcryptprimitives", "version", "vcruntime140", "vcruntime140_1", "userenv", "uxtheme", "imm32", "dwmapi", "opengl32", "glu32", "vulkan-1"};
 static u64 modh(const char *s) {
     char b[64];
     for (const char *p = s; *p; p++) if (*p == '\\' || *p == '/') s = p + 1;
@@ -738,7 +738,7 @@ static const Sym win_syms[] = {
     {0, 0}
 };
 u64 win_fn(Guest *g, const char *n) { return hostfn(g, n); }
-static HFn look(const char *n) { HFn f = g_sym(wsock_syms, n); if (!f) f = g_sym(sock_syms, n); if (!f) f = g_sym(win_syms, n); if (!f) f = g_sym(user_syms, n); if (!f) f = g_sym(wgl_syms, n); if (!f) f = g_sym(gl_syms, n); if (!f) f = g_sym(libc_syms, n); return f; }
+static HFn look(const char *n) { HFn f = g_sym(wsock_syms, n); if (!f) f = g_sym(sock_syms, n); if (!f) f = g_sym(win_syms, n); if (!f) f = g_sym(user_syms, n); if (!f) f = g_sym(wgl_syms, n); if (!f) f = g_sym(gl_syms, n); if (!f) f = g_sym(vk_syms, n); if (!f) f = g_sym(libc_syms, n); return f; }
 
 /* ---------------------------------------------------------------- loader */
 static u64 putstr(Guest *g, const char *s, int wide) { int n = slen(s) + 1; u64 a = g_alloc(g, (u64)n * (wide ? 2 : 1)); for (int i = 0; i < n; i++) pk(g, a + i * (wide ? 2 : 1), (u8)s[i], wide ? 2 : 1); return a; }

@@ -37,7 +37,7 @@ Guest *g_new(const char *name, int cwd) {
 void g_free_all(Guest *g) {
     if (!g) return;
     if (g->ui) gw_freeall(g);
-    glapi_free(g);
+    glapi_free(g); vk_free(g);
     if (g->os_free) g->os_free(g);
     kfree(g->os_data);
     g_closeall(g);
