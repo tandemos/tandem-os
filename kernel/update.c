@@ -11,7 +11,7 @@ static u32 next_, bytes;
 static char ver[16], why[100], got[160];
 static int ln;
 
-static void bad(const char *m) { st = FAILED; scpy(why, m, sizeof why); klog("update: %s", why); redraw = 1; }
+static void bad(const char *m) { st = FAILED; next_ = ticks + 360000;      /* no check by itself for an hour, or it would wipe away what went wrong */ scpy(why, m, sizeof why); klog("update: %s", why); redraw = 1; }
 static void word(char *d, int n, const char **s) { int k = 0; while (**s == ' ') (*s)++; while (**s && **s != ' ') { if (k < n - 1) d[k++] = **s; (*s)++; } d[k] = 0; }
 static void said(const char *s) {
     char w[16], b[80];
