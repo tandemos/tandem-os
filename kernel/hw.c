@@ -376,7 +376,7 @@ int tapp_install(const u8 *pkg, u32 len, const char *origin) { (void)pkg; (void)
 int tapp_count(void) { return 0; }
 void serve_boot(void) {} void serve_tick(void) {} int serve_screen(void) { return 0; } int serve_busy(void) { return 0; } void serve_wake(void) {} void serve_draw(void) {} void serve_cmd(int ac, char **av, int g, void (*o)(const char *)) { (void)ac; (void)av; (void)g; o("Needs the UEFI version of Tandem.\n"); }
 void disk_util(Sb *o, int df) { (void)df; sb_add(o, "Needs the UEFI version of Tandem.\n"); } int upd_screen(void) { return 0; } void upd_draw(void) {} void upd_key(int k) { (void)k; }
-void emu_register(void) {} int file_open(int n) { (void)n; return 0; } int jar_is(int n) { (void)n; return 0; } int jar_have(void) { return 0; } int jar_on(void) { return 0; } int guard_start(int n, char *w, int k) { (void)n; (void)w; (void)k; return 1; }
+void emu_register(void) {} void eilik_register(void) {} void eilik_text(Sb *o) { (void)o; } int file_open(int n) { (void)n; return 0; } int jar_is(int n) { (void)n; return 0; } int jar_have(void) { return 0; } int jar_on(void) { return 0; } int guard_start(int n, char *w, int k) { (void)n; (void)w; (void)k; return 1; }
 const char *jar_start(int f, const char *a, int c, int r, void (*o)(void *, const char *, int), void *x, void (*d)(void *, int, const char *)) { (void)f; (void)a; (void)c; (void)r; (void)o; (void)x; (void)d; return "Java needs the UEFI version of Tandem."; }
 /* ... and neither does it run Linux, Windows or Mac programs. */
 int prog_kind(int n) { (void)n; return 0; }

@@ -919,7 +919,7 @@ EFI_STATUS efi_main(EFI_HANDLE img, EFI_SYSTEM_TABLE *st) {
         void *m = 0; BS->AllocatePool(EfiLoaderCode, 64, &m); memcpy(m, code, sizeof code); ((u64 (*)(void))m)();
     }
 #endif
-    probe_init(st, bootdev);
+    probe_init(st, bootdev); { void usbser_init(void *); usbser_init(st); }
     wifi_init(st, bootdev);
     { void tbhw_init(EFI_SYSTEM_TABLE *); tbhw_init(st); }
 #ifdef TEST_APPLE

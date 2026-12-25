@@ -365,6 +365,7 @@ void anet_draw(void);                   /* the "let this agent in?" question */
 int anet_click(int x, int y, int real); /* 1 if the click was for it */
 void web_text(Win *w, Sb *o);
 /* ---- emu/emu.c: the Arcade; files.c: what opens what (stubs in hw.c) ---- */
+void eilik_register(void); void eilik_text(Sb *o); int usbser_find(u32 want); int usbser_open(u32 want); void usbser_close(void); int usbser_write(const u8 *d, int n); int usbser_read(u8 *d, int max);      /* eilik.c, efi/usbser.c */
 void emu_register(void); int emu_gaming(void); int emu_can(int node); int ui_held(void);
 int file_open(int node);                /* opens it with whatever fits. 0: nothing special does */
 int dmg_open(int node, char *err, int n); int dmg_is(const char *name, const u8 *d, u32 n);

@@ -218,7 +218,7 @@ static void look(Disk *d) {                                                  /* 
             if (d->io->Read(d->io, d->id, o / d->bs, 65536, buf)) { any = 1; break; }
             for (u32 i = 0; i < 65536 && !any; i++) any = buf[i] != 0;
         }
-        scpy(d->has, any ? "has something on it that Tandem doesn't recognise" : "looks empty", sizeof d->has);
+        scpy(d->has, any ? "has something on it that Tandem doesn't recognise" : "looks empty", sizeof d->has); if (!any) d->unused = d->blocks;
     }
 }
 static void scan(void) {
@@ -713,10 +713,10 @@ void disk_util(Sb *o, int df) {
     if (df) { sb_fmt(o, "Files in memory   %u KB in %d files\n", heap_used() >> 10, ({ int k = 0; for (int i = 1; i < MAXF; i++) k += fs[i].used && !fs[i].dir; k; })); sb_fmt(o, "Memory            %u MB used of %u MB\n", heap_used() >> 20, heap_total() >> 20); }
     for (int i = 0; i < ndk; i++) {
         Disk *d = &dk[i]; sizestr(z, sizeof z, d->blocks * d->bs); sizestr(u, sizeof u, d->unused * d->bs);
-        if (df) { sb_fmt(o, "disk%d             %s, %s unused by any system\n", i, z, d->nseg ? u : "an unknown amount"); continue; }
+        if (df) { sb_fmt(o, "disk%d             %s, %s unused by any system\n", i, z, d->nseg || d->unused ? u : "an unknown amount"); continue; }
         sb_fmt(o, "/dev/disk%d  %s%s\n   #   KIND       SIZE\n", i, d->name, d->boot ? "  (Tandem runs from here)" : "");
         for (int k = 0; k < d->nseg; k++) { sizestr(u, sizeof u, d->seg[k].n * d->bs); sb_fmt(o, "   %d   %-9s  %s\n", k, segn[d->seg[k].kind], u); }
-        if (!d->nseg) sb_fmt(o, "   %s\n", d->has); sizestr(u, sizeof u, d->gapn * d->bs); if (d->boot) continue;
+        if (!d->nseg) sb_fmt(o, "   %s%s\n", d->has, d->unused ? ". All of it is free." : ""); sizestr(u, sizeof u, d->gapn * d->bs); if (d->boot) continue;
         if (d->gptok) sb_fmt(o, "   Biggest free stretch: %s. Tandem needs 403 MB: %s\n", d->gapn ? u : "none", d->gapn * d->bs >= NEED ? "it fits, next to what is there." : "it doesn't fit without erasing."); else if (d->why[0]) sb_fmt(o, "   %s\n", d->why);
     }
     if (!ndk) sb_add(o, "No disks found.\n");
@@ -786,7 +786,7 @@ static void ins_draw(Win *w, int ox, int oy, int cw, int ch) {
             if (y + 72 > oy + ch - 74) { text(x, y, "...and more. Unplug some to see the rest.", 0x8A8178); break; }
             rrect(x, y, cw - 44, 66, 8, dk[i].why[0] ? 0xF1EDE8 : 0xFFFFFF); diskmap(&dk[i], x + 14, y + 47, cw - 44 - 28 - (dk[i].why[0] ? 0 : 100), 10, 0);
             textb(x + 14, y + 6, dk[i].name, dk[i].why[0] ? 0x9A9188 : 0x2A2522);
-            if (dk[i].why[0]) scpy(b, dk[i].why, sizeof b); else { char u[24]; sizestr(u, sizeof u, dk[i].gapn * dk[i].bs); fmt(b, sizeof b, dk[i].tandem ? "%s. Free: %s" : dk[i].gptok && dk[i].gapn * dk[i].bs >= NEED ? "%s. Free: %s, enough for Tandem" : dk[i].gptok ? "%s. Free: %s, not enough" : "%s", dk[i].has, dk[i].gapn ? u : "0 MB"); }
+            if (dk[i].why[0]) scpy(b, dk[i].why, sizeof b); else { char u[24]; sizestr(u, sizeof u, dk[i].gapn * dk[i].bs); fmt(b, sizeof b, dk[i].tandem ? "%s. Free: %s" : dk[i].gptok && dk[i].gapn * dk[i].bs >= NEED ? "%s. Free: %s, enough for Tandem" : dk[i].gptok ? "%s. Free: %s, not enough" : dk[i].unused ? "%s, all of it is free. Tandem takes 403 MB" : "%s", dk[i].has, dk[i].gapn ? u : "0 MB"); }
             text(x + 14, y + 24, b, 0x7A7168);
             if (!dk[i].why[0]) button(w, ox, oy, cw - 22 - 100, y - oy + 8, 88, "Choose", 10 + i, 0);
             y += 72;

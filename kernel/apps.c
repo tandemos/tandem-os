@@ -1129,6 +1129,7 @@ void app_text(Win *w, Sb *o) {
         for (int i = 1; i < MAXF; i++) if (fs[i].used && fs[i].parent == f->dir) sb_fmt(o, "%s%s\n", fs[i].name, fs[i].dir ? "/" : "");
     } else if (!scmp(apps[w->app].key, "web")) {
         web_text(w, o);
+    } else if (!scmp(apps[w->app].key, "eilik")) { eilik_text(o); for (int i = 0; i < w->nhit; i++) sb_fmt(o, "control %d at %d,%d size %dx%d\n", w->hit[i].id, w->x + 1 + w->hit[i].x, w->y + 31 + w->hit[i].y, w->hit[i].w, w->hit[i].h);
     } else if (w->app == A_ACT || w->app == A_ABOUT) {
         term_capture(w->app == A_ACT ? "ps" : "neofetch", o);
     } else {

@@ -11,6 +11,7 @@ void tandem_main(void) {
     guard_register();
     linux_register();
     emu_register();
+    eilik_register();
     if (W >= TBW + 40) tb_register();
     boot_step("saved files", disk_load);
     boot_step("packages", poj_boot);
