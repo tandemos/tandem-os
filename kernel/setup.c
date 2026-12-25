@@ -246,7 +246,7 @@ int quick_click(void) {                                                      /* 
 }
 
 /* ================================================================ Settings */
-static int pane; static const char *const pn[] = {"Appearance", "Desktop", "Network", "Agents", "Security", "Updates", "About", "Customize", "Power", "Desktops"}, *const pk[] = {"appearance", "desktop", "network", "agents", "security", "updates", "about", "customize", "power", "desktops"};
+static int pane, dpg; static const char *const pn[] = {"Appearance", "Desktop", "Network", "Agents", "Security", "Updates", "About", "Customize", "Power", "Desktops"}, *const pk[] = {"appearance", "desktop", "network", "agents", "security", "updates", "about", "customize", "power", "desktops"};
 static void sw(Win *w, int ox, int oy, int x, int y, int on, int id) { rrect(ox + x, oy + y, 46, 26, 13, on ? accent() : 0xC9C4CE); night = 0; circ(ox + x + (on ? 33 : 13), oy + y + 13, 9, 0xFFFFFF, 255); night = DUSK; addhit(w, x - 6, y - 6, 58, 38, id); }
 static void row(int ox, int y, int cw, const char *t, const char *s) { textb(ox + 220, y, t, 0x241F2B); if (s) text(ox + 220, y + 21, s, 0x6A6372); hline(ox + 220, y + 48, cw - 244, 0xE3DEE7); }
 /* everything a theme can change with a click; the rest is in theme.txt */
@@ -289,9 +289,9 @@ void settings_draw(Win *w, int ox, int oy, int cw, int ch) {
         textb(X, y, "Palette", 0x6A6372); y += 24; const char *now = theme_get("palette");
         for (int i = -1; i < pal_count(); i++) { u32 bg = 0xFFFFFF, ink = 0x241F2B, ac = accent(); const char *pn_ = i < 0 ? "none" : pal_get(i, &bg, &ink, &ac); int k = i + 1, pw = (cw - 244 - 32) / 5, x = X + k % 5 * (pw + 8), Y = y + k / 5 * 29, me_ = i < 0 ? !now[0] : !scmp(now, pn_); night = 0; if (me_) rrect(x - 2, Y - 2, pw + 4, 28, 8, accent()); rrect(x, Y, pw, 24, 6, i < 0 ? 0xE9E4EE : bg); circ(x + 11, Y + 12, 4, ac, 255); int sv[4]; clip_save(sv); if (Y + 24 > oy + ch) break; clip(x, Y, pw - 3, 24); text(x + 19, Y + 5, pn_, ink); clip_load(sv); night = DUSK; addhit(w, x - ox, Y - oy, pw, 24, 430 + k); }
     } else if (pane == 9) {
-        int n = style_count(), per = 5, bw = (cw - 244 - (per - 1) * 10) / per, bh = 58;
-        for (int i = 0; i < n; i++) { int x = X + i % per * (bw + 10), Y = y - 6 + i / per * (bh + 24); if (style == i) { night = 0; rrect(x - 3, Y - 3, bw + 6, bh + 6, 6, accent()); night = DUSK; } style_card(i, x, Y, bw, bh); int l = textw(style_names[i]); text(x + (bw - l) / 2, Y + bh + 5, style_names[i], 0x241F2B); addhit(w, x - ox, Y - oy, bw, bh + 20, 300 + i); }
-        text(X, y - 6 + (n + per - 1) / per * (bh + 24) + 4, "Four workspaces: Ctrl and left or right. i3, Sway and Hyprland tile.", 0x6A6372);
+        int n = style_count(), per = 5, bw = (cw - 244 - (per - 1) * 10) / per, bh = 58, PP = 25; static int seen = -1; if (seen != style) { seen = style; dpg = style / PP; } if (dpg * PP >= n) dpg = 0;
+        for (int i = dpg * PP; i < n && i < (dpg + 1) * PP; i++) { int q_ = i - dpg * PP, x = X + q_ % per * (bw + 10), Y = y - 6 + q_ / per * (bh + 24); if (style == i) { night = 0; rrect(x - 3, Y - 3, bw + 6, bh + 6, 6, accent()); night = DUSK; } style_card(i, x, Y, bw, bh); int l = textw(style_names[i]); text(x + (bw - l) / 2, Y + bh + 5, style_names[i], 0x241F2B); addhit(w, x - ox, Y - oy, bw, bh + 20, 300 + i); }
+        int fy = y - 6 + PP / per * (bh + 24) + 6; button(w, ox, oy, 220, fy - oy, 110, dpg ? "< Before" : "More >", 290, 0); fmt(b, sizeof b, "%d desktops. Ctrl and left or right: 4 workspaces.", n); text(X + 126, fy + 6, b, 0x6A6372);
     } else if (pane == 1) {
         row(ox, y, cw, "Clawd", "Your companion on the desktop"); sw(w, ox, oy, cw - 74, y - oy + 6, clawd_on, 40); y += 66;
         row(ox, y, cw, "Apps run on", boot_mode ? "Fixed: Tandem started with one kernel" : app_runtime ? "Mach personality, started by launchd" : "TK native, started by tinit"); if (!boot_mode) button(w, ox, oy, cw - 124, y - oy + 6, 100, "Change", 30 + app_runtime, 0); y += 66;
@@ -330,6 +330,7 @@ void settings_click(Win *w, int x, int y) {
     int id = hitat(w, x, y); char u[80];
     if (id >= 100 && id < 110) pane = id - 100;
     else if (id >= 200 && id < 240) custom_click(id - 200);
+    else if (id == 290) dpg = !dpg;
     else if (id == 73) theme_reset();
     else if (id == 74) { if (!theme_get("corners")[0]) theme_set("corners", "10"); win_open(app_find("notes"), "/Users/clawd/theme.txt"); }
     else if (id >= 75 && id < 80) { static const char *const t[5] = {"neon", "paper", "retro", "minimal", "giant"}; char *a[3] = {"theme", "use", (char *)t[id - 75]}; theme_cmd(3, a, nothing); }

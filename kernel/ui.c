@@ -836,6 +836,7 @@ u32 ui_quiet(void) { return ticks - last_input; }
 static u32 handt, ptrt[5]; int person_since(u32 t) { return (handt && ticks - handt < t) || (ptrt[4] && ticks - ptrt[4] < t); }
 static void moved(void) { if (ticks - ptrt[0] < 10) return; for (int i = 4; i; i--) ptrt[i] = ptrt[i - 1]; ptrt[0] = ticks | 1; }
 void ui_key(int k) {
+    if (upd_screen()) { upd_key(k); return; }
     wake();
     if (!agent_input) { handt = ticks | 1; anet_person(); if (k == 27 && anet_esc()) return; }
     if (setup_on) { setup_key(k); return; }
@@ -882,6 +883,7 @@ void ui_move(int x, int y) {
 }
 int ui_held(void) { return mb_down; }
 void ui_button(int down) {
+    if (upd_screen()) { mb_down = 0; if (down) upd_key(0); return; }
     wake();
     if (!agent_input) { handt = ticks | 1; anet_person(); }
     if (!down) {
@@ -964,6 +966,7 @@ void ui_init(void) {
 void ui_frame(void) {
     unclip(); prop = night = 0;
     wall_blit(); tile_all();
+    if (upd_screen()) { upd_draw(); flip(); return; }
     if (setup_on) { setup_draw(); anet_draw(); draw_cursor(); flip(); return; }
     net_pump();
     draw_desk_icons();

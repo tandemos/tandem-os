@@ -326,7 +326,7 @@ static i64 hwrite(Guest *g, int fd, const char *b, int n) {         /* write fro
     if (fd < 0 || fd >= GFDS || !g->fd[fd].kind) return -9;
     Fd *f = &g->fd[fd];
     if (f->kind == FD_TTY) g_out(g, b, n);
-    else if (f->kind == FD_FILE) { if (f->flags & 02000) f->pos = fs[f->node].len; fs_write(f->node, f->pos, b, (u32)n); f->pos += n; }
+    else if (f->kind == FD_FILE) { if (f->flags & 02000) f->pos = fs[f->node].len; if (!fs_write(f->node, f->pos, b, (u32)n)) return -28; f->pos += n; }
     else if (f->kind == FD_PIPE) { if (n > (int)sizeof f->p->b - f->p->n) n = (int)sizeof f->p->b - f->p->n; memcpy(f->p->b + f->p->n, b, n); f->p->n += n; }
     return n;
 }

@@ -397,19 +397,20 @@ int g_tty_ready(Guest *g) { return g->ieof || (g->raw ? g->ih != g->it : lines(g
 #define E_PIPE 32
 void fs_trunc(int n, u32 len) {                                              /* these two are for programs only: the locked folders stay as they are */
     if (guard_locked(n)) return;
-    if ((int)len > fs[n].len) { fs_write(n, len, "", 0); return; }
+    if ((int)len > fs[n].len) { (void)fs_write(n, len, "", 0); return; }
     fs[n].len = (int)len;
     if (fs[n].data) fs[n].data[len] = 0;
 }
-void fs_write(int n, u64 off, const void *d, u32 len) {
+#define FILEMAX (512ull << 20)
+int fs_write(int n, u64 off, const void *d, u32 len) {                        /* 0: it didn't fit, or isn't allowed */
     FNode *f = &fs[n];
+    if (off > FILEMAX || len > FILEMAX - off || guard_locked(n)) return 0;
     u64 end = off + len;
-    if (end > (64u << 20) || guard_locked(n)) return;
     if (!f->data || end + 1 > (u64)f->cap || f->cap == 0) {
         u32 nc = f->cap ? (u32)f->cap * 2 : 512;
-        while (nc < end + 1) nc *= 2;
+        while (nc < end + 1) nc = nc < 32u << 20 ? nc * 2 : nc + nc / 4;
         char *b = kmalloc(nc);
-        if (!b) return;
+        if (!b) return 0;
         if (f->data) { memcpy(b, f->data, f->len); kfree(f->data); }
         f->data = b;
         f->cap = (int)nc;
@@ -418,6 +419,7 @@ void fs_write(int n, u64 off, const void *d, u32 len) {
     memcpy(f->data + off, d, len);
     if (end > (u64)f->len) f->len = (int)end;
     f->data[f->len] = 0;
+    return 1;
 }
 static int find_ci(int dir, const char *name) {
     int e = fs_child(dir, name);
@@ -586,7 +588,7 @@ i64 g_write(Guest *g, Thr *t, int fd, u64 buf, u64 n) {
         u64 k = n - i < sizeof b ? n - i : sizeof b;
         if (!sp_get(&g->sp, buf + i, b, k)) return i ? (i64)i : -E_FAULT;
         if (f->kind == FD_TTY) g_out(g, b, (int)k);
-        else if (f->kind == FD_FILE) { fs_write(f->node, f->pos, b, (u32)k); f->pos += k; }
+        else if (f->kind == FD_FILE) { if (!fs_write(f->node, f->pos, b, (u32)k)) return i ? (i64)i : -28; f->pos += k; }
         i += k;
     }
     return (i64)n;

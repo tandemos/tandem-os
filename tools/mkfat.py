@@ -79,7 +79,7 @@ def build(out, files):
                 n += max(1, -(-len(v) // CLUSTER))
         return n
 
-    need = clusters_for(tree) + 16
+    need = clusters_for(tree) + 16 + 12 * 1048576 // CLUSTER      # 12 MB to spare: an update puts your Wi-Fi files and apps there (kernel/efi/newver.h)
     nclus = max(need, 5000)
     rootsecs = 32                          # 512 root entries
     fatsz = -(-((nclus + 2) * 2) // 4096) * 8

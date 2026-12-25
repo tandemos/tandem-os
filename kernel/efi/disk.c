@@ -70,7 +70,9 @@ static int wr(Bio *b, u32 id, u64 lba, const void *s, u64 n) {               /* 
 }
 
 /* ---------------------------------------------------------------- which disks are there */
-typedef struct { EFI_HANDLE h; Bio *io; u32 id, bs; u64 blocks, esp, fil, gap, gapn; int boot, tandem, gptok; char name[64], has[64], why[72]; } Disk;
+typedef struct { u64 at, n; u8 kind; } Seg;                                  /* a stretch of a disk; kind 0 unused, 1 macOS, 2 Windows, 3 Linux, 4 Tandem, 5 something else */
+#define NSEG 16
+typedef struct { Seg seg[NSEG]; int nseg; u64 unused; EFI_HANDLE h; Bio *io; u32 id, bs; u64 blocks, esp, fil, gap, gapn; int boot, tandem, gptok; char name[64], has[64], why[72]; } Disk;
 #define MAXD 8
 static Disk dk[MAXD];
 #define NPL 14
@@ -167,6 +169,19 @@ static int partline(const u8 *e, u32 n, u32 bs, u64 last, int i, char *o, int on
     }
 }
 static int parts(Disk *d, char o[][72], int max) { u32 n; int k = 0; u8 *e = d->bs == 512 || d->bs == 4096 ? gpt(d->io, d->id, &n) : 0; if (!e) return 0; while (k < max && partline(e, n, d->bs, d->io->m->LastBlock, k, o[k], 72)) k++; kfree(e); return k; }
+static void segments(Disk *d, const u8 *e, u32 n) {
+    u64 at_ = 0, last = d->io->m->LastBlock; d->nseg = 0; d->unused = 0;
+    for (int g = 0; g < 260; g++) {
+        const u8 *b = 0; u64 s = last + 1; for (u32 j = 0; j < n; j++) { const u8 *p = e + j * 128; u64 a = rd64(p + 32); if (rd32(p) && a >= at_ && a < s) { s = a; b = p; } }
+        if (s > at_ && (s - at_) * d->bs >= MIB * 2) { d->unused += s - at_; if (d->nseg < NSEG) d->seg[d->nseg++] = (Seg){at_, s - at_, 0}; } if (!b) return;
+        u32 t = rd32(b); u64 end = rd64(b + 40); if (end < s) return; int k = t == 0x7C3457EF || t == 0x48465300 ? 1 : t == 0xEBD0A0A2 || t == 0xDE94BBA4 || t == 0xE3C9E316 ? 2 : t == 0x0FC63DAF || t == 0x4F68BCE3 || t == 0x44479540 || t == 0x0657FD6D ? 3 : !memcmp(b, T_FILES, 16) || (d->tandem && s == d->esp) ? 4 : 5; if (d->nseg < NSEG) d->seg[d->nseg++] = (Seg){s, end - s + 1, (u8)k}; at_ = end + 1;
+    }
+}
+static const u32 segc[6] = {0xDDD6CC, 0x8E8E98, 0x3D8BDD, 0xE0A030, 0xD97757, 0x9A8FB0}; static const char *const segn[6] = {"free", "macOS", "Windows", "Linux", "Tandem", "other"};
+static void diskmap(const Disk *d, int x, int y, int w, int h, u64 take) {    /* take: draw this much of the biggest gap as Tandem already */
+    rrect(x, y, w, h, 4, 0xCFC7BC); if (!d->blocks) return; int px0 = x;
+    for (int i = 0; i < d->nseg; i++) { const Seg *s = &d->seg[i]; int a = x + (int)(s->at * (u64)w / d->blocks), b = x + (int)((s->at + s->n) * (u64)w / d->blocks); if (a < px0) a = px0; if (b < a + 3) b = a + 3; if (b > x + w) b = x + w; if (b <= a) continue; rect(a, y, b - a, h, segc[s->kind]); if (take && !s->kind && d->gap >= s->at && d->gap < s->at + s->n) { int g = (int)(take / d->bs * (u64)w / d->blocks); if (g < 6) g = 6; if (g > b - a) g = b - a; rect(a, y, g, h, segc[4]); } if (i) rect(a, y, 1, h, 0xFFFFFF); px0 = b; }
+}
 static void look(Disk *d) {                                                  /* what's on it, so nobody erases the wrong one */
     static const struct { u32 t; const char *n; } K[] = {{0x7C3457EF, "macOS"}, {0x48465300, "Mac files"}, {0xEBD0A0A2, "Windows or data"}, {0xDE94BBA4, "Windows"}, {0x0FC63DAF, "Linux"}, {0x4F68BCE3, "Linux"}, {0x44479540, "Linux"}, {0xE6D6D379, "Linux"}};
     u32 n;
@@ -175,7 +190,7 @@ static void look(Disk *d) {                                                  /* 
     if (e) {
         int parts = 0, seen = 0, l;
         d->tandem = ours(e, n, d->bs, &d->esp, &d->fil);
-        d->gptok = freespace(d->io, d->id, &d->gap, &d->gapn);
+        d->gptok = freespace(d->io, d->id, &d->gap, &d->gapn); segments(d, e, n);
         fmt(d->has, sizeof d->has, "has ");
         for (u32 i = 0; i < n; i++) {
             const u8 *p = e + i * 128;
@@ -633,6 +648,8 @@ int disk_sync(void) {                                                        /* 
     return !svbad;
 }
 /* 2: installed, 1: a stick with nothing but Tandem on it, which can be written over while Tandem runs from memory, 0: neither (a disc) */
+#include "newver.h"
+u64 disk_at(void) { return at; } int disk_looking(int *of) { *of = upf_n; return prep ? upi : -1; }
 static Disk *running(void) { if (st != 1) scan(); for (int i = 0; i < ndk; i++) if (dk[i].boot) return &dk[i]; return 0; }
 int disk_canupdate(void) {
     static int known = -1;
@@ -655,11 +672,11 @@ void disk_update(char *iso, u32 len) {                                       /* 
     Disk *d = running();
     kfree(mem);
     mem = iso; ust = 1; at = 0; msg[0] = 0; how = can == 2 ? 3 : 4;
-    if (st == 1) { mem = 0; kfree(iso); ust = 3; how = 0; scpy(msg, "Tandem is being installed.", sizeof msg); return; }
+    if (st == 1 || prep) { mem = 0; kfree(iso); ust = 3; how = 0; scpy(msg, "Tandem is being installed.", sizeof msg); return; }
     if (!can || !d || !same(d)) { fail("The drive Tandem runs from is gone."); return; }
     if (len < MIB || len % 512 || memcmp(p + 512, "EFI PART", 8) || memcmp(e, T_ESP, 16)) { fail("The download isn't a Tandem disc."); return; }
     a = rd64(e + 32); z = rd64(e + 40);
-    if (a < 34 || z < a || z >= len / 512 || (z - a + 1) * 512 > ESPN || memcmp(p + a * 512 + 3, "TANDEMCC", 8) || (z - a + 1) % 8) { fail("The download isn't a Tandem disc."); return; }
+    klog("update: %u bytes, volume from %u to %u", len, (u32)a, (u32)z); if (a < 34 || z < a || z >= len / 512 || (z - a + 1) * 512 > ESPN || memcmp(p + a * 512 + 3, "TANDEMCC", 8) || (z - a + 1) % 8) { fail("The download isn't a Tandem disc."); return; }
     tg = *d;
     if (how == 3) {
         u32 n; u64 s = bootpart();
@@ -671,16 +688,17 @@ void disk_update(char *iso, u32 len) {                                       /* 
     } else { pesp = 0; memoff = 0; fatn = len; if (len / 512 > tg.blocks) { fail("The new version doesn't fit on the stick."); return; } }
     disk_sync();
     klog("install: updating %s from the network", tg.name);
-    st = 1; redraw = 1;
+    volat = how == 3 ? 0 : a * 512; upf_n = 0; prep = 1; redraw = 1;
 }
 int disk_updating(char *m, int n) {                                          /* percent, 101 when it's done, or -1 and why */
     if (m) scpy(m, msg, n);
     return ust == 2 ? 101 : ust == 3 ? -1 : fatn ? (int)(at * 100 / fatn) : 0;
 }
-int disk_busy(void) { return st == 1; }
+int disk_busy(void) { return st == 1 || prep; }
 int disk_live(void) { return !sv; }
 void disk_tick(void) {
     static int waited;
+    if (prep) { prepare(); return; }
     if (st == 1) step();
     if (!sv || ticks - savet < 200) return;
     savet = ticks;
@@ -688,6 +706,20 @@ void disk_tick(void) {
     u64 h = state(n);
     if (h != savedh && (h == prevh || ++waited > 4)) { store(n, h); waited = 0; }   /* wait for a pause, but not forever */
     prevh = h;
+}
+/* diskutil list, and df: what is on every disk, and whether Tandem would fit */
+void disk_util(Sb *o, int df) {
+    char z[24], u[24]; if (!buf) { sb_add(o, "Disks can't be read here.\n"); return; } if (st != 1) scan();
+    if (df) { sb_fmt(o, "Files in memory   %u KB in %d files\n", heap_used() >> 10, ({ int k = 0; for (int i = 1; i < MAXF; i++) k += fs[i].used && !fs[i].dir; k; })); sb_fmt(o, "Memory            %u MB used of %u MB\n", heap_used() >> 20, heap_total() >> 20); }
+    for (int i = 0; i < ndk; i++) {
+        Disk *d = &dk[i]; sizestr(z, sizeof z, d->blocks * d->bs); sizestr(u, sizeof u, d->unused * d->bs);
+        if (df) { sb_fmt(o, "disk%d             %s, %s unused by any system\n", i, z, d->nseg ? u : "an unknown amount"); continue; }
+        sb_fmt(o, "/dev/disk%d  %s%s\n   #   KIND       SIZE\n", i, d->name, d->boot ? "  (Tandem runs from here)" : "");
+        for (int k = 0; k < d->nseg; k++) { sizestr(u, sizeof u, d->seg[k].n * d->bs); sb_fmt(o, "   %d   %-9s  %s\n", k, segn[d->seg[k].kind], u); }
+        if (!d->nseg) sb_fmt(o, "   %s\n", d->has); sizestr(u, sizeof u, d->gapn * d->bs); if (d->boot) continue;
+        if (d->gptok) sb_fmt(o, "   Biggest free stretch: %s. Tandem needs 403 MB: %s\n", d->gapn ? u : "none", d->gapn * d->bs >= NEED ? "it fits, next to what is there." : "it doesn't fit without erasing."); else if (d->why[0]) sb_fmt(o, "   %s\n", d->why);
+    }
+    if (!ndk) sb_add(o, "No disks found.\n");
 }
 void disk_describe(Sb *o) {
     if (!buf) return;
@@ -751,14 +783,16 @@ static void ins_draw(Win *w, int ox, int oy, int cw, int ch) {
         textb(x, y, bootn ? "Which disk should Tandem go on?" : "Tandem can't tell which disk it started from, so it can't install.", 0x2A2522);
         y += 26;
         for (int i = 0; i < ndk && bootn; i++) {
-            if (y + 50 > oy + ch - 74) { text(x, y, "...and more. Unplug some to see the rest.", 0x8A8178); break; }
-            rrect(x, y, cw - 44, 44, 8, dk[i].why[0] ? 0xF1EDE8 : 0xFFFFFF);
+            if (y + 72 > oy + ch - 74) { text(x, y, "...and more. Unplug some to see the rest.", 0x8A8178); break; }
+            rrect(x, y, cw - 44, 66, 8, dk[i].why[0] ? 0xF1EDE8 : 0xFFFFFF); diskmap(&dk[i], x + 14, y + 47, cw - 44 - 28 - (dk[i].why[0] ? 0 : 100), 10, 0);
             textb(x + 14, y + 6, dk[i].name, dk[i].why[0] ? 0x9A9188 : 0x2A2522);
-            text(x + 14, y + 24, dk[i].why[0] ? dk[i].why : dk[i].has, 0x7A7168);
+            if (dk[i].why[0]) scpy(b, dk[i].why, sizeof b); else { char u[24]; sizestr(u, sizeof u, dk[i].gapn * dk[i].bs); fmt(b, sizeof b, dk[i].tandem ? "%s. Free: %s" : dk[i].gptok && dk[i].gapn * dk[i].bs >= NEED ? "%s. Free: %s, enough for Tandem" : dk[i].gptok ? "%s. Free: %s, not enough" : "%s", dk[i].has, dk[i].gapn ? u : "0 MB"); }
+            text(x + 14, y + 24, b, 0x7A7168);
             if (!dk[i].why[0]) button(w, ox, oy, cw - 22 - 100, y - oy + 8, 88, "Choose", 10 + i, 0);
-            y += 50;
+            y += 72;
         }
         if (!ndk) text(x, y, "No disks found.", 0x7A7168);
+        { int lx = x + 146; for (int i = 0; i < 6; i++) { rrect(lx, oy + ch - 30, 12, 12, 3, segc[i]); text(lx + 17, oy + ch - 32, segn[i], 0x7A7168); lx += 17 + textw(segn[i]) + 12; } }
         text(x, oy + ch - 60, "Nothing is changed until you confirm on the next page.", 0x7A7168);
         button(w, ox, oy, 22, ch - 38, 130, "Look again", 1, 0);
         return;
@@ -776,8 +810,8 @@ static void ins_draw(Win *w, int ox, int oy, int cw, int ch) {
         button(w, ox, oy, 36, y - oy + 62, 200, "Update, keep files", 5, 1);
     } else if (d->gptok && d->gapn * d->bs >= NEED) {
         textb(x + 14, y + 10, "Install next to what's there", 0x1F6B3A);
-        fmt(b, sizeof b, "Uses 403 MB of the %s of free space. The rest is left alone.", z); text(x + 14, y + 32, b, 0x2A2522);
-        button(w, ox, oy, 36, y - oy + 62, 200, "Install in free space", 6, 1);
+        char r[24]; sizestr(r, sizeof r, d->gapn * d->bs - NEED); fmt(b, sizeof b, "Free: %s. Tandem takes 403 MB, and %s stay free.", z, r); text(x + 14, y + 32, b, 0x2A2522);
+        button(w, ox, oy, 36, y - oy + 66, 200, "Install in free space", 6, 1); text(x + 250, y + 58, "How it will look:", 0x5C544C); diskmap(d, x + 250, y + 78, cw - 44 - 268, 14, NEED);
     } else {
         textb(x + 14, y + 10, "Install next to what's there: not possible yet", 0x6B6258);
         if (d->gptok) fmt(b, sizeof b, "Only %s of this disk belongs to no system. Tandem needs 403 MB.", d->gapn ? z : "0 MB"); else scpy(b, "The disk's partition table is missing, old or damaged.", sizeof b);

@@ -609,6 +609,7 @@ static void run_line(char *line) {
         if (ac < 2 || scmp(av[1], "now")) out("This really crashes Tandem, to test the panic screen. Files are saved first.\nTo do it: crash now\n");
         else { disk_sync(); if (ac > 2) *(volatile u32 *)(uptr)0xFFFFFFF0F0F0F0F0ull = 1; __builtin_trap(); }
     }
+    else if (!scmp(c, "diskutil") || !scmp(c, "df")) { if (c[1] == 'i' && ac > 1 && scmp(av[1], "list")) out("diskutil list   shows every disk and its free space. Changing disks is only for the installer: open install\n"); else { Sb s = {0}; disk_util(&s, c[1] == 'f'); if (s.b) out(s.b); kfree(s.b); } }
     else if (!scmp(c, "disks")) { Sb s = {0}; disk_describe(&s); if (s.b) out(s.b); kfree(s.b); }
     else if (!scmp(c, "sync")) out(disk_sync() ? "saved\n" : disk_live() ? "Running live: nothing is kept. Open Install Tandem to install it.\n" : "Could not save.\n");
     else if (!scmp(c, "shutdown") || !scmp(c, "poweroff")) poweroff();

@@ -324,9 +324,11 @@ int fs_new(int parent, const char *name, int dir, const char *data) {
     return -1;
 }
 void fs_set(int n, const char *d, int len) {
+    char *b = kmalloc((u32)len + 1);                                          /* d may be the file itself, and there may be no memory left */
+    if (!b) { toast("Out of memory", fs[n].name); return; }
+    memcpy(b, d, len);
     kfree(fs[n].data);
-    fs[n].data = kmalloc(len + 1);
-    memcpy(fs[n].data, d, len);
+    fs[n].data = b;
     fs[n].data[len] = 0;
     fs[n].len = len;
     fs[n].cap = 0;

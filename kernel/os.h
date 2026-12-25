@@ -377,10 +377,14 @@ void disk_tick(void);
 int disk_sync(void);                    /* save now; 0 if files aren't kept */
 int disk_busy(void);                    /* installing: don't turn off */
 int disk_live(void);                    /* 1 when started from a stick or disc, so files are not kept */
-void disk_describe(Sb *o);
+void disk_describe(Sb *o); void disk_util(Sb *o, int df);
 int disk_canupdate(void);
 void disk_update(char *iso, u32 len);
 int disk_updating(char *why, int n);
+enum { UP_LOOK, UP_SAME, UP_CHANGED, UP_NEW };
+typedef struct { char what[40], path[100]; u32 was, now; u64 at; u8 st; } UpF;                /* one file of the new version */
+extern UpF upf[]; extern int upf_n, upf_kept, upf_lost; u64 disk_at(void); int disk_looking(int *of);
+int upd_screen(void); void upd_draw(void); void upd_key(int k); void upd_name(char *b, int n);
 /* ---- update.c: new versions from GitHub (stubs in hw.c) ---- */
 extern int upd_auto;                    /* look for them without being asked */
 void upd_tick(void);

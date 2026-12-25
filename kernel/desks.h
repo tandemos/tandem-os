@@ -8,7 +8,7 @@ typedef struct {
     const char *menu; u32 dockc;                                              /* words at the left of the bar; the panel's colour, 0 the usual */
 } Sh;
 enum { D_AUTO, D_FLAT, D_CIRC, D_PAN, D_BEVEL, D_NONE, D_NEXT, D_UNITY, D_GNOME, D_DOTS };
-const char *style_names[] = {"Tandem", "GNOME", "KDE", "Mac", "Windows", "Ubuntu", "Cinnamon", "XFCE", "MATE", "LXQt", "LXDE", "Budgie", "Pantheon", "Deepin", "COSMIC", "Unity", "Enlightenment", "i3", "Sway", "Hyprland", "WindowMaker", "CDE", "Trinity", "GNOME2"};
+const char *style_names[] = {"Tandem", "GNOME", "KDE", "Mac", "Windows", "Ubuntu", "Cinnamon", "XFCE", "MATE", "LXQt", "LXDE", "Budgie", "Pantheon", "Deepin", "COSMIC", "Unity", "Enlightenment", "i3", "Sway", "Hyprland", "WindowMaker", "CDE", "Trinity", "GNOME2", "Fluxbox", "Openbox", "IceWM", "FVWM", "JWM", "bspwm", "awesome", "dwm", "Qtile", "niri", "xmonad", "Wayfire", "Lumina", "UKUI", "Cutefish", "GNUstep", "macOS 27", "Mac OS X", "Mac OS 9", "System 7"};
 #define NSTY ((int)(sizeof shs / sizeof *shs))
 int style_count(void);
 static const Sh shs[] = {
@@ -36,6 +36,26 @@ static const Sh shs[] = {
     {0, 0, 0, 0, 2, 0, 0, 0xB24D7A, 0xAEB2C3, 0xFFFFFF, 0xFFFFFF, 0xB24D7A, 0x5C6178, 0, 13, 2, D_BEVEL, 0, 0, 0xAEB2C3},
     {0, 0, 0, 0, 2, 0, 3, 0x3E7CC8, 0x9DB3CC, 0xFFFFFF, 0xFFFFFF, 0x3E7CC8, 0x2A5A96, 0, 14, 2, D_BEVEL, 0, 0, 0xD9DFE6},
     {26, 0xEDECEB, 255, 0x2E2E2E, 2, 0, 5, 0x86ABD9, 0xD9D5D0, 0x1C1C1C, 0xFFFFFF, 0x5B87BE, 0x8C8984, 0, 1, 1, D_BEVEL, 0, "Applications   Places   System", 0xEDECEB},
+    {0, 0, 0, 0, 2, 0, 0, 0x3E5871, 0x23282E, 0xF0F3F6, 0xFFFFFF, 0x4E7CA8, 0x14181C, 0, 7, 2, D_FLAT, 0, 0, 0x2B3138},
+    {0, 0, 0, 0, 0, 0, 3, 0x46505C, 0x2E343B, 0xF1F3F5, 0xFFFFFF, 0x5F84A8, 0x1B1F24, 0, 10, 1, D_FLAT, 0, 0, 0},
+    {0, 0, 0, 0, 2, 0, 0, 0x2F5FA8, 0x8A93A0, 0xFFFFFF, 0xFFFFFF, 0x2F5FA8, 0x5A6270, 0, 12, 2, D_BEVEL, 0, 0, 0xC3C7CF},
+    {0, 0, 0, 0, 4, 0, 0, 0x2E7D7A, 0x8F9A9A, 0xFFFFFF, 0xFFFFFF, 0x2E7D7A, 0x4C5656, 0, 13, 2, D_BEVEL, 0, 0, 0xA9B4B4},
+    {0, 0, 0, 0, 2, 0, 2, 0x4C6C8C, 0x777F88, 0xFFFFFF, 0xFFFFFF, 0x4C6C8C, 0x3C444C, 0, 9, 2, D_BEVEL, 0, 0, 0x5C646C},
+    {24, 0x1D2021, 255, 0xEBDBB2, 0, 0, 0, 0x3C3836, 0x282828, 0xEBDBB2, 0xFFFFFF, 0xB57614, 0xB57614, 0, 10, 1, D_NONE, 11, "bspwm", 0},
+    {22, 0x222222, 255, 0xBBBBBB, 0, 0, 0, 0x535D6C, 0x222222, 0xFFFFFF, 0xFFFFFF, 0x535D6C, 0x535D6C, 0, 10, 1, D_FLAT, 1, "awesome", 0},
+    {20, 0x222222, 255, 0xBBBBBB, 0, 0, 0, 0x005577, 0x222222, 0xEEEEEE, 0xFFFFFF, 0x005577, 0x005577, 0, 12, 1, D_NONE, 1, "dwm", 0},
+    {24, 0x171C24, 245, 0xD6E0EE, 0, 0, 0, 0x215578, 0x1B2230, 0xFFFFFF, 0xFFFFFF, 0x2F7CB0, 0x2F7CB0, 0, 11, 1, D_NONE, 5, "Qtile", 0},
+    {26, 0x101014, 190, 0xF2F2F7, 0, 0, 14, 0x2B2B35, 0x1D1D24, 0xF2F2F7, 0xFFFFFF, 0xE0852F, 0xE0852F, 1, 6, 1, D_NONE, 17, "niri", 0},
+    {20, 0x000000, 255, 0xB8D6B8, 0, 0, 0, 0x3A3A3A, 0x1A1A1A, 0xFFFFFF, 0xFFFFFF, 0xC23B3B, 0xC23B3B, 0, 13, 1, D_NONE, 1, "xmonad", 0},
+    {28, 0x13202B, 120, 0xFFFFFF, 1, 0, 11, 0xDCE7EE, 0xEEF4F7, 0x1F2D36, 0xFFFFFF, 0x3BA7C9, 0x9FB4BF, 1, 1, 1, D_CIRC, 0, "Menu", 0x13202B},
+    {0, 0, 0, 0, 2, 0, 4, 0xD7DDE8, 0xEDF0F5, 0x252D3A, 0xFFFFFF, 0x4169B8, 0x98A3B8, 0, 5, 2, D_FLAT, 0, 0, 0x38435A},
+    {0, 0, 0, 0, 2, 0, 9, 0xEEF2FA, 0xFAFBFE, 0x20242E, 0xFFFFFF, 0x3D6BE5, 0xB9C3DB, 0, 8, 4, D_FLAT, 0, 0, 0x2A3040},
+    {26, 0xFFFFFF, 120, 0x26282C, 1, 0, 13, 0xF4F5F8, 0xFBFBFD, 0x26282C, 0xFFFFFF, 0x3385FF, 0xC4C8D0, 1, 3, 3, D_CIRC, 0, 0, 0},
+    {0, 0, 0, 0, 4, 0, 0, 0x3E3E46, 0xB4B4BC, 0xFFFFFF, 0xFFFFFF, 0x5F5F86, 0x000000, 0, 14, 2, D_NEXT, 0, 0, 0xA2A2AA},
+    {28, 0xFFFFFF, 36, 0xFFFFFF, 1, 1, 18, 0xF1F2F6, 0xF8F8FB, 0x1D1D1F, 0xFFFFFF, 0x0A84FF, 0xD3D5DC, 1, 1, 3, D_DOTS, 0, 0, 0},
+    {22, 0xF7F7F7, 235, 0x101010, 1, 1, 8, 0xDADADA, 0xF0F0F0, 0x101010, 0xFFFFFF, 0x2A6FD6, 0x8E8E8E, 0, 4, 3, D_DOTS, 0, 0, 0},
+    {20, 0xDDDDDD, 255, 0x000000, 0, 1, 0, 0xCCCCCC, 0xE8E8E8, 0x000000, 0xFFFFFF, 0x5A5AB5, 0x3A3A3A, 0, 14, 3, D_BEVEL, 0, 0, 0},
+    {20, 0xFFFFFF, 255, 0x000000, 0, 1, 0, 0xEEEEEE, 0xFFFFFF, 0x000000, 0xFFFFFF, 0x333399, 0x000000, 0, 12, 3, D_BEVEL, 0, 0, 0},
 };
 static Sh cs = {28, 0x17141C, 215, 0xF4EFE8, 1, 1, 10, 0xF6F1EA, 0xEAE4DC, 0x2A2522, 0xFFFFFF, 0xD97757, 0xB9AFA4, 1, 0, 0, D_DOTS, 0, 0, 0};      /* the style with the theme over it (theme.h) */
 #define S cs

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Updates a pretend Tandem 0.9 to this version, on an installed disk and on a live stick, from a server that also misbehaves.
-usage: updatetest.py OUTDIR --arm|--usb [github]      github: update to the real latest release over HTTPS instead
+usage: updatetest.py OUTDIR --arm|--usb [github] [quick]     quick: leaves out the servers that misbehave      github: update to the real latest release over HTTPS instead
 Builds the 0.9 itself, in OUTDIR/src. build/tandem.iso is what it updates to."""
 import hashlib, http.server, json, os, re, shutil, subprocess, sys, threading, time
 here = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, here)
@@ -57,11 +57,18 @@ def find(): sh("update check"); time.sleep(.3); return settle()
 def disk():
     h = hashlib.sha256(); f = open(HD, "rb"); f.seek(0); h.update(f.read(257 << 20)); return h.hexdigest()      # everything but the files partition
 def update():
-    press(*ctl("settings", 60)); return wait("ready", "damaged", "lost", "isn't a", "fit", "gone")
+    press(*ctl("settings", 60)); e = time.time() + 120; n = 0; time.sleep(1)
+    if "available" in status(): time.sleep(4); press(*ctl("settings", 60))      # a notice was in the way
+    while time.time() < e and n < 3:
+        s = status()
+        if "Writing" in s: n += 1; agentctl.screenshot(out + f"/writing-{n}.png"); time.sleep(.6)
+        elif any(w in s for w in ("ready", "damaged", "lost", "isn't a")): break
+        else: time.sleep(.2)
+    return wait("ready", "damaged", "lost", "isn't a", "fit", "gone")
 def restart(want):
     s = threading.Thread(target=lambda: press(*ctl("settings", 60))); s.start(); s.join(); ready(True); v = sh("uname -a"); check(f"restarts as {want}", f"tandem {want}" in v, v)
 
-shutil.copytree(top, src, dirs_exist_ok=True, ignore=shutil.ignore_patterns("build", ".git", "xnu", "tandem-disk.img", "mine", "suite.log")); os.makedirs(src + "/programs/mine", exist_ok=True)
+shutil.copytree(top, src, dirs_exist_ok=True, ignore=shutil.ignore_patterns("build", ".git", "xnu", "tandem-disk.img", "mine", "suite.log")); os.makedirs(src + "/programs/mine", exist_ok=True); open(src + "/programs/mine/A file of mine.txt", "w").write("Clawd was here\n" * 3000)
 e = dict(os.environ, TANDEM_VERSION="0.9"); e.pop("TANDEM_UPDATE_API", None)
 if not real: e["TANDEM_UPDATE_API"] = f"http://10.0.2.2:{WEB}/latest"; threading.Thread(target=http.server.ThreadingHTTPServer(("127.0.0.1", WEB), H).serve_forever, daemon=True).start()
 subprocess.run(["./build.sh"], cwd=src, env=e, check=True, stdout=open(out + "/build.log", "w"), stderr=subprocess.STDOUT)
@@ -74,7 +81,7 @@ try:
     e = time.time() + 60
     while "Installed." not in sh("disks") and time.time() < e: time.sleep(.5)
     stop(); boot("--installed"); check("starts as 0.9", "tandem 0.9" in sh("uname -a"), sh("uname -a")); sh("mkdir /Mine"); sh("sync")
-    if not real:
+    if not real and "quick" not in sys.argv:
         before = disk()
         for name, ch, want in (("the same version", {"tag": "v0.9"}, "newest"), ("an older version", {"tag": "v0.8.9"}, "newest"), ("a strange version", {"tag": "v1; rm"}, "strange"), ("no checksum", {"digest": ""}, "can't be checked"), ("a busy server", {"status": 403}, "busy"), ("a broken server", {"status": 500}, "answered 500")):
             old = dict(plan); plan.update(ch); s = find(); check("handles " + name, want in s and "available" not in s, s); plan.update(old)
@@ -84,10 +91,11 @@ try:
     s = find(); check("finds the new version", f"Version {mine} is available" in s, s); agentctl.screenshot(out + "/1-found.png")
     c("click %d %d" % ctl("settings", 60)); time.sleep(1); s = status(); check("an agent can't start it", "available" in s, s)
     t = time.time(); s = update(); check(f"updates the disk ({time.time() - t:.0f} s)", "ready" in s, s); agentctl.screenshot(out + "/2-ready.png")
-    restart(mine); check("the files are still there", "Mine" in sh("ls /"), sh("ls /")); check("and are still saved", sh("sync").strip() == "saved"); stop()
+    agentctl.screenshot(out + "/screen-ready.png"); c("key x"); time.sleep(.5)
+    restart(mine); check("a program of mine is still there", sh("cat \"/Programs/A file of mine.txt\"").count("was here") > 5 or "A file of mine" in sh("ls /Programs"), sh("ls /Programs")); check("the files are still there", "Mine" in sh("ls /"), sh("ls /")); check("and are still saved", sh("sync").strip() == "saved"); stop()
     # ---- a live stick
     ST = out + "/stick.img"; shutil.copy(src + "/build/tandem.iso", ST); os.truncate(ST, 256 << 20)     # sticks are bigger than what is on them
-    boot(TANDEM_STICK=ST); s = find(); check("a live stick finds it too", "available" in s, s); s = update(); check("updates the stick", "ready" in s, s); restart(mine)
+    boot(TANDEM_STICK=ST); s = find(); check("a live stick finds it too", "available" in s, s); s = update(); check("updates the stick", "ready" in s, s); c("key x"); time.sleep(.5); restart(mine); check("my program is still on the stick", "A file of mine" in sh("ls /Programs"), sh("ls /Programs"))
     if not real: s = find(); check("the new version checks by itself against GitHub, not the test server", "newest" in s or "available" in s or "GitHub" in s, s)
 finally:
     if vm and vm.poll() is None: stop()

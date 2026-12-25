@@ -87,3 +87,28 @@ void upd_tick(void) {
     upd_check();
     if (st == FAILED) next_ = ticks + 360000;
 }
+
+/* ---- the screen while an update is written: every file, what it is, and what happens to it. Black, so a dark room stays dark: real black for
+ * screens that can switch a pixel off (OLED), a little lighter for LCDs, whose backlight makes real black look patchy. Up and down change it. */
+static int blackness = 1; static u32 readyat, lastkey; static int hidden;
+int upd_screen(void) { int n; if (st == WRITING) { hidden = 0; readyat = 0; return disk_looking(&n) >= 0 || disk_busy(); } if (st == READY && !hidden && upf_n) { if (!readyat) readyat = ticks ? ticks : 1; if (ticks - readyat > 1500) hidden = 1; return !hidden; } return 0; }
+void upd_key(int k) { lastkey = ticks; if (k == K_UP && blackness < 6) blackness++; else if (k == K_DOWN && blackness > 0) blackness--; else if (st == READY && k == '\n' && (!agent_input || agent_full)) reboot(); else if (st == READY) hidden = 1; redraw = 1; }
+static void size_(char *b, int n, u32 v) { if (v >= 1000000) fmt(b, n, "%u.%u MB", v / 1000000, v / 100000 % 10); else fmt(b, n, "%u KB", (v + 999) / 1000); }
+void upd_draw(void) {
+    static const u8 lv[7] = {0, 6, 10, 14, 19, 26, 34}; u32 g = lv[blackness], bg = g << 16 | g << 8 | (g + g / 4), ink = 0xEDE8F2, dim = 0x77717F, soft = 0x4A4550; char b[160], z[24], o[24]; int of, look = disk_looking(&of), cw = W < 1100 ? W - 60 : 1000, X = (W - cw) / 2, y = H / 14, pc = st == READY ? 100 : disk_updating(0, 0); if (pc > 100) pc = 100; if (pc < 0) pc = 0;
+    prop = 1; night = 0; unclip(); rect(0, 0, W, H, bg); draw_clawd(X, y + 6, 4, (int)(ticks / 25) & 1, ticks % 400 < 12, 0);
+    fmt(b, sizeof b, st == READY ? "Tandem %s is ready" : "Updating to Tandem %s", ver); hero(X + 76, y - 6, b, ink); if (look >= 0) fmt(b, sizeof b, "Comparing with what you have: %d of %d files", look, of); else if (st == READY) { int s = 15 - (int)((ticks - readyat) / 100); fmt(b, sizeof b, "Enter restarts now. Any other key, or %d seconds, goes back to the desktop.", s > 0 ? s : 0); } else fmt(b, sizeof b, "From " TANDEM_VERSION ". Every part is read back and checked. Don't turn the computer off."); text(X + 78, y + 58, b, dim);
+    y += 96; rrect(X, y, cw - 70, 10, 5, soft); int bw = (cw - 70) * (look >= 0 ? 0 : pc) / 100; if (bw > 8) rrect(X, y, bw, 10, 5, 0xD97757); fmt(b, sizeof b, "%d%%", look >= 0 ? 0 : pc); textb(X + cw - 54, y - 4, b, ink); y += 34;
+    u64 at = st == READY ? ~0ull : look >= 0 ? 0 : disk_at(); int cur = 0, ch = 0, nw = 0, same = 0; for (int i = 0; i < upf_n; i++) { if (upf[i].at <= at) cur = i; ch += upf[i].st == UP_CHANGED; nw += upf[i].st == UP_NEW; same += upf[i].st == UP_SAME; } if (look >= 0) cur = look < upf_n ? look : upf_n - 1;
+    int rows = (H - y - 78) / 24, from = cur - rows / 2; if (from > upf_n - rows) from = upf_n - rows; if (from < 0) from = 0;
+    for (int i = from; i < upf_n && i < from + rows; i++, y += 24) {
+        UpF *u = &upf[i]; int done = st == READY || (look < 0 && i < cur), now = look < 0 && st != READY && i == cur; u32 c = now ? ink : done ? 0x9F98A8 : soft; if (now) rrect(X - 10, y - 4, cw + 20, 24, 6, mix(0xD97757, bg, 60));
+        if (done) { line(X + 2, y + 8, X + 6, y + 12, 0x7FB77E); line(X + 6, y + 12, X + 13, y + 3, 0x7FB77E); line(X + 2, y + 9, X + 6, y + 13, 0x7FB77E); line(X + 6, y + 13, X + 13, y + 4, 0x7FB77E); } else if (now) circ(X + 7, y + 8, 4, 0xD97757, 255); else circ(X + 7, y + 8, 2, soft, 255);
+        text(X + 26, y, u->what, c); if (cw > 760) text(X + 250, y, u->path + 1, now ? 0xB9B2C2 : soft); size_(z, sizeof z, u->now); size_(o, sizeof o, u->was);
+        if (u->st == UP_SAME) scpy(b, "the same", sizeof b); else if (u->st == UP_NEW) fmt(b, sizeof b, "new, %s", z); else if (u->st == UP_CHANGED && u->was && u->was / 100000 != u->now / 100000) fmt(b, sizeof b, "%s to %s", o, z); else if (u->st == UP_CHANGED) fmt(b, sizeof b, "changed, %s", z); else scpy(b, "...", sizeof b);
+        text(X + cw - textw(b), y, b, u->st == UP_NEW ? mix(0x7FB77E, bg, now || done ? 255 : 150) : u->st == UP_CHANGED ? mix(0xE9A97F, bg, now || done ? 255 : 150) : c);
+    }
+    char k_[50]; fmt(k_, sizeof k_, "%d files of yours are kept.", upf_kept);
+    if (look < 0) { fmt(b, sizeof b, "%d changed, %d new, %d the same. %s", ch, nw, same, upf_kept == 1 ? "1 file of yours is kept." : upf_kept ? k_ : ""); text(X, H - 52, b, dim); if (upf_lost) { fmt(b, sizeof b, "%d of your own files are too big to be kept on a stick: copy them again afterwards.", upf_lost); text(X, H - 30, b, 0xE9A97F); } } if (ticks - lastkey < 400 || W > 900) { scpy(b, "Up and down: how black", sizeof b); text(X + cw - textw(b), H - 52, b, soft); }
+    prop = 0; if (st != READY) redraw = 1;
+}

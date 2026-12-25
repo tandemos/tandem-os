@@ -117,7 +117,7 @@ void g_closeall(Guest *g);
 int g_ready(Guest *g, int fd, int wr);
 int g_tty_ready(Guest *g);
 int g_mk(Guest *g, const char *p, int dir);
-void fs_write(int n, u64 off, const void *d, u32 len);
+int fs_write(int n, u64 off, const void *d, u32 len);
 void fs_trunc(int n, u32 len);
 void g_random(Thr *t, u64 a, u64 n);                     /* secure random bytes */
 void g_dupref(Fd *f);                                    /* another descriptor now shares this one's pipe or socket */
