@@ -2,9 +2,10 @@
 # Boot Tandem on five kinds of machine at once and run the checks on each. "testall.sh net" runs only the network checks, "testall.sh install" only installing,
 # "testall.sh apps" only programs, apps and pointers;
 # INTERNET=1 also tries real websites. Logs and screenshots: build/test/
+# "testall.sh gentle [JOBS]" runs everything, but only 2 machines at a time and at low priority, for when somebody is using the computer.
 cd "$(dirname "$0")/.."
-rm -rf build/test; mkdir -p build/test build/nettest
-if command -v go > /dev/null; then   # the network checks need test programs that aren't in the normal disc
+[ "$1" = one ] || rm -rf build/test; mkdir -p build/test build/nettest
+if [ "$1" != one ] && command -v go > /dev/null; then   # the network checks need test programs that aren't in the normal disc
   for t in linux:nettest-linux windows:nettest.exe darwin:nettest-mac; do (cd programs/go && CGO_ENABLED=0 GOOS=${t%%:*} GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o ../../build/nettest/${t##*:} ./nettest) & done; wait
 fi
 one() {  # port mode test
@@ -25,6 +26,13 @@ one() {  # port mode test
   esac >> $d/log 2>&1 || echo "FAILED: $n" >> $d/log
   [ -z "$q" ] || { kill $q; wait $q; } 2>/dev/null
 }
+[ "$1" = one ] && { shift; [ "$2 $3" = "--utm net" ] && export TANDEM_FWD=18080; one "$@"; exit; }
+if [ "$1" = gentle ]; then
+  { for t in "--utm ptr" "--utm prog" "--utm app" "--arm ptr" "--arm prog" "--utm install" "--arm install" "--arm update" "--usb install" "--uefi install" "--usb install-next" "--usb install-next-4096" "--arm install-next" "--utm install-4096" \
+      "--usb crash" "--usb crashmem" "--arm crash" "--arm crashmem" "bios crash" "--utm agent" "--arm agent" "--usb agent" "--utm net" "--arm net" "--usb net" "--uefi net" "--usb ptr" "--usb prog" "--uefi prog" "--uefi app" "bios app"; do echo "$t"; done; } |
+    awk '{print 4600 + NR * 12, $0}' | nice -n 10 xargs -P "${2:-2}" -L 1 tools/testall.sh one
+  grep -hE "^==|FAIL|Trace|Error|never|not start|stopped" build/test/*/log; ! grep -qE "FAIL|Trace|never|not start" build/test/*/log; exit
+fi
 # waves, so the computer is never overloaded: fast (hypervisor) machines, then emulated ones
 [ -n "$1" ] && [ "$1" != apps ] || { one 4600 --utm ptr & one 4610 --utm prog & one 4620 --utm app & one 4630 --arm ptr & one 4640 --arm prog & wait; }
 [ "$1" = net ] || [ "$1" = apps ] || { one 4700 --utm install & one 4710 --arm install & one 4720 --arm update & wait; one 4700 --usb install & one 4710 --uefi install & wait

@@ -57,8 +57,9 @@ def find(): sh("update check"); time.sleep(.3); return settle()
 def disk():
     h = hashlib.sha256(); f = open(HD, "rb"); f.seek(0); h.update(f.read(257 << 20)); return h.hexdigest()      # everything but the files partition
 def update():
-    press(*ctl("settings", 60)); e = time.time() + 120; n = 0; time.sleep(1)
-    if "available" in status(): time.sleep(4); press(*ctl("settings", 60))      # a notice was in the way
+    press(*ctl("settings", 60)); e = time.time() + 120; n = 0; f = time.time() + 6
+    while "available" in status() and time.time() < f: time.sleep(.1)
+    if "available" in status(): press(*ctl("settings", 60))                                       # a notice was in the way of the first click
     while time.time() < e and n < 3:
         s = status()
         if "Writing" in s: n += 1; agentctl.screenshot(out + f"/writing-{n}.png"); time.sleep(.6)
