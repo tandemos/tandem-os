@@ -13,6 +13,13 @@ If there is a newer version, press **Update**, then **Restart**:
 Networking needs a cable, or one of the Macs in [WIFI.md](WIFI.md). Tandem 1.0 has no updater: write 1.1 to a stick by hand, and use **Update, keep files** in
 Install Tandem if it is on a disk.
 
+While it writes, a black screen lists every file of the new version: what it is (CCL, the TK kernels, XNU, Linux, Java, apps...), whether it is new,
+changed or the same, and where the writing is. Up and down make the black lighter, for LCD screens on which real black looks patchy. Tandem can't tell by
+itself which kind of screen you have.
+
+**What is yours stays**: Wi-Fi files, CCL's settings, the agents you trust, and apps and programs on the drive that the new version doesn't have. A stick
+has 12 MB to spare for them; what doesn't fit is counted on the screen, and has to be copied again.
+
 ## What is checked
 
 - The connection to GitHub is HTTPS with certificates checked.

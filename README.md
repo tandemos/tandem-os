@@ -50,7 +50,7 @@ isn't in the Homebrew folder.
 | TK core | `kernel/hw.c` | IDT, 8259 PIC, PIT, PS/2 keyboard and mouse, COM1, CMOS RTC, CPUID, TSC timebase calibrated against the RTC |
 | Personalities | `kernel/proc.c` | Two kernel personalities over one core: **TK native** and an **XNU-style Mach personality** (tasks, Mach ports with out-of-line messages, a bootstrap port, separate PID namespaces) |
 | Two init systems | `kernel/proc.c` | **tinit** reads `/etc/tinit/*.unit` (`restart=always`); **launchd** reads real `.plist` files in `/System/Library/LaunchDaemons` (`Label`, `Program`, `RunAtLoad`, `KeepAlive`). Stopped services are respawned. |
-| Desktop | `kernel/ui.c` | Window manager plus five shell styles: Tandem (fusion), GNOME, KDE, Mac and Windows. Dock, panel or taskbar, launcher, notifications |
+| Desktop | `kernel/ui.c` | Window manager plus 44 desktops, from GNOME and KDE to i3, macOS 27 and System 7: [docs/THEMES.md](docs/THEMES.md). Dock, panel or taskbar, launcher, notifications |
 | Apps | `kernel/apps.c` | Terminal (`launchctl`, `tinit`, `ps`, `kill`, `ls`, `cat`, `neofetch`...), Files, Notes, Settings, Activity Monitor, Agent Bridge, Sketch, About |
 | Clawd | `kernel/ui.c` | Desktop companion that walks, blinks, sleeps, gives tips, reacts to apps and agents. Click to pet, drag to move. Run by `clawdd` under tinit or launchd |
 | Agent bridge | `kernel/agent.c` | Line protocol on COM1 with JSON replies: COM1 -> agentd -> Mach port `com.tandem.WindowServer` -> reply port |
@@ -82,6 +82,10 @@ runs its shaders, so 3D is slow. Sound, network and threads aren't there for app
 UEFI builds also run 64-bit Linux, Windows and Mac programs, including simple windowed Win32 and AppKit
 ones. Put your own in `programs/mine/` and rebuild. What works and what doesn't:
 [docs/PROGRAMS.md](docs/PROGRAMS.md).
+
+**Java**: `java -jar FILE.jar` runs programs without windows, with the real OpenJDK 21. **Mac disk images**: click a `.dmg`. **Old games**: NES, Super
+Nintendo and a Macintosh Plus in the [Arcade](docs/ARCADE.md). **As a server**: `serve` shows a folder to your network, also in a container:
+[docs/SERVER.md](docs/SERVER.md). **Eilik**, the desk robot: [docs/EILIK.md](docs/EILIK.md).
 
 **OpenGL 3.3 and Vulkan work for Windows programs, and Metal for Mac programs**, with shaders. The processor draws all of it, so it suits
 small 3D programs. Clawd in Vulkan and Clawd in Metal are in the dock. See [docs/GRAPHICS.md](docs/GRAPHICS.md).

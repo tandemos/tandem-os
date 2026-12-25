@@ -2,7 +2,7 @@
 
 ## Desktops, palettes and workspaces (5.0)
 
-Settings > **Desktops** shows 24 of them. Each one changes the bar, dock, window buttons, corners, colours and wallpaper, so Tandem looks and works
+Settings > **Desktops** shows 44 of them, on two pages. Each one changes the bar, dock, window buttons, corners, colours and wallpaper, so Tandem looks and works
 like that desktop. They are drawn by Tandem itself; none of those projects' code is in it.
 
     style Ubuntu        Tandem GNOME KDE Mac Windows Ubuntu Cinnamon XFCE MATE LXQt LXDE Budgie Pantheon Deepin COSMIC Unity

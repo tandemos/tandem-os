@@ -59,3 +59,11 @@ Web runs the scripts of a page, with [goja](https://github.com/dop251/goja) as t
 only load data from the page's own site, and run inside `/Programs/fetch`, so they can't touch the system.
 
 Not there: typing into fields, pictures, CSS layout, modules (`type="module"`), cookies and logins. Big web apps won't work.
+
+## Mac disk images
+
+Click a `.dmg`, or type `open FILE.dmg`: what is in it appears in `/Volumes`, and `eject NAME` takes it away. HFS+ and APFS, unpacked, zlib, bzip2, LZFSE
+and ADC. Not encrypted ones, and not LZMA. Everything is copied into memory, so a very big image comes in only partly, and Tandem says so. Only simple Mac
+programs run, see above. `tools/dmgtest/run.sh` makes ten kinds with macOS and compares every file.
+
+Java programs: [LINUX.md](LINUX.md). Games: [ARCADE.md](ARCADE.md).

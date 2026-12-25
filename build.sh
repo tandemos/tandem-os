@@ -103,7 +103,7 @@ if [ "${NO_CCL:-}" != 1 ]; then
   cp etc/* build/etc/
   FILES="$FILES TANDEM/ETC=build/etc"
   mkdir -p build/lin; [ -f linux/app/RVLINUX.GZ ] && cp linux/app/* build/lin/
-  if [ -f linux/app/RVLINUX.GZ ]; then [ "${TANDEM_LINUX:-}" = 1 ] && cp linux/efi/* build/lin/ 2>/dev/null; FILES="$FILES TANDEM/LINUX=build/lin"; fi      # beside Tandem (kernel/lin.c); tools/linux/get.sh
+  if [ -f linux/app/RVLINUX.GZ ]; then [ "${TANDEM_LINUX:-1}" = 1 ] && cp linux/efi/* build/lin/ 2>/dev/null; FILES="$FILES TANDEM/LINUX=build/lin"; fi      # beside Tandem (kernel/lin.c); tools/linux/get.sh
   [ -f trust/AGENTS.TXT ] && FILES="$FILES TANDEM/AGENTS.TXT=trust/AGENTS.TXT"      # agents that may take over: tools/tandem_agent.py trust
   [ -f wifi/CHIP.TRX ] && FILES="$FILES TANDEM/WIFI=wifi"        # your Mac's own Wi-Fi files, see docs/WIFI.md
   [ -n "${TANDEM_EXTRA:-}" ] && FILES="$FILES TANDEM/PROGRAMS=$TANDEM_EXTRA"

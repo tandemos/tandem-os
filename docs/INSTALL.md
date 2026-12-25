@@ -78,3 +78,9 @@ been tried on a real computer yet.
 GPT, with two partitions of ours: a 256 MiB EFI System Partition, which is a copy of the volume Tandem started from,
 and "Tandem files" (128 MiB, two slots). Disks with 512 and 4096-byte sectors both work; many internal SSDs are 4096,
 those in T2 Macs among them. The code is in `kernel/efi/disk.c`.
+
+## How much room is there?
+
+The installer draws every disk: what belongs to macOS, Windows, Linux, Tandem or something else, and what belongs to nobody. It says how big the biggest
+free stretch is, whether Tandem fits (it takes 403 MB), and how much stays free. In the Terminal, `diskutil list` and `df` say the same in words.
+Neither changes anything.
