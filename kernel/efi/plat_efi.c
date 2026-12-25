@@ -879,7 +879,7 @@ EFI_STATUS efi_main(EFI_HANDLE img, EFI_SYSTEM_TABLE *st) {
     }
     u64 want = inf->HorizontalResolution * (u64)inf->VerticalResolution * 4 * 3 + (96ull << 20);
     if (want < mem_total / 2) want = mem_total / 2;
-    if (want > (512ull << 20)) want = 512ull << 20;
+    if (want > (1536ull << 20)) want = 1536ull << 20;                       /* Java alone takes 700 MB */
     u64 heap = 0;
     while (want >= (48ull << 20) && BS->AllocatePages(AllocateAnyPages, EfiLoaderData, want >> 12, &heap)) want /= 2;
     if (!heap) { st->ConOut->OutputString(st->ConOut, L"Tandem OS: not enough memory.\r\n"); return 1; }

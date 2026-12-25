@@ -203,7 +203,11 @@ int msg_recv(int port, Msg *m);
 void port_free_owner(int pid);
 
 typedef struct { int used, parent, dir, len, cap; char name[64]; char *data; } FNode;   /* cap: 0 when data is exactly len + 1 */
+#if defined(__i386__)
 #define MAXF 512
+#else
+#define MAXF 4096
+#endif
 extern FNode fs[MAXF];
 void fs_init(void);
 int fs_resolve(const char *path, int cwd);
@@ -360,6 +364,11 @@ void anet_drop(int i);
 void anet_draw(void);                   /* the "let this agent in?" question */
 int anet_click(int x, int y, int real); /* 1 if the click was for it */
 void web_text(Win *w, Sb *o);
+/* ---- emu/emu.c: the Arcade; files.c: what opens what (stubs in hw.c) ---- */
+void emu_register(void); int emu_gaming(void); int emu_can(int node); int ui_held(void);
+int file_open(int node);                /* opens it with whatever fits. 0: nothing special does */
+int dmg_open(int node, char *err, int n); int dmg_is(const char *name, const u8 *d, u32 n);
+const char *jar_start(int f, const char *args, int cols, int rows, void (*out)(void *, const char *, int), void *ctx, void (*done)(void *, int, const char *)); int jar_have(void); int jar_is(int node); int jar_on(void);
 int cp437(int unicode);
 /* ---- efi/disk.c: installing, and keeping files on an installed disk (stubs in hw.c) ---- */
 void disk_load(void);                   /* at startup: bring back the saved files */

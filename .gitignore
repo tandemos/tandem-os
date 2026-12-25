@@ -26,3 +26,10 @@ shim/
 # who may take over a stick built here: tools/tandem_agent.py trust
 /trust/
 /docker/tandem.iso
+# never: other people's games, ROMs and disks
+*.rom
+*.dsk
+*.nes
+*.sfc
+*.smc
+*.dmg

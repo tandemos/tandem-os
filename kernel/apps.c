@@ -404,6 +404,14 @@ static void cmd_linux(int ac, char **av) {
     if (linterm) for (int i = 0; i < MAXW; i++) if (wins[i].used && wins[i].st == linterm && linterm != ot && linterm->lin) { linterm->lin = 0; prog_done(linterm, 0, 0); }
     linterm = ot; ot->lin = 1; linux_attach(lin_out, ot);
 }
+/* java: a .jar in this window, or for an agent, all it says at once */
+static int jcap; static void jcap_end(void *c, int code, const char *e) { if (e) sb_fmt(c, "%s\n", e); else if (code) sb_fmt(c, "[it ended with code %d]\n", code); jcap = 0; }
+static void jend(void *ctx, int code, const char *e) { Term *t = ctx; if (!t || !t->lin) return; t->lin = 0; linterm = 0; prog_done(t, code, e); }
+static void cmd_java(int f, const char *args) {
+    const char *e; if (f <= 0) { out("java: no such file. usage: java -jar FILE.jar [words for it]\n"); return; } char why[100]; if (!guard_start(f, why, sizeof why)) { outf("%s\n", why); return; }
+    if (!ot) { if (!osb) return; if ((e = jar_start(f, args, 100, 30, capnet, osb, jcap_end))) { outf("%s\n", e); return; } jcap = 1; for (u32 end = ticks + 24000; jcap && (int)(end - ticks) > 0;) { linux_tick(); plat_poll(); } if (jcap) linux_stop(); return; }
+    out("\x01" "6Starting Java...\x01" "0\n"); if ((e = jar_start(f, args, TC - 1, trows > 5 ? trows : 24, lin_out, ot, jend))) { outf("\x01" "5%s\x01" "0\n", e); return; } ot->lin = 1; linterm = ot;
+}
 static void cmd_help(void) {
     out("\x01" "1Tandem shell\x01" "0 - commands:\n"
         "  \x01" "4system\x01" "0   uname [-a]  ps  kill <pid>  kernel  ports  mem  uptime  date\n"
@@ -412,6 +420,8 @@ static void cmd_help(void) {
         "  \x01" "4programs\x01" "0 run <file> [args], ./<file>, or a name from /Programs (Linux, Windows, Mac)\n"
         "  \x01" "4network\x01" "0  wifi  ifconfig  netstat  ping [-c n] <host>  nslookup <name>  fetch <address>  web <address>\n"
         "           serve <port> [folder]  broadcast on|off\n"
+        "  \x01" "4java\x01" "0     java -jar FILE.jar [words]   Java programs, with the real OpenJDK 21\n"
+        "  \x01" "4dmg\x01" "0      open FILE.dmg   eject NAME   Mac disk images, in /Volumes\n"
         "  \x01" "4linux\x01" "0    linux [status | stop]   a real Linux kernel, running beside Tandem\n"
         "  \x01" "4packages\x01" "0 poj list | search | install | installed | remove\n"
         "  \x01" "4root\x01" "0     root  sudo <command>  passwd   (to change Tandem's own folders)\n"
@@ -510,14 +520,18 @@ static void run_line(char *line) {
     else if (!scmp(c, "rm") && ac > 1) {
         int f = fs_resolve(av[1], *cwd);
         if (f <= 0) outf("rm: %s: not found\n", av[1]); else if (!denied(f, av[1])) fs_del(f);
+    } else if (!scmp(c, "eject")) {
+        char p[128]; if (ac < 2) { out("usage: eject NAME   (what is in /Volumes)\n"); return; } const char *nm = argrest; if (starts(nm, "/Volumes/")) nm += 9; fmt(p, sizeof p, "/Volumes/%s", nm); int f = fs_resolve(p, 0);
+        if (f <= 0 || fs[f].parent != fs_resolve("/Volumes", 0)) outf("eject: there is no '%s' in /Volumes\n", nm); else { fs_del(f); outf("ejected %s\n", nm); }
     } else if (!scmp(c, "open")) {
         if (ac > 1 && (starts(av[1], "http://") || starts(av[1], "https://"))) { Win *w = win_open(app_find("web"), argrest); outf(w ? "opened in Web\n" : "Web isn't available here\n"); return; }
         int a = ac > 1 ? app_find(av[1]) : -1;
         char path[128] = "";
         if (a < 0 && ac > 1) {
-            int f = fs_resolve(av[1], *cwd);
+            int f = fs_resolve(av[1], *cwd); if (f < 0) f = fs_resolve(argrest, *cwd);      /* names with spaces */
             int l = f > 0 ? slen(fs[f].name) : 0;
             if (f > 0 && (prog_kind(f) > 0 || (fs[f].dir && l > 4 && !scmp(fs[f].name + l - 4, ".app")))) { Win *w = prog_open(f, -1); outf(w ? "started %s\n" : "could not start %s\n", fs[f].name); return; }
+            if (f > 0 && !fs[f].dir && file_open(f)) { outf("opened %s\n", fs[f].name); return; }
             if (f > 0) { a = fs[f].dir ? A_FILES : A_NOTES; fs_path(f, path, sizeof path); }
         } else if (ac > 2) {
             int f = fs_resolve(av[2], *cwd);
@@ -571,6 +585,10 @@ static void run_line(char *line) {
     else if (!scmp(c, "pointer")) { if (ac > 1) { int v = katoi(av[1]); if (v >= 1 && v <= 10) { me.ptr = v; me_save(); } else out("pointer 1 to 10: how fast the trackpad and mouse go\n"); } Sb s = {0}; sb_fmt(&s, "Pointer speed %d of 10\n", me.ptr ? me.ptr : 7); ptr_describe(&s); if (s.b) out(s.b); kfree(s.b); }
     else if (!scmp(c, "theme")) theme_cmd(ac, av, out);
     else if (!scmp(c, "linux")) cmd_linux(ac, av);
+    else if (!scmp(c, "java") || (!scmp(c, "run") && ac > 1 && jar_is(fs_resolve(av[1], *cwd)))) {
+        if (ac < 2 || !scmp(av[1], "-version") || !scmp(av[1], "--version")) { out(jar_have() ? "OpenJDK 21, on the Linux beside Tandem. java -jar FILE.jar [words for it]\n" : "Java isn't on this drive. Your Tandem was built without it.\n"); return; }
+        char nm[160]; int n = 0, q = 0; const char *a = argrest; if (starts(a, "-jar ")) a += 5; while (*a == ' ') a++; if (*a == '"') { q = 1; a++; } while (*a && *a != (q ? '"' : ' ') && n < 159) nm[n++] = *a++; nm[n] = 0; if (q && *a) a++; while (*a == ' ') a++; cmd_java(fs_resolve(nm, *cwd), a);
+    }
     else if (!scmp(c, "poj")) cmd_poj(ac, av, argrest);
     else if (!scmp(c, "gpu")) { Sb s = {0}; gpu_describe(&s); if (s.b) out(s.b); kfree(s.b); }
     else if (!scmp(c, "root") || !scmp(c, "sudo") || !scmp(c, "su")) cmd_root(argrest, 0);
@@ -701,6 +719,7 @@ static void term_draw(Win *w, int ox, int oy, int cw, int ch) {
 static void term_key(Win *w, int k) {
     Term *t = w->st;
     if (t->run) { prog_input(t->run, k); return; }
+    if (t->lin && jar_on()) { if (k == (K_CTRL | 'c')) linux_stop(); else linux_type(k); return; }
     if (t->lin) { if (k == (K_CTRL | ']') || !linux_state()) { linux_attach(0, 0); prog_done(t, 0, 0); } else linux_type(k); return; }
     if (t->net) { if (k == (K_CTRL | 'c')) { tput(t, "^C"); tnl(t); netcmd_stop(t->net, 0); } return; }
     if (agent_input && !agent_full) { if (t->ask) return; t->agent = 1; }                   /* agents don't get to try passwords, and what they type never runs as root */
@@ -732,7 +751,7 @@ static void term_key(Win *w, int k) {
     else if (k >= 32 && k < 127 && t->il < TWRAP - t->x - 1) { t->in[t->il++] = (char)k; t->in[t->il] = 0; }
 }
 
-static void term_close(Win *w) { Term *t = w->st; if (t && t->lin) linux_attach(0, 0); if (t && t->run) { int r = t->run; t->run = 0; if (r == pj.run) pj.run = 0; prog_kill(r); } if (t && t->net) netcmd_stop(t->net, 1); }
+static void term_close(Win *w) { Term *t = w->st; if (t && t->lin && jar_on()) { t->lin = 0; linterm = 0; linux_stop(); } if (t && t->lin) linux_attach(0, 0); if (t && t->run) { int r = t->run; t->run = 0; if (r == pj.run) pj.run = 0; prog_kill(r); } if (t && t->net) netcmd_stop(t->net, 1); }
 
 /* ================================================================ Files */
 typedef struct { int dir, scroll; } Fl;
@@ -791,7 +810,7 @@ static void files_click(Win *w, int x, int y) {
         if (k > 0 || app) prog_open(n, -1);
         else if (k < 0) { char b[120]; fmt(b, sizeof b, "This is a %s", prog_kindname(n)); toast("Tandem can't run this one", b); }
         else if (fs[n].dir) f->dir = n;
-        else { char p[128]; fs_path(n, p, sizeof p); win_open(A_NOTES, p); }
+        else if (!file_open(n)) { char p[128]; fs_path(n, p, sizeof p); win_open(A_NOTES, p); }
     }
     redraw = 1;
 }

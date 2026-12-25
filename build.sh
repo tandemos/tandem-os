@@ -15,7 +15,7 @@ CFLAGS="--target=i686-elf -ffreestanding -fno-builtin -nostdlib -fno-stack-prote
 rm -rf build && mkdir -p build/obj build/iso/boot
 nasm -f elf32 kernel/entry.asm -o build/obj/0entry.o
 for f in kernel/*.c; do
-  case $f in kernel/lin.c|kernel/linapp.c) continue ;; esac      # 64-bit only
+  case $f in kernel/lin.c|kernel/linapp.c|kernel/dmg.c|kernel/files.c|kernel/unlzfse.c) continue ;; esac      # 64-bit only
   case "$f" in kernel/wasm.c|kernel/apphost.c|kernel/net.c|kernel/netcmd.c|kernel/web.c|kernel/agentnet.c|kernel/ed25519.c|kernel/power.c|kernel/png.c|kernel/update.c|kernel/touchbar.c|kernel/guard.c|kernel/glsl.c|kernel/glsw.c|kernel/quadhost.c|kernel/quadfs.c) continue ;; esac   # app runtime: UEFI builds only
   clang $CFLAGS -c "$f" -o "build/obj/$(basename "${f%.c}").o"
 done
@@ -32,7 +32,7 @@ printf 'Tandem OS 1.0 "Clawd" - boot this disc on a BIOS/legacy PC or in QEMU.\n
 build_efi_kernel() {  # $1 clang arch, $2 lld machine, $3 output
   local o=build/efi/$1; mkdir -p $o
   local pids=() extra=""; [ $1 = x86_64 ] && extra="-mno-red-zone"; extra="$extra $DV"
-  for f in lib gfx proc ui apps setup lin linapp agent main wasm apphost net netcmd web agentnet ed25519 power png update touchbar guard glsl glsw quadhost quadfs; do
+  for f in lib gfx proc ui apps setup lin linapp agent main wasm apphost net netcmd web agentnet ed25519 power png update touchbar guard glsl glsw quadhost quadfs dmg files; do
     clang --target=$1-unknown-windows -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -fshort-wchar \
       -O2 -std=gnu11 -fno-math-errno -Wall -Wno-unused-parameter -Wno-sign-compare -Wno-missing-field-initializers \
       -Wno-logical-op-parentheses -mno-stack-arg-probe $extra -Ikernel -Ibuild/ccl -c kernel/$f.c -o $o/$f.o
@@ -55,6 +55,12 @@ build_efi_kernel() {  # $1 clang arch, $2 lld machine, $3 output
     clang --target=$1-unknown-windows -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -fshort-wchar \
       -O2 -std=gnu11 -fno-math-errno -Wall -Wno-unused-parameter -Wno-sign-compare -Wno-missing-field-initializers -Wno-unused-function \
       -Wno-logical-op-parentheses -Wno-tentative-definition-array -mno-stack-arg-probe $extra -Ikernel -c $f -o $o/c_$(basename ${f%.c}).o & pids+=($!)
+  done
+  # the emulator cores (third_party/emu) and Apple's LZFSE see a small C library of our own
+  local U=third_party/emu/umac ei="--target=$1-unknown-windows -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -fshort-wchar -O2 -std=gnu11 -fno-math-errno -w -mno-stack-arg-probe $extra -Ikernel/emu/libc -Ikernel/emu"
+  clang --target=$1-unknown-windows -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -fshort-wchar -O2 -std=gnu11 -Wall -Wno-unused-parameter -Wno-sign-compare -mno-stack-arg-probe $extra -Ikernel -c kernel/emu/emu.c -o $o/e_emu.o & pids+=($!)
+  for f in kernel/unlzfse.c kernel/emu/consoles.c third_party/emu/agnes/agnes.c third_party/emu/lakesnes/*.c $U/src/*.c $U/musashi/m68kcpu.c $U/musashi/m68kops.c $U/musashi/softfloat/softfloat.c; do
+    clang $ei -I$U/include -I$U/musashi "-DMUSASHI_CNF=\"../include/m68kconf.h\"" -DUMAC_MEMSIZE=4096 -DDISP_WIDTH=512 -DDISP_HEIGHT=342 -c $f -o $o/e_$(basename ${f%.c})$(echo $f | cksum | cut -c1-4).o & pids+=($!)
   done
   for p in "${pids[@]}"; do wait $p; done
   $LLDLINK -subsystem:efi_application -entry:efi_main -nodefaultlib -machine:$2 -map:build/efi/$1.map -out:$3 $o/*.o
@@ -84,6 +90,8 @@ if [ "${NO_CCL:-}" != 1 ]; then
   for t in build/apps/*.TAP; do [ -f "$t" ] && FILES="$FILES TANDEM/APPS/$(basename "$t")=$t"; done
   # Linux, Windows and Mac programs: our samples, plus anything you drop in programs/mine
   programs/build.sh
+  python3 tools/emu_games.py build/programs
+  if [ -f programs/java/clawd/Main.java ] && [ -f linux/app/JAVA.GZ ] && command -v javac > /dev/null; then javac --release 21 -d build/java programs/java/clawd/Main.java && printf 'Main-Class: clawd.Main\n' > build/java/m && jar cfm build/programs/clawd.jar build/java/m -C build/java clawd; fi
   FILES="$FILES TANDEM/PROGRAMS=build/programs"
   mkdir -p programs/mine build/etc/ssl
   # the public list of certificate authorities, for HTTPS

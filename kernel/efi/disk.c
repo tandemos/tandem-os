@@ -480,8 +480,8 @@ static u32 savet, lastsave;
 static short rec[MAXF], ord[MAXF];
 
 static int sysdir(const char *n) {
-    static const char *S[] = {"System", "Applications", "Programs", "etc", "var", "dev", "tmp"};
-    for (int i = 0; i < 7; i++) if (!scmp(n, S[i])) return 1;
+    static const char *S[] = {"System", "Applications", "Programs", "etc", "var", "dev", "tmp", "Volumes"};
+    for (int i = 0; i < 8; i++) if (!scmp(n, S[i])) return 1;
     return 0;
 }
 static int walk(int dir, int n, int depth) {                                 /* everything that is kept, parents first */

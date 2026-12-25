@@ -880,6 +880,7 @@ void ui_move(int x, int y) {
     } else if (cap_id && mb_down && (w = win_get(cap_id)) && apps[w->app].drag)
         apps[w->app].drag(w, mx - (w->x + 1), my - (w->y + 31));
 }
+int ui_held(void) { return mb_down; }
 void ui_button(int down) {
     wake();
     if (!agent_input) { handt = ticks | 1; anet_person(); }

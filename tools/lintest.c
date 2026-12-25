@@ -12,7 +12,7 @@ static void out(void *c, const char *s, int n) { fwrite(s, 1, n, stdout); fflush
 static u8 *gz(const char *f, u32 *n, int plain) { FILE *q = fopen(f, "rb"); if (!q) exit(2); if (plain) { fseek(q, 0, 2); *n = (u32)ftell(q); rewind(q); u8 *b = malloc(*n); fread(b, 1, *n, q); fclose(q); return b; } fclose(q); gzFile g = gzopen(f, "rb"); u8 *b = malloc(64 << 20); *n = (u32)gzread(g, b, 64 << 20); gzclose(g); return b; }
 int main(int ac, char **av) {
     u32 il, rl; u8 *im = gz(av[1], &il, 0), *rd = gz(av[2], &rl, 1); double lim = ac > 4 ? atof(av[4]) : 40; const char *cmd = ac > 3 ? av[3] : ""; int up = 0, at = 0;
-    if (!lin_boot(im, il, rd, rl, 256, "console=ttyS0 earlycon=sbi loglevel=6", out, 0)) { printf("no\n"); return 1; }
+    if (!lin_boot(im, il, rd, rl, getenv("LTMB") ? (u32)atoi(getenv("LTMB")) : 256, "console=ttyS0 earlycon=sbi loglevel=6", out, 0)) { printf("no\n"); return 1; }
     u64 t0 = plat_ns(), tu = 0, iu = 0; double t;
     while ((t = (plat_ns() - t0) / 1e9) < lim) {
         if (!lin_run(5000000)) { printf("\n[off]\n"); break; }
