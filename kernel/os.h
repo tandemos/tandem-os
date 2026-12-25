@@ -384,6 +384,8 @@ int disk_updating(char *why, int n);
 enum { UP_LOOK, UP_SAME, UP_CHANGED, UP_NEW };
 typedef struct { char what[40], path[100]; u32 was, now; u64 at; u8 st; } UpF;                /* one file of the new version */
 extern UpF upf[]; extern int upf_n, upf_kept, upf_lost; u64 disk_at(void); int disk_looking(int *of);
+void serve_boot(void); void serve_tick(void); void serve_cmd(int ac, char **av, int agent, void (*out)(const char *)); int serve_screen(void); int serve_busy(void); void serve_wake(void); void serve_draw(void);      /* serve.c */
+void plat_oem(void (*fn)(const char *)); int plat_site(const char *folder);
 int upd_screen(void); void upd_draw(void); void upd_key(int k); void upd_name(char *b, int n);
 /* ---- update.c: new versions from GitHub (stubs in hw.c) ---- */
 extern int upd_auto;                    /* look for them without being asked */

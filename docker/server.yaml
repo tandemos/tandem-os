@@ -1,0 +1,14 @@
+# Tandem as a web server for the folder ./site:  docker compose -f docker/server.yaml up -d      then http://localhost:8080
+services:
+  web:
+    image: tandem
+    restart: unless-stopped
+    environment: { TANDEM_SERVE: "1", TANDEM_HEADLESS: "1", TANDEM_MEM: "1024", TANDEM_CORES: "1" }
+    ports: ["127.0.0.1:8080:8080"]
+    volumes: ["./site:/site:ro"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 15s
+    # On Linux, much faster with hardware virtualization:
+    # devices: ["/dev/kvm"]
+    # group_add: ["${KVM_GID:-992}"]

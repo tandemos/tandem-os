@@ -364,3 +364,14 @@ void gpu_describe(Sb *o) {
     if (!k) sb_add(o, "The firmware shows no graphics card.\n");
     sb_fmt(o, "Screen %dx%d, through the card's own firmware. 3D is drawn by %d processor core%s.\n", W, H, cores(), cores() > 1 ? "s" : ""); if (big3) sb_add(o, "Tandem has no 3D driver for this card, so its own 3D power isn't used.\n");
 }
+
+/* the OEM strings of the machine (SMBIOS type 11): how a virtual machine or a container tells the system inside something */
+void plat_oem(void (*fn)(const char *)) {
+    static const EFI_GUID g3 = {0xf2fd1544, 0x9794, 0x4a2c, {0x99, 0x2e, 0xe5, 0xbb, 0xcf, 0x20, 0xe3, 0x94}}, g2 = {0xeb9d2d31, 0x2d88, 0x11d3, {0x9a, 0x16, 0x00, 0x90, 0x27, 0x3f, 0xc1, 0x4d}};
+    for (int want = 0; want < 2; want++) for (UINTN i = 0; i < ST->NumberOfTableEntries; i++) {
+        const u8 *e = ST->ConfigurationTable[i].VendorTable, *p, *end; if (memcmp(&ST->ConfigurationTable[i].VendorGuid, want ? &g2 : &g3, 16)) continue; u32 len;
+        if (!want && !memcmp(e, "_SM3_", 5)) { p = (const u8 *)(uptr)*(const u64 *)(e + 16); len = *(const u32 *)(e + 12); } else if (want && !memcmp(e, "_SM_", 4)) { p = (const u8 *)(uptr)*(const u32 *)(e + 24); len = *(const u16 *)(e + 22); } else continue; if (!p || len > 1 << 20) continue; end = p + len;
+        while (p + 4 < end && p[1] >= 4) { const u8 *s = p + p[1]; int ty = p[0]; if (ty == 127) return; if (s >= end) return; while (s < end && *s) { const u8 *b = s; while (s < end && *s) s++; if (s >= end) return; if (ty == 11) fn((const char *)b); s++; } p = s + (s == p + p[1] ? 2 : 1); }
+        return;
+    }
+}

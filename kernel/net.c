@@ -62,7 +62,8 @@ static int lh, lt;
 static u64 now, lastrx;
 int net_active(void) { return lastrx && net_ms() - lastrx < 25; }
 static const u8 bcast[6] = {255, 255, 255, 255, 255, 255};
-static void eth(u8 *f, const u8 *dst, int type, int n) { memcpy(f, dst, 6); memcpy(f + 6, net.mac, 6); p16(f + 12, (u32)type); if (n < 60) { memset(f + n, 0, (size_t)(60 - n)); n = 60; } net.tx += (u64)n; plat_net_send(f, n); }
+static int txfull;                                                           /* the card took no more just now */
+static void eth(u8 *f, const u8 *dst, int type, int n) { memcpy(f, dst, 6); memcpy(f + 6, net.mac, 6); p16(f + 12, (u32)type); if (n < 60) { memset(f + n, 0, (size_t)(60 - n)); n = 60; } net.tx += (u64)n; txfull = plat_net_send(f, n) != 0; }
 static void arp_send(int op, u32 ip, const u8 *mac) { u8 f[64]; const u8 z[6] = {0}; p16(f + 14, 1); p16(f + 16, 0x800); f[18] = 6; f[19] = 4; p16(f + 20, (u32)op); memcpy(f + 22, net.mac, 6); p32(f + 28, net.ip); memcpy(f + 32, op == 1 ? z : mac, 6); p32(f + 38, ip); eth(f, op == 1 ? bcast : mac, 0x806, 42); }
 static void arp_drop(Arp *a) { for (int i = 0; i < a->nq; i++) kfree(a->q[i]); a->nq = 0; }
 static Arp *arp_get(u32 ip, int make) {
@@ -134,7 +135,7 @@ typedef struct {
     u32 srtt, rvar, rto, wcap, good;
     u64 rttat, trtx, tack, tdead, tprobe;
     Ooo oo[32]; int noo;
-} Sock;
+int again; } Sock;
 #define NS 128
 static Sock sk[NS];
 static u8 fr[MTU + 64];
@@ -202,7 +203,8 @@ static void push(Sock *s) {                                          /* send wha
         if (!n && !(fin && off == s->sn)) break;
         if (n && n < (u32)s->mss && n < left && off) break;          /* wait for a full segment's worth of window */
         if (!s->rtt_on && s->nxt == s->high) { s->rtt_on = 1; s->rttseq = s->nxt + n; s->rttat = now; }
-        seg(s, s->nxt, (int)n, F_ACK | (n == left ? F_PSH : 0) | (fin ? F_FIN : 0));
+        txfull = 0; seg(s, s->nxt, (int)n, F_ACK | (n == left ? F_PSH : 0) | (fin ? F_FIN : 0));
+        if (txfull && n) { s->again = 1; if (!s->trtx) s->trtx = now + s->rto; break; }      /* go on from here in a moment */
         s->nxt += n;
         if (fin) { s->nxt++; if (!s->finsent) { s->finsent = 1; s->st = s->st == T_CLOSEW ? T_LASTACK : T_FIN1; } }
         if ((int)(s->nxt - s->high) > 0) s->high = s->nxt;
@@ -459,6 +461,7 @@ static void tcp_timers(void) {
         if (!s->used || s->type != SO_TCP) continue;
         if (s->tdead && now >= s->tdead && (s->st == T_TIMEW || s->orphan)) { if (s->orphan) sfree(s); else { s->st = T_CLOSED; s->tdead = 0; } continue; }
         if (s->tack && now >= s->tack) seg(s, s->nxt, 0, F_ACK);
+        if (s->again) { s->again = 0; push(s); }
         if (!s->trtx || now < s->trtx) continue;
         if (++s->tries > (s->st == T_SYNSENT || s->st == T_SYNRCVD ? 6 : 10)) { dead(s, 110); continue; }
         s->rto = s->rto * 2 > 30000 ? 30000 : s->rto * 2;

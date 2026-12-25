@@ -661,7 +661,8 @@ int plat_net_open(int want, u8 mac[6]) {
     if (!guard("network card", net_step, &a)) { bad = 1; nic = 0; return 0; }
     return a.r;
 }
-static void txdone(void) { void *b; u32 in; for (int k = 0; k < 32; k++) { b = 0; if (nic->GetStatus(nic, &in, &b) || !b) return; u64 i = (u64)((u8 *)b - txb) / 2048; if (i < 32) txbusy &= ~(1u << i); } }
+static u64 txlast;                                                            /* when the card last said it was done with a frame */
+static void txdone(void) { void *b; u32 in; for (int k = 0; k < 32; k++) { b = 0; if (nic->GetStatus(nic, &in, &b) || !b) return; u64 i = (u64)((u8 *)b - txb) / 2048; if (i < 32) txbusy &= ~(1u << i); txlast = plat_ns(); } }
 int plat_net_link(void) {
     if (wifi_online()) return 1;
     if (!nic) return 0;
@@ -674,6 +675,7 @@ int plat_net_send(const void *f, int n) {
     if (wifi_online()) return wifi_send(f, n);
     if (!nic || n > 2048) return -1;
     txdone();
+    for (u64 t0 = plat_ns(); txbusy == ~0u && plat_ns() - t0 < 2000000;) txdone();      /* all 32 are on their way: wait for one, never write over them */
     for (int i = 0; i < 32; i++) if (!(txbusy >> i & 1)) {
         memcpy(txb + i * 2048, f, n);
         txbusy |= 1u << i;
@@ -681,7 +683,7 @@ int plat_net_send(const void *f, int n) {
         txbusy &= ~(1u << i);
         return -1;
     }
-    txbusy = 0;                                                  /* a driver that never reports finished frames */
+    if (plat_ns() - txlast > 1000000000ull) { txbusy = 0; txlast = plat_ns(); }      /* a driver that never reports finished frames */
     return -1;
 }
 int plat_net_recv(void *f, int max) {
@@ -928,4 +930,21 @@ EFI_STATUS efi_main(EFI_HANDLE img, EFI_SYSTEM_TABLE *st) {
     klog("input: %d USB pointer(s), %d firmware pointer(s)", usbptrs, nfsp + nfap);
     tandem_main();
     return 0;
+}
+
+/* a drive next to Tandem's own (a folder given to a container, for example): all its files into a folder here */
+static int site_dir(EFI_FILE *dir, int to, int depth, u32 *left) {
+    int n = 0; u8 *info = kmalloc(1024); if (!info) return 0;
+    for (int g = 0; g < 2000; g++) {
+        UINTN sz = 1024; if (dir->Read(dir, &sz, info) || !sz) break; u64 attr = *(u64 *)(info + 72); CHAR16 *q = (CHAR16 *)(info + 80); char nm[64]; int l = 0; for (; q[l] && l < 63; l++) nm[l] = q[l] < 128 ? (char)q[l] : '_'; nm[l] = 0; if (nm[0] == '.' || !l || attr & 8) continue; EFI_FILE *f; if (dir->Open(dir, &f, q, 1, 0)) continue;
+        if (attr & 0x10) { int d = depth < 8 ? fs_new(to, nm, 1, 0) : -1; if (d > 0) n += site_dir(f, d, depth + 1, left); f->Close(f); continue; }
+        u64 len = *(u64 *)(info + 8); if (len <= *left && len < 256u << 20) { char *b = kmalloc((u32)len + 1); u64 at = 0; if (b) { while (at < len) { UINTN got = len - at; if (f->Read(f, &got, b + at) || !got) break; at += got; } int k = at == len ? fs_new(to, nm, 0, "") : -1; if (k > 0) { b[len] = 0; kfree(fs[k].data); fs[k].data = b; fs[k].len = (int)len; fs[k].cap = 0; *left -= (u32)len; n++; } else kfree(b); } } f->Close(f);
+    }
+    kfree(info); return n;
+}
+int plat_site(const char *folder) {
+    EFI_GUID gs = GUID_SFS; UINTN n = 0; EFI_HANDLE *hs = 0; int got = 0, to = fs_resolve(folder, 0); u32 left = heap_total() / 3; if (to < 0) to = fs_new(fs_resolve("/Users/clawd", 0), "Sites", 1, 0); if (to <= 0) return 0; if (!BS->LocateHandleBuffer(0, 0, 0, &n, &hs) && hs) { for (UINTN i = 0; i < n; i++) BS->ConnectController(hs[i], 0, 0, 1); BS->FreePool(hs); }      /* fast-booting firmware leaves drives asleep it didn't start from */
+    n = 0; hs = 0; if (BS->LocateHandleBuffer(2, &gs, 0, &n, &hs) || !hs) return 0;
+    for (UINTN i = 0; i < n && !got; i++) { EFI_SFS *s; EFI_FILE *root, *t; if (hs[i] == bootdev || BS->HandleProtocol(hs[i], &gs, (void **)&s) || s->OpenVolume(s, &root)) continue; if (!root->Open(root, &t, L"\\TANDEM", 1, 0)) t->Close(t); else if (!root->Open(root, &t, L"\\EFI", 1, 0)) t->Close(t); else got = site_dir(root, to, 0, &left); root->Close(root); }
+    BS->FreePool(hs); return got;
 }

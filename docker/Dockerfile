@@ -14,6 +14,6 @@ COPY files/nginx.conf /etc/nginx/tandem.conf
 COPY files/start.sh /usr/local/bin/tandem
 USER tandem
 VOLUME /data
-EXPOSE 6080 4777
-HEALTHCHECK --interval=20s --start-period=40s CMD wget -q -O /dev/null http://127.0.0.1:6080/ && [ -e /tmp/tandem-on ]
+EXPOSE 6080 4777 8080
+HEALTHCHECK --interval=20s --start-period=120s CMD [ -e /tmp/tandem-on ] && if [ -n "$TANDEM_SERVE" ]; then wget -q -O /dev/null http://127.0.0.1:8080/health; else wget -q -O /dev/null http://127.0.0.1:6080/; fi
 ENTRYPOINT ["/sbin/tini", "--", "tandem"]

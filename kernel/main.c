@@ -33,6 +33,7 @@ void tandem_main(void) {
     disk_settings();
     me_load();
     theme_load();
+    boot_step("server", serve_boot);
     if (!me.done && sizeof(void *) == 8) setup_start();
     {
         char ev[200];
@@ -54,6 +55,7 @@ void tandem_main(void) {
         net_poll();
         netcmd_tick();
         anet_tick();
+        serve_tick();
         disk_tick();
         upd_tick();
         setup_tick();
@@ -63,13 +65,13 @@ void tandem_main(void) {
         sched_run();
         int lb = linux_tick();
         { static int was; char ip[16]; int on = net_online(ip) == 1; if (on && !was) toast("Online", ip); if (on != was) { was = on; redraw = 1; } }
-        if ((redraw && (power_now == 2 || ticks - lastf >= 2)) || ticks - lastf >= (power_doze() ? 200u : 25u)) {
+        if ((redraw && !serve_screen() && (power_now == 2 || ticks - lastf >= 2)) || ticks - lastf >= (serve_screen() ? 100u : power_doze() ? 200u : 25u)) {
             u64 t0 = cycles();
             redraw = 0;
             ui_frame();
             proc_charge("com.tandem.WindowServer", (u32)((cycles() - t0) >> 8));
             lastf = ticks;
         }
-        if (prog_busy() || lb || (power_now == 2 && app_gaming())) plat_poll(); else plat_idle();
+        if (prog_busy() || lb || serve_busy() || (power_now == 2 && app_gaming())) plat_poll(); else plat_idle();
     }
 }
