@@ -5,7 +5,7 @@
 set -e; cd "$(dirname "$0")/.."; C=${CHAOS:-../tandem-chaos}; M=
 if [ "$1" = build ] || [ ! -f "$C/build/tandem-usb.img" ]; then
   [ "$1" = build ] && shift
-  echo "Building a Tandem that can be destroyed..."; mkdir -p "$C"; rsync -a --delete --exclude .git --exclude /website --exclude /build/test "$PWD/" "$C/"
+  echo "Building a Tandem that can be destroyed..."; mkdir -p "$C"; rsync -a --delete --exclude .git --exclude /website --exclude /build/test --exclude /rust/web/target "$PWD/" "$C/"
   (cd "$C" && env -u TANDEM_EXTRA -u TANDEM_SIGN TANDEM_DEFS=-DTANDEM_CHAOS ./build.sh > build.log 2>&1) || { tail "$C/build.log"; rm -f "$C/build/tandem-usb.img"; exit 1; }
 fi
 [ "$1" = build-only ] && exit
