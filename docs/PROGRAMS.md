@@ -27,7 +27,7 @@ Ways to start one:
 | Windows | console programs, and windows made with user32/gdi32: buttons, text boxes, lists, dialogs, painting; [OpenGL 3.3 and Vulkan](GRAPHICS.md) | .NET, DirectX, C++ exceptions, extra DLL files, menus and icons (accepted, not drawn) |
 | Mac | command-line programs, Objective-C with ARC and blocks, a basic AppKit (windows, buttons, sliders, text fields, alerts, drawing, timers), [Metal](GRAPHICS.md) with shaders as text | Swift, Interface Builder files, images, most of Cocoa's thousands of classes |
 
-Sockets work (IPv4). Nothing gets sound (Tandem itself has none), 32-bit and ARM-only programs
+Sockets work (IPv4). These programs get no sound, 32-bit and ARM-only programs
 don't run, and AVX isn't supported. Big commercial apps (browsers, Office, Photoshop, games) will not run.
 A program that needs something missing stops with a message that names it.
 
@@ -54,7 +54,7 @@ tools/testall.sh                                                          # boot
 
 ## JavaScript in Web
 
-Web runs the scripts of a page, with [goja](https://github.com/dop251/goja) as the engine and our own document, window and element objects
+Web shows pages as they look ([WEB.md](WEB.md)) and runs their scripts, with [goja](https://github.com/dop251/goja) as the engine and our own document, window and element objects
 (`programs/go/fetch/js.go`, `prelude.js`). Buttons and everything else that listens for clicks become links. Scripts get 12 seconds, may
 only load data from the page's own site, and run inside `/Programs/fetch`, so they can't touch the system.
 

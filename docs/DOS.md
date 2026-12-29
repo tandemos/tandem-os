@@ -11,7 +11,7 @@ Tetris, Floppy Bird, Space Invaders, BlockDrop, a snake, and a DOS prompt.
 nothing else of Tandem. Names that are too long for DOS are shortened (`LONGNA~1.TXT`).
 
 - In DOOM the arrows walk, X shoots and Space opens doors. Keyboards don't tell Tandem when a key is let go, so a tap counts for a third of a second.
-- No sound, no EMS memory, no Windows 3 programs, no floppy or CD drives.
+- Only the PC's beeper, no Sound Blaster, no EMS memory, no Windows 3 programs, no floppy or CD drives.
 - Games unpacked from the drive, and what they save, are gone after a restart.
 - The old 32-bit Tandem for BIOS computers runs DOS programs as well. It can't read drives, so four are built in.
 

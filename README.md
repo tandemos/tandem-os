@@ -66,7 +66,7 @@ One Tandem runs four at once: TK, the Mach/XNU personality, a real Linux ([docs/
 
 ![TempleOS in a window](docs/templeos.png)
 
-Also: DOS programs with 16 and 32 bits, DOOM included ([docs/DOS.md](docs/DOS.md)), TandemVR ([docs/VR.md](docs/VR.md)), and Clawdcraft, a small world of blocks.
+Web draws pages with Stylo, the style engine of Firefox ([docs/WEB.md](docs/WEB.md)). Also: DOS programs with 16 and 32 bits, DOOM included ([docs/DOS.md](docs/DOS.md)), TandemVR ([docs/VR.md](docs/VR.md)), and Clawdcraft, a small world of blocks.
 
 ## Apps
 
@@ -201,7 +201,7 @@ from 2013.
 - Tandem apps and daemons are built-in kernel tasks, scheduled cooperatively. Foreign programs run inside an interpreter, which also keeps them away from the kernel's memory.
 - On real machines Tandem is UEFI-hosted: it uses the firmware's display, USB input, clock and serial drivers rather than its own.
 - Files live in memory. They are kept only when Tandem is [installed on a disk](docs/INSTALL.md), up to 64 MB.
-- There is no sound. Wi-Fi works on one MacBook Pro model so far, with files from your own macOS: [docs/WIFI.md](docs/WIFI.md).
+- Sound works with Intel HD Audio, the chip of most PCs, but not on Macs: [docs/SOUND.md](docs/SOUND.md). Wi-Fi works on one MacBook Pro model so far, with files from your own macOS: [docs/WIFI.md](docs/WIFI.md).
 - `touchbar wake now` (T2 Macs) is an experiment. On a real MacBook it froze the keyboard and trackpad; since 1.2 Tandem gives them
   back to Apple's driver after 20 seconds without an answer. That is only tested against a pretend T2.
 - Tandem's own folders can only be changed as [root](docs/POJ.md#root), but there is one user, and root protects files, not memory.

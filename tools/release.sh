@@ -4,7 +4,7 @@
 set -euo pipefail; cd "$(dirname "$0")/.."; SRC=$PWD; OUT=${1:-$SRC/../tandem-release}; [ -z "$(git status --porcelain)" ] || { echo "commit first"; exit 1; }
 rm -rf "$OUT/src"; mkdir -p "$OUT/home" "$OUT/out"; git clone -q . "$OUT/src"; cd "$OUT/src"
 cp "$SRC/apps/hollow/app.wasm" apps/hollow/; rm -rf apps/captcha;                  # The Last Captcha has not been published: only in its author's own builds
- cp -R "$SRC/linux" "$SRC/temple" .; mkdir -p dos; cp -R "$SRC/dos/games" dos/
+ cp -R "$SRC/linux" "$SRC/temple" "$SRC/web" .; mkdir -p dos; cp -R "$SRC/dos/games" dos/
 # programs built elsewhere may carry the folder names of the computer they come from: same length, other letters
 python3 - "$USER" <<'P'
 import glob, sys
