@@ -63,6 +63,9 @@ void tandem_main(void) {
         serve_tick();
         disk_tick();
         upd_tick();
+#ifdef TANDEM_CHAOS
+        chaos_tick();
+#endif
         setup_tick();
         power_tick();
         tb_tick();

@@ -96,6 +96,9 @@ int weekday(int y, int m, int d);
 void tandem_main(void);
 void sleep_ticks(u32 n);
 void reboot(void);
+#ifdef TANDEM_CHAOS
+extern int chaos_left; int chaos_wipe(void); void chaos_tick(void);
+#endif
 void poweroff(void);
 #define K_UP 0x101
 #define K_DOWN 0x102
@@ -286,6 +289,7 @@ void clawd_tick(Proc *p);
 void clawd_pet(void);
 void clawd_agent_ping(void);
 void clawd_scare(const char *s);
+extern int clawd_dejavu;                    /* the bootloader brought Tandem back: he was there, in the dark */
 void clawd_watching(void);                  /* he is looking at a game: no tips */
 const char *clawd_mood(void);
 int clawd_x(void);

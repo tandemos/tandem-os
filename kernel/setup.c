@@ -63,6 +63,12 @@ static void toggle(int x, int y, int on, int id) { rrect(x, y, 46, 26, 13, on ? 
 
 static const char *const hello[] = {"Hello", "Ahoj", "Hallo", "Bonjour", "Hola", "Ciao", "Hej", "Merhaba"};
 static const char *const says[PAGES] = {"Psst. Down here. I'm Clawd!", "I'm Clawd. And you are...?", "Ooh, makeover time!", "I'd love some internet. For memes.", "I won't look. Promise.", "Robots knock first. House rule.", "You did it! I'm so proud."};
+/* after the bootloader put Tandem back (clawd_dejavu): the same crab, but he has seen things */
+static const char *const tired[PAGES] = {"", "I'm Clawd. I think. And you are...?", "Have we done this before?", "I'd love some internet. And a nap.", "I won't look. My eyes are closed anyway.", "House rule: nobody touches the slash.", "You did it! Can I sleep now?"};
+static const char *line_(int p) {
+    static const char *const d[] = {"...mmh?", "why do i remember like something happened", "and why am i so tired....???", "it was dark. there was a snake.", "...anyway. hi. I'm Clawd."};
+    if (!clawd_dejavu) return says[p]; if (p) return tired[p]; u32 k = (ticks - began) / 400; return d[k > 4 ? 4 : k];
+}
 static void go(int p, int d) { from = page; page = p; dir = d; moved = ticks; note[0] = 0; field = p == P_NAME ? 1 : p == P_ROOT && !root_has() ? 2 : 0; if (p == P_DONE) { doneat = ticks; for (int i = 0; i < 90; i++) { conf[i].x = W / 2 * 16; conf[i].y = (CY + 60) * 16; conf[i].vx = (int)(rnd() % 260) - 130; conf[i].vy = -(int)(rnd() % 210) - 60; conf[i].c = accents[rnd() % 7]; } } redraw = 1; }
 void setup_start(void) { setup_on = 1; page = P_HELLO; field = 0; began = ticks; moved = ticks - 100; scpy(nm, me.name, sizeof nm); redraw = 1; }
 void setup_end(int done) {
@@ -143,8 +149,8 @@ void setup_draw(void) {
         const char *s = "Welcome to Tandem"; head((W - headw(s)) / 2, H / 2 - 52, s, 0xE9E4F0);
         btn(W / 2 - 110, H / 2 + 14, 220, "Get started", 1, 1);
         const char *j = disk_live() ? "Just try it" : "Skip setup"; int jw = textw(j); text((W - jw) / 2, H / 2 + 76, j, hot((W - jw) / 2 - 12, H / 2 + 66, jw + 24, 34) ? 0xFFFFFF : 0xC9C2D6); zone((W - jw) / 2 - 12, H / 2 + 66, jw + 24, 34, 3);
-        int cx = W / 2 - 24, cy = H - 92; draw_clawd(cx, cy - (t % 300 < 30 ? isin((int)(t % 300) * 4) * 26 / 1024 : 0), 4, (int)(t / 40), t % 260 < 10, 0);
-        if (t > 120) { int w = textw(says[0]) + 28; rrect(cx + 24 - w / 2, cy - 50, w, 34, 12, 0xFFFFFF); text(cx + 38 - w / 2, cy - 41, says[0], 0x241F2B); }
+        int cx = W / 2 - 24, cy = H - 92; draw_clawd(cx, cy - (t % 300 < 30 ? isin((int)(t % 300) * 4) * 26 / 1024 : 0), 4, (int)(t / (clawd_dejavu ? 120 : 40)), t % 260 < (clawd_dejavu ? 215 : 10), 0);
+        if (t > 120) { int w = textw(line_(0)) + 28; rrect(cx + 24 - w / 2, cy - 50, w, 34, 12, 0xFFFFFF); text(cx + 38 - w / 2, cy - 41, line_(0), 0x241F2B); }
         prop = 0; return;
     }
     glass(0, 0, W, H, 0, 0x120E1E, page == P_LOOK ? 0 : 50);
@@ -163,8 +169,8 @@ void setup_draw(void) {
     /* Clawd walks along the top of the window */
     int w0 = CX + 60 + (CW - 170) * (from == P_HELLO ? page : from) / (PAGES - 1), w1 = CX + 60 + (CW - 170) * page / (PAGES - 1), cx = w0 + (w1 - w0) * (t > 70 ? 70 : t) / 70, walking = t < 70 && w0 != w1; if (walking) redraw = 1;
     int hop = page == P_DONE ? isin((int)(ticks * 5) & 127) * 20 / 1024 : 0; if (page == P_DONE) redraw = 1;
-    draw_clawd(cx, CY - 34 - hop, 4, walking ? (int)(ticks / 5) : page == P_ROOT ? 0 : (int)(ticks / 50), page == P_ROOT || ticks % 300 < 10, 0);
-    if (!walking) { const char *s = says[page]; int w = textw(s) + 28, bx = cx + 60; if (bx + w > W - 8) bx = cx - w - 12; if (CY > 90) { rrect(bx, CY - 48, w, 34, 12, 0xFFFFFF); text(bx + 14, CY - 39, s, 0x241F2B); } }
+    draw_clawd(cx, CY - 34 - hop, 4, walking ? (int)(ticks / 5) : page == P_ROOT ? 0 : (int)(ticks / 50), page == P_ROOT || ticks % 300 < (clawd_dejavu ? 240 : 10), 0);
+    if (!walking) { const char *s = line_(page); int w = textw(s) + 28, bx = cx + 60; if (bx + w > W - 8) bx = cx - w - 12; if (CY > 90) { rrect(bx, CY - 48, w, 34, 12, 0xFFFFFF); text(bx + 14, CY - 39, s, 0x241F2B); } }
     if (page == P_DONE) { int q = (int)(ticks - doneat); if (q < 400) for (int i = 0; i < 90; i++) { int X = (conf[i].x + conf[i].vx * q) / 16, Y = (conf[i].y + conf[i].vy * q + q * q * 3 / 2) / 16; if (Y < H) rect(X, Y, 5 + i % 3, 3 + (q / 6 + i) % 6, conf[i].c); } }
     prop = 0;
 }

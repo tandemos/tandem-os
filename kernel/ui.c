@@ -297,7 +297,7 @@ static const char *tips[] = {
     "Two kernels, one desk. I live right in between.",
     "Try 'launchctl list' and 'tinit list' in Terminal.",
     "Agents can drive this whole OS over COM1!",
-    "Settings has five looks, and a dark mode.",
+    "Settings has 44 desktops, and a dark mode.",
     "Stop a daemon in Activity Monitor. Its init brings it back.",
     "'neofetch' in Terminal looks extra cute.",
     "Drag me around. I don't mind. Much.",
@@ -339,6 +339,14 @@ void clawd_watching(void) { cl_watch = ticks + 300; }
 void clawd_agent_ping(void) {
     if (!cl_agent_said || ticks - cl_agent_said > 3000) { clawd_say("An agent is driving! beep boop", 4); cl_agent_said = ticks; }
 }
+int clawd_dejavu;
+static int cl_dv; static u32 cl_dvt, cl_tired;                               /* which line, when the next one comes; worn out until */
+static int dejavu(void) {                                                    /* the first minutes after "Put Tandem back" */
+    static const struct { const char *s; int secs; } l[] = {{"...mmh?", 3}, {"why do i remember like something happened", 5}, {"and why am i so tired....???", 5}, {"it was dark. there was a snake.", 5}, {"...anyway. hi.", 4}};
+    if (!cl_dvt) { cl_dvt = ticks + 150; cl_tired = ticks + 30000; }
+    if (cl_dv == 5 || (int)(ticks - cl_dvt) < 0) return cl_dv < 5;
+    clawd_say(l[cl_dv].s, l[cl_dv].secs); cl_dvt = ticks + (u32)l[cl_dv].secs * 100 + 60; cl_dv++; return 1;
+}
 void clawd_tick(Proc *p) {
     (void)p;
     if (!clawd_on || ticks - cl_last < 5) return;
@@ -351,16 +359,17 @@ void clawd_tick(Proc *p) {
     if (cl_y < g) { cl_vy += 2; cl_y += cl_vy; if (cl_y >= g) { cl_y = g; cl_vy = 0; } }
     else if (cl_y > g) cl_y = g;
     if (ticks >= cl_next_blink) { cl_blink_until = ticks + 12; cl_next_blink = ticks + 250 + rnd() % 300; }
+    if (clawd_dejavu && !setup_on && cl_state != 3 && (int)(cl_scared - ticks) <= 0 && dejavu()) { cl_state = 0; return; }
     if (ticks - last_input > 4500 && cl_state != 2) { cl_state = 2; clawd_say("z z z", 4); }
     switch (cl_state) {
     case 0:
         if (--cl_timer <= 0) {
-            if (rnd() % 4 == 0 && (int)(cl_watch - ticks) < 0) { clawd_say(tips[1 + rnd() % 8], 6); cl_timer = 60; }
+            if (rnd() % 4 == 0 && (int)(cl_watch - ticks) < 0) { clawd_say((int)(cl_tired - ticks) > 0 && rnd() % 2 ? "*yaaawn*" : tips[1 + rnd() % 8], 6); cl_timer = 60; }
             else { cl_state = 1; cl_tx = 40 + (int)(rnd() % (u32)(W - 120)); }
         }
         break;
     case 1: {
-        int d = cl_tx - cl_x, v = (int)(cl_scared - ticks) > 0 ? 14 : 3;
+        int d = cl_tx - cl_x, v = (int)(cl_scared - ticks) > 0 ? 14 : (int)(cl_tired - ticks) > 0 ? 1 : 3;
         if (d > v) cl_x += v;
         else if (d < -v) cl_x -= v;
         else { cl_state = 0; cl_timer = 20 + rnd() % 50; }
@@ -399,7 +408,7 @@ static void draw_clawd_layer(void) {
     if (sh > 0) rrecta(cl_x + 4, g + CLH - 3, CLW - 8, 6, 3, 0x000000, sh);
     int bob = cl_state == 1 ? (cl_legs ? 0 : 2) : 0;
     int sleep = cl_state == 2;
-    draw_clawd(cl_x, cl_y + bob, tm.csz, cl_legs, sleep || ticks < cl_blink_until, 0);
+    draw_clawd(cl_x, cl_y + bob, tm.csz, cl_legs, sleep || ticks < cl_blink_until || (cl_tired && (int)(cl_tired - ticks) > 0 && ticks % 400 < 330), 0);
     for (int i = 0; i < 6; i++)
         if (hearts[i].t > ticks) {
             int age = 80 - (int)(hearts[i].t - ticks);

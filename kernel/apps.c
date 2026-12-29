@@ -460,6 +460,10 @@ static int rm_count(int f) { int n = 1; if (fs[f].dir) for (int i = 1; i < MAXF;
 static int rm_in(int f, int d) { while (f > 0) { if (f == d) return 1; f = fs[f].parent; } return 0; }
 static int rm_keep(int f, const char *n) { if (!rm_in(fs_resolve("/Users/clawd", 0), f)) return 0; outf("rm: %s: that is where you live. To empty it: rm -rf ~/*\n", n); return 1; }
 static void rm_root(int sure) {
+#ifdef TANDEM_CHAOS                                                          /* tools/chaos.sh, a machine made to be destroyed. No released Tandem has this */
+    if (!chaos_left) { (void)sure; int n = chaos_wipe(); outf("\x01" "5rm: %d files of the system are gone, and the rest follows.\x01" "0\nClawd let go of the slash.\n", n); clawd_scare("NOOOOOOOO"); chaos_left = 6; }
+    return;
+#endif
     if (!sure) { out("rm: / is everything there is, so no.\nClawd is standing in front of it with his arms wide open.\n"); clawd_scare("NOT THE SLASH!"); return; }
     static const char *const l[] = {"/System", "/Users", "/Programs", "/Applications", "/etc", "/Clawd", 0}; for (int i = 0; l[i]; i++) outf("\x01" "5deleting %s ...\x01" "0\n", l[i]);
     out("\x01" "5rm: /Clawd: he bit me\x01" "0\n\nJust kidding. Nothing was deleted. Clawd never let go of the disk.\n"); clawd_scare("I SAW THAT."); klog("rm: somebody tried to delete everything. Clawd remembers");

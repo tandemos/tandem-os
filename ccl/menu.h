@@ -219,11 +219,12 @@ static void lost_clawd(int x, int y, int s, int look, int step, int blink) {
     }
     rect(x + 5 * s, y + 4 * s + s / 4, 2 * s, s / 2 + s / 4, 0x5A2418);        /* his mouth is open */
 }
+#include "bld.h"
 static int lost(int visit) {
     static const char *const say[] = {"hello?", "where am i", "WHERE AM I", "there was a / here. it was RIGHT HERE", "im so confused", "WHAT THE HECK. WHERE AM I", "did somebody type rm -rf again",
-        "it is very dark", "TANDEM???", "...tandem?", "i counted the files. there are none", "i am just a crab. i can't fix this", "WHERE. AM. I."};
+        "it is very dark", "TANDEM???", "...tandem?", "i counted the files. there are none", "i am just a crab. i can't fix this", "am i out of bounds", "WHERE. AM. I."};
     static const char *const vis_[] = {"oh. hello", "this is where i go when Tandem is gone", "it isn't gone. right?", "RIGHT???", "please don't type rm -rf"};
-    const char *const *l = visit ? vis_ : say; int nl = visit ? 5 : 13;
+    const char *const *l = visit ? vis_ : say; int nl = visit ? 5 : 14;
     ser(visit ? "[ccl] visiting Clawd\n" : "[ccl] Tandem isn't on this drive. Clawd is alone and confused\n");
     u32 rnd = 7;
     for (u32 t = 0;; t++) {
@@ -245,7 +246,7 @@ static int lost(int visit) {
         else {
             ftc(&f15b, (int)W / 2, (int)H - 92, "Tandem isn't on this drive any more. Starting from a Tandem USB stick can put it back.", 0xBDB5CB);
             ftc(&f15b, (int)W / 2, (int)H - 66, "Nothing was changed on this computer. Clawd keeps looking.", 0xBDB5CB);
-            ftc(&f15b, (int)W / 2, (int)H - 32, "M  other systems       R  restart", 0xF6F1EA);
+            ftc(&f15b, (int)W / 2, (int)H - 32, "B  a desktop       M  other systems       R  restart", 0xF6F1EA);
         }
         present();
         EFI_INPUT_KEY k;
@@ -253,8 +254,10 @@ static int lost(int visit) {
             int c = k.UnicodeChar; if (c >= 'A' && c <= 'Z') c += 32;
             if (visit || c == 'm' || k.ScanCode == 23) return 0;
             if (c == 'r') do_reboot();
+            if (c == 'b' || c == '\r' || c == '\n') return bld(1);
         }
         if (!visit && t % 60 == 59 && there(TANDEM_EFI)) { ser("[ccl] Clawd found Tandem\n"); return 1; }
+        if (!visit && t > 400) return bld(1);                                  /* after a while he stops panicking and builds something */
         BS->Stall(40000);
     }
 }

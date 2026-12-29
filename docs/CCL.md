@@ -37,4 +37,12 @@ A mistake in this file can't stop the computer from starting: lines that aren't 
 
 ## When Tandem is gone
 
-If the bootloader is there but Tandem isn't, Clawd stands alone in the dark and wonders where he is. He looks for Tandem every few seconds and starts it when it is back. `M` shows the other systems, `R` restarts. To visit him while everything is fine, press `?` in the menu.
+If the bootloader is there but Tandem isn't, Clawd stands alone in the dark and wonders where he is. After a while he builds **BLD, the Bootloader Desktop** (`B` does it at once). It has windows, a dock, a mouse and keyboard, and:
+
+- **Put Tandem back** copies every missing file of Tandem from another drive that has one, such as a USB stick, checks it, and starts Tandem. It never writes over a file that is there. The kernel comes last, so a copy that is cut off doesn't look whole.
+- **Files** and a **Terminal** that look at every drive and change nothing.
+- Snake, and Clawd's diary.
+
+`M` shows the other systems, `R` restarts. In the boot menu, `D` opens BLD while everything is fine, and `?` visits Clawd. Only on computers with UEFI. On Macs, only mice that the firmware knows work.
+
+`tools/chaos.sh` starts a virtual machine where `rm -rf /` really deletes Tandem, to try all this.

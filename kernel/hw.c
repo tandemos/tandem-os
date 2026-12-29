@@ -481,3 +481,6 @@ int kernel_start(const u8 *p, u32 n) { (void)p; (void)n; return 0; }
 void tb_wake(Sb *o) { hw_report(o); }
 void tb_tick(void) { }
 void tb_sleep(void) { }
+#ifdef TANDEM_CHAOS
+int chaos_left; int chaos_wipe(void) { return 0; } void chaos_tick(void) { if (chaos_left) { chaos_left = 0; reboot(); } }      /* the chaos box is a UEFI machine */
+#endif
