@@ -16,7 +16,7 @@ export TANDEM_LINUX=${TANDEM_LINUX:-1}; unset TANDEM_EXTRA TANDEM_SIGN TANDEM_DE
 # look inside everything, packed files too, for what must not be there
 python3 - "$USER" <<'P'
 import glob, gzip, io, os, re, sys
-bad = [sys.argv[1].encode(), b"/Volumes/", b"@gmail.com"]; names = ["CHIP.TRX", "AGENTS.TXT", "PATMAT", "patmat"]; n = 0
+bad = [sys.argv[1].encode(), os.path.realpath("../..").encode(), b"@gmail.com"]; names = ["CHIP.TRX", "AGENTS.TXT", "PATMAT", "patmat"]; n = 0
 fs = [f for l in open("build/files.txt").read().split() for s in [l.split("=", 1)[1]] for f in ([s] if os.path.isfile(s) else [os.path.join(d, x) for d, _, y in os.walk(s) for x in y])] + ["build/kernel.bin"] + glob.glob("build/Tandem OS.app/Contents/MacOS/*")
 for f in fs:
     b = open(f, "rb").read(); parts = [b]
