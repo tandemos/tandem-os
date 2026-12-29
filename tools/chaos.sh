@@ -10,4 +10,5 @@ if [ "$1" = build ] || [ ! -f "$C/build/tandem-usb.img" ]; then
 fi
 [ "$1" = build-only ] && exit
 cd "$C"; [ -n "$NORESCUE" ] || export QEMU_EXTRA="${QEMU_EXTRA:-} -drive if=none,id=rescue,format=raw,file=build/tandem-usb.img,snapshot=on -device usb-storage,bus=xhci.0,drive=rescue"      # a second stick with a whole Tandem, for "Put Tandem back"
+case " $* " in *" --headless "*) ;; *) export QEMU_EXTRA="${QEMU_EXTRA:-} -audiodev coreaudio,id=snd -device intel-hda -device hda-output,audiodev=snd" ;; esac      # sound, through the Mac
 export TANDEM_PORT=${TANDEM_PORT:-4560}; exec ./run.sh --arm "$@"

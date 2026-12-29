@@ -40,6 +40,7 @@ macro_rules! pc { ($b:expr) => { match unsafe { (*$b).pc.as_mut() } { Some(p) =>
 /// # Safety
 /// `s` has to hold `n` bytes.
 #[unsafe(no_mangle)] pub unsafe extern "C" fn pc_tell(b: P, s: *const u8, n: u32) -> u32 { let p = pc!(b); p.c.bus.tell(unsafe { slice::from_raw_parts(s, n as usize) }) as u32 }
+#[unsafe(no_mangle)] pub extern "C" fn pc_beeper(b: P) -> u32 { match unsafe { (*b).pc.as_mut() } { Some(p) => p.c.bus.beeper(), None => 0 } }
 #[unsafe(no_mangle)] pub extern "C" fn pc_hear(b: P) -> i32 { let p = match unsafe { (*b).pc.as_mut() } { Some(p) => p, None => return -1 }; p.c.bus.hear().map_or(-1, |v| v as i32) }
 /// The size of the picture: width in the low half, height above it.
 #[unsafe(no_mangle)] pub extern "C" fn pc_screen(b: P) -> u32 { let (w, h) = pc!(b).c.bus.vga.size(); w as u32 | (h as u32) << 16 }

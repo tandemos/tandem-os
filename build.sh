@@ -39,7 +39,7 @@ printf 'Tandem OS 1.0 "Clawd" - boot this disc on a BIOS/legacy PC or in QEMU.\n
 build_efi_kernel() {  # $1 clang arch, $2 lld machine, $3 output
   local o=build/efi/$1; mkdir -p $o
   local pids=() extra=""; [ $1 = x86_64 ] && extra="-mno-red-zone"; extra="$extra $DV"
-  for f in lib gfx proc ui apps setup lin linapp agent main wasm apphost net netcmd web agentnet ed25519 power png update touchbar guard glsl glsw quadhost quadfs dmg files serve eilik temple dos vr craft; do
+  for f in lib gfx proc ui apps setup lin linapp agent main wasm apphost net netcmd web agentnet ed25519 power png update touchbar guard glsl glsw quadhost quadfs dmg files serve eilik temple dos vr craft snd; do
     clang --target=$1-unknown-windows -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -fshort-wchar \
       -O2 -std=gnu11 -fno-math-errno -Wall -Wno-unused-parameter -Wno-sign-compare -Wno-missing-field-initializers \
       -Wno-logical-op-parentheses -mno-stack-arg-probe $extra -Ikernel -Ibuild/ccl -c kernel/$f.c -o $o/$f.o
@@ -62,6 +62,8 @@ build_efi_kernel() {  # $1 clang arch, $2 lld machine, $3 output
     -O2 -std=gnu11 -Wall -Wno-unused-parameter -Wno-sign-compare -mno-stack-arg-probe $extra -Ikernel -c kernel/efi/usbser.c -o $o/usbser.o
   clang --target=$1-unknown-windows -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -fshort-wchar \
     -O2 -std=gnu11 -Wall -Wno-unused-parameter -Wno-sign-compare -mno-stack-arg-probe $extra -Ikernel -c kernel/efi/vnet.c -o $o/vnet.o
+  clang --target=$1-unknown-windows -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -fshort-wchar \
+    -O2 -std=gnu11 -Wall -Wno-unused-parameter -Wno-sign-compare -mno-stack-arg-probe $extra -Ikernel -c kernel/efi/hda.c -o $o/hda.o
   for f in kernel/compat/*.c; do
     clang --target=$1-unknown-windows -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -fshort-wchar \
       -O2 -std=gnu11 -fno-math-errno -Wall -Wno-unused-parameter -Wno-sign-compare -Wno-missing-field-initializers -Wno-unused-function \

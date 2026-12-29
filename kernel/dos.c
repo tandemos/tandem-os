@@ -58,7 +58,7 @@ static int unpack(Pack *p, char *e, int en) {                                  /
 }
 
 /* ---- a PC for a program */
-static void off(Box *b) { b->pc = 0; kfree(b->box); kfree(b->ram); b->box = b->ram = 0; }
+static void off(Box *b) { snd_speaker(0); b->pc = 0; kfree(b->box); kfree(b->ram); b->box = b->ram = 0; }
 static int start(Box *b, int f, const char *args) {
     off(b); b->err[0] = 0; b->ended = 0; b->nk = 0; if (!dos_is(f)) { scpy(b->err, "This isn't a DOS program.", sizeof b->err); return 0; } char w[100]; if (!guard_start(f, w, sizeof w)) { scpy(b->err, w, sizeof b->err); return 0; }
     b->ram = kmalloc(RAM); b->box = kmalloc(pc_size() + 16); if (!b->ram || !b->box) { off(b); scpy(b->err, "There isn't enough free memory for DOS (it takes 64 MB).", sizeof b->err); return 0; }
@@ -92,10 +92,11 @@ static void let_go(Box *b) { for (int i = 0; i < b->nk;) if (ticks - b->key[i].t
 /* ---- the window */
 static u32 *scr; static int scrn;
 static void place(Win *w, int sw, int sh, int *x, int *y, int *dw, int *dh) { int cw = w->w - 2, ch = w->h - 32, th = sh == 400 || sh >= 480 ? sh : 480, s = 1; if (sw < 640) sw = 640; while ((s + 1) * sw <= cw && (s + 1) * th <= ch) s++; *dw = sw * s; *dh = th * s; if (*dh > ch && ch > 0) { *dw = *dw * ch / *dh; *dh = ch; } *x = (cw - *dw) / 2; *y = (ch - *dh) / 2; }
+static Box *spkw;                                                             /* whose beeper we hear */
 static void tick(Proc *p) {
     Win *w = win_get(p->win); if (!w || !w->st) return; Box *b = w->st; if (!b->pc || b->ended) return; u64 now = plat_ns(), due = now - b->last; b->last = now; if (w->min) return; if (due > 50000000) due = 50000000; let_go(b);
     if (w == win_focused() && !launcher_open) { u32 z = pc_screen(b->pc); int sw = (int)(z & 0xFFFF), sh = (int)(z >> 16), X, Y, dw, dh; place(w, sw, sh, &X, &Y, &dw, &dh); int x = (mx - w->x - 1 - X) * sw / (dw ? dw : 1), y = (my - w->y - 31 - Y) * sh / (dh ? dh : 1), in = x >= 0 && y >= 0 && x < sw && y < sh; if (in) pc_point(b->pc, x, y, (mx - b->lx) * 2, (my - b->ly) * 2, ui_held() ? 1 : 0); b->lx = mx; b->ly = my; }
-    if (!turn(b, due, 13000000) && !b->err[0]) { u8 t[4]; (void)t; } static u64 shown; if (now - shown > 16000000) { shown = now; redraw = 1; }
+    if (!turn(b, due, 13000000) && !b->err[0]) { u8 t[4]; (void)t; } if (w == win_focused() || spkw == b) { snd_speaker(b->pc && !b->ended ? pc_beeper(b->pc) : 0); spkw = b; } static u64 shown; if (now - shown > 16000000) { shown = now; redraw = 1; }
 }
 static void d_open(Win *w, const char *a) {
     Box *b = kmalloc(sizeof *b); if (!b) return; memset(b, 0, sizeof *b); w->st = b; Proc *p = proc_get(w->pid); if (p) { p->tick = tick; p->state = 0; } if (!a || !*a) return;
@@ -106,7 +107,7 @@ static void d_draw(Win *w, int ox, int oy, int cw, int ch) {
     if (!b->pc) {
         rect(ox, oy, cw, ch, 0xFAF7F2); head(ox + 24, oy + 18, "DOS", 0x241F2B); text(ox + 24, oy + 48, b->err[0] ? b->err : sizeof(void *) == 4 ? "This Tandem has some in /Programs. Open them from Files." : "Programs from 1981 to 1995, with 16 and 32 bits.", b->err[0] ? 0xB3261E : 0x6A6372); int y = oy + 80, n = packs_();
         for (int i = 0; i < n && y + 38 < oy + ch - 72; i++, y += 41) { int hov = mx >= ox + 20 && mx < ox + cw - 20 && my >= y && my < y + 38; rrect(ox + 20, y, cw - 40, 38, 8, hov ? 0xEFE9E2 : 0xF4EFE8); rrect(ox + 28, y + 7, 24, 24, 6, packs[i].c); char q[2] = {packs[i].f[1][0], 0}; textc(ox + 40, y + 11, q, 0xFFFFFF); text(ox + 64, y + 11, packs[i].f[1], 0x241F2B); addhit(w, 20, y - oy, cw - 40, 38, 100 + i); }
-        text(ox + 24, oy + ch - 68, "Or open any .exe or .com for DOS from Files.", 0x8A8494); text(ox + 24, oy + ch - 48, "In DOOM: arrows walk, X shoots, Space opens doors.", 0x8A8494); text(ox + 24, oy + ch - 28, "No sound. Games you save here are gone after a restart.", 0x8A8494); return;
+        text(ox + 24, oy + ch - 68, "Or open any .exe or .com for DOS from Files.", 0x8A8494); text(ox + 24, oy + ch - 48, "In DOOM: arrows walk, X shoots, Space opens doors.", 0x8A8494); text(ox + 24, oy + ch - 28, "Beeps, but no Sound Blaster yet. Games you save here are gone after a restart.", 0x8A8494); return;
     }
     u32 z = pc_screen(b->pc); int sw = (int)(z & 0xFFFF), sh = (int)(z >> 16), X, Y, dw, dh; rect(ox, oy, cw, ch, 0x000000); if (sw * sh > scrn) { kfree(scr); scr = kmalloc((u32)(sw * sh * 4)); scrn = scr ? sw * sh : 0; } if (!scr) return;
     pc_draw(b->pc, scr, (u32)sw, ticks / 30 & 1); place(w, sw, sh, &X, &Y, &dw, &dh); if (dw < 1 || dh < 1) return; u32 sx = ((u32)sw << 16) / (u32)dw;

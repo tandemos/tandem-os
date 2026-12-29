@@ -317,7 +317,7 @@ const char *clawd_mood(void) {
 }
 void clawd_say(const char *s, int secs) {
     scpy(cl_say, s, sizeof cl_say);
-    cl_say_until = ticks + secs * 100;
+    cl_say_until = ticks + secs * 100; if (!scmp(s, "*yaaawn*")) snd_play(SND_YAWN); else if (s[0] != 'z') snd_play(SND_CLAWD);
     redraw = 1;
 }
 void clawd_pet(void) {
@@ -333,7 +333,7 @@ void clawd_scare(const char *s) {           /* up in the air, then off to the fa
     if (!clawd_alive() || cl_drag || cl_y < 0) return;
     cl_state = 1; cl_vy = -15; cl_y -= 1; cl_scared = ticks + 250;
     cl_tx = cl_x > W / 2 ? 24 : W - CLW - 24;
-    clawd_say(s, 4);
+    clawd_say(s, 4); snd_play(SND_SCARE);
 }
 void clawd_watching(void) { cl_watch = ticks + 300; }
 void clawd_agent_ping(void) {
@@ -774,7 +774,7 @@ void toast(const char *t, const char *b) {
     scpy(toasts[0].t, t, sizeof toasts[0].t);
     scpy(toasts[0].b, b, sizeof toasts[0].b);
     toasts[0].until = ticks + 450;
-    klog("notify: %s - %s", t, b);
+    klog("notify: %s - %s", t, b); snd_play(SND_NOTIFY);
     redraw = 1;
 }
 static void draw_toasts(void) {

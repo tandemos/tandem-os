@@ -663,6 +663,7 @@ static void run_line(char *line) {
     }
     else if (!scmp(c, "serve")) serve_cmd(ac, av, osb && !agent_full, out);
     else if (!scmp(c, "diskutil") || !scmp(c, "df")) { if (c[1] == 'i' && ac > 1 && scmp(av[1], "list")) out("diskutil list   shows every disk and its free space. Changing disks is only for the installer: open install\n"); else { Sb s = {0}; disk_util(&s, c[1] == 'f'); if (s.b) out(s.b); kfree(s.b); } }
+    else if (!scmp(c, "sound")) { Sb s = {0}; snd_cmd(&s, ac, av, argrest); if (s.b) out(s.b); kfree(s.b); }
     else if (!scmp(c, "bootorder")) {
         int first = ac > 1 && !scmp(av[1], "first"), last = ac > 1 && !scmp(av[1], "last"); Sb s = {0};
         if ((first || last) && (osb || agent_input) && !agent_full) out("Only the keyboard of this computer can do that.\n");

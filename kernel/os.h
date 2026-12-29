@@ -392,6 +392,9 @@ int disk_sync(void);                    /* save now; 0 if files aren't kept */
 int disk_busy(void);                    /* installing: don't turn off */
 int disk_live(void);                    /* 1 when started from a stick or disc, so files are not kept */
 void disk_describe(Sb *o); void disk_util(Sb *o, int df);
+/* sound: snd.c makes it, efi/hda.c gets it out */
+enum { SND_START, SND_NOTIFY, SND_ERROR, SND_CLAWD, SND_SCARE, SND_YAWN, SND_CLICK, SND_OFF };
+int snd_on(void); const char *snd_what(void); void snd_stop(void), snd_tick(void), snd_mix(short *o, int n), snd_note(int wave, int hz10, int ms, int vol, int after), snd_play(int s), snd_beat(void), snd_tune(const char *t), snd_push(const short *s, int n), snd_flush(void), snd_speaker(u32 hz), snd_cmd(Sb *o, int ac, char **av, const char *rest); int snd_room(void), snd_waiting(void), snd_volume(int v), snd_mute(int m), snd_tuning(void);
 int boot_state(void); int boot_first(int on); void boot_list(Sb *o);      /* the firmware's list of systems (efi/disk.c) */
 int disk_canupdate(void);
 void disk_update(char *iso, u32 len);

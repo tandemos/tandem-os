@@ -47,6 +47,7 @@ void tandem_main(void) {
         agent_event(ev);
     }
 
+    snd_play(SND_START);
     u32 lastf = 0;
     int mbl = 0;
     for (;;) {
@@ -63,6 +64,7 @@ void tandem_main(void) {
         serve_tick();
         disk_tick();
         upd_tick();
+        snd_beat();
 #ifdef TANDEM_CHAOS
         chaos_tick();
 #endif

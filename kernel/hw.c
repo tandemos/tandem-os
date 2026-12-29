@@ -463,6 +463,7 @@ int disk_sync(void) { return 0; }
 int disk_busy(void) { return 0; }
 int disk_live(void) { return 1; }
 int boot_state(void) { return -1; }
+int snd_on(void) { return 0; } const char *snd_what(void) { return "Sound needs the UEFI version of Tandem"; } void snd_stop(void) {} void snd_tick(void) {}
 int boot_first(int on) { (void)on; return 0; }
 void boot_list(Sb *o) { sb_fmt(o, "Needs the UEFI version of Tandem.\n"); }
 void disk_describe(Sb *o) { sb_add(o, "Disks need the UEFI version of Tandem.\n"); }

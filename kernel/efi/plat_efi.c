@@ -401,7 +401,7 @@ static int halt(const char *w) {                             /* save files first
     disk_sync();
     return 1;
 }
-void reboot(void) { if (!halt("reboot")) return; ST->RuntimeServices->ResetSystem(0, 0, 0, 0); for (;;) plat_idle(); }
+void reboot(void) { if (!halt("reboot")) return; snd_stop(); ST->RuntimeServices->ResetSystem(0, 0, 0, 0); for (;;) plat_idle(); }
 void poweroff(void) { if (!halt("power off")) return; ST->RuntimeServices->ResetSystem(2, 0, 0, 0); for (;;) plat_idle(); }
 void trap_init(EFI_HANDLE img, EFI_SYSTEM_TABLE *st);
 void probe_init(EFI_SYSTEM_TABLE *st, EFI_HANDLE dev);
@@ -653,6 +653,8 @@ void plat_load_apps(void) {
 
 static EFI_HANDLE s_img;
 static void s_log(void) { klog("Tandem OS UEFI-hosted: %s, screen %dx%d%s%s, serial:%s", plat_name(), W, H, big ? " at 2x" : "", bltmode ? " blt" : " linear fb", sio ? "yes" : "no"); }
+int snd_open(EFI_BOOT_SERVICES *bs);
+static void s_sound(void) { test_fault("sound"); snd_open(BS); }
 static void s_disk(void) {
     test_fault("startup drive"); bootdev = disk_init(s_img, ST);
     EFI_GUID gs = GUID_SFS; EFI_SFS *s; EFI_FILE *r, *f; if (!bootdev || BS->HandleProtocol(bootdev, &gs, (void **)&s) || s->OpenVolume(s, &r)) return;
@@ -668,7 +670,7 @@ int kernel_start(const u8 *p, u32 n) {                                       /* 
     EFI_HANDLE h = 0;
     if (BS->LoadImage(0, self, 0, (void *)p, n, &h) || !h) return 0;
     klog("starting another kernel");
-    disk_sync(); tb_sleep(); wifi_stop();
+    disk_sync(); tb_sleep(); wifi_stop(); snd_stop();
     for (int i = 0; i < 24; i++) if (hp[i].state == 1) hp[i].io->AsyncInterrupt(hp[i].io, hp[i].ep, 0, 0, 0, 0, 0);
     if (nic) { nic->Shutdown(nic); nic->Stop(nic); nic = 0; }
     BS->SetTimer(tick_ev, 0, 0);
@@ -769,6 +771,7 @@ EFI_STATUS efi_main(EFI_HANDLE img, EFI_SYSTEM_TABLE *st) {
 #endif
     if (!boot_step("serial port", s_log)) sio = 0;
     boot_step("startup drive", s_disk);
+    if (!apple) boot_step("sound", s_sound);                                 /* Macs with a T2 chip keep their speakers behind it */
 #ifdef TEST_FAULT
     if (TEST_FAULT & 256) {                                                   /* like firmware asking for a register that isn't there, from outside the kernel */
         static const u8 code[] = {0x48, 0xBA, 1, 2, 3, 4, 5, 6, 7, 8, 0xB9, 2, 8, 0, 0, 0x0F, 0x32, 0x48, 0x09, 0xD0, 0xC3};

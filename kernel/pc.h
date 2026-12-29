@@ -13,7 +13,7 @@ u64 pc_time(Pc *p), pc_count(Pc *p);
 void pc_key(Pc *p, u32 code, int down);                                       /* scan code, 0xE0.. for the grey keys */
 int pc_type(Pc *p, u32 ch);                                                   /* a letter; 0: still busy */
 void pc_mouse(Pc *p, int dx, int dy, int wheel, u32 buttons);
-u32 pc_tell(Pc *p, const u8 *s, u32 n); int pc_hear(Pc *p);                   /* ports E8 and E9: a line between Tandem and the system inside */
+u32 pc_tell(Pc *p, const u8 *s, u32 n); int pc_hear(Pc *p); u32 pc_beeper(Pc *p);                   /* ports E8 and E9: a line between Tandem and the system inside */
 u32 pc_screen(Pc *p);                                                         /* width | height << 16 */
 void pc_draw(Pc *p, u32 *px, u32 stride, int blink);
 void pc_speed(Pc *p, u32 v);                                                  /* ns eight instructions take in its own time */

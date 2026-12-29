@@ -37,6 +37,8 @@ impl<'a> Dev<'a> {
         d.pic[0].base = 8; d.pic[1].base = 0x70; d.pic[0].imr = 0xB8; d.pic[1].imr = 0x8F; for i in 0..3 { d.ch[i] = Chan { mode: 3, acc: 3, ..Default::default() }; } d
     }
     pub fn tell(&mut self, s: &[u8]) -> usize { let mut k = 0; for &b in s { let n = (self.rh + 1) % 4096; if n == self.rt { break; } self.rx[self.rh] = b; self.rh = n; k += 1; } k }
+    /// what the beeper plays now, in Hz; 0 is silence
+    pub fn beeper(&self) -> u32 { if self.p61 & 3 == 3 && self.ch[2].mode & 3 == 3 { (HZ / self.ch[2].n()) as u32 } else { 0 } }
     pub fn hear(&mut self) -> Option<u8> { if self.tt == self.th { return None; } let v = self.tx[self.tt]; self.tt = (self.tt + 1) % 16384; Some(v) }
     pub fn keys_idle(&self) -> bool { self.kt == self.kh && !self.kstat }
     pub fn raise(&mut self, n: u8) { if n < 8 { self.pic[0].irr |= 1 << n; } else { self.pic[1].irr |= 1 << (n - 8); } }

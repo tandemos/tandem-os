@@ -10,7 +10,7 @@ const char *accent_name(int i) { return acnames[i & 7]; }
 extern int agent_input;
 
 void me_save(void) {
-    char b[200]; fmt(b, sizeof b, "name %s\ndark %d\naccent %d\nsetup %d\npointer %d\npower %d\n", me.name, me.dark, me.acc, me.done, me.ptr, me.power);
+    char b[200]; fmt(b, sizeof b, "name %s\ndark %d\naccent %d\nsetup %d\npointer %d\npower %d\nvolume %d\n", me.name, me.dark, me.acc, me.done, me.ptr, me.power, snd_volume(-1));
     int d = fs_resolve("/Accounts", 0); if (d < 0) d = fs_new(0, "Accounts", 1, 0);
     int f = fs_child(d, "profile"); if (f < 0) f = fs_new(d, "profile", 0, 0);
     if (f > 0) fs_set(f, b, slen(b));
@@ -20,6 +20,7 @@ void me_load(void) {
     int f = fs_resolve("/Accounts/profile", 0);
     for (const char *p = f > 0 ? fs[f].data : 0; p && *p;) {
         if (starts(p, "name ")) { int k = 0; for (p += 5; *p && *p != '\n'; p++) if (k < 23 && *p >= 32 && *p < 127) me.name[k++] = *p; me.name[k] = 0; }
+        else if (starts(p, "volume ")) snd_volume(katoi(p + 7));
         else if (starts(p, "dark ")) me.dark = p[5] == '1';
         else if (starts(p, "accent ")) me.acc = (p[7] - '0') & 15;
         else if (starts(p, "pointer ")) me.ptr = katoi(p + 8);
