@@ -9,3 +9,7 @@ panic = "abort"
 lto = true
 codegen-units = 1
 debug = 1
+
+[profile.fuzz]
+inherits = "release"
+panic = "unwind"

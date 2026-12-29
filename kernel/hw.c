@@ -299,7 +299,16 @@ void rtc_date(int *y, int *mo, int *d) {
 
 int clock_state(void) { return 0; }
 int vr_on(void) { return 0; } void vr_draw(void) {} void vr_key(int k) { (void)k; } void vr_click(int d) { (void)d; } int vr_tick(void) { return 0; } void vr_register(void) {} void craft_register(void) {}
-int dos_is(int n) { (void)n; return 0; } int dos_gaming(void) { return 0; } void dos_open(int f, const char *a) { (void)f; (void)a; } void dos_register(void) {} void dos_cmd(int ac, char **av, const char *r, int c, void (*o)(const char *)) { (void)ac; (void)av; (void)r; (void)c; o("DOS programs need the UEFI version of Tandem.\n"); }
+/* DOS works here too: kernel/dos.c and the Rust PC, with a few programs built in (dos/built-in.asm), because this Tandem can't read drives. */
+u8 *drive_file(const char *p, u32 *n, u32 max) { (void)p; (void)n; (void)max; return 0; } u8 *gunzip(const u8 *s, u32 n, u32 max, u32 *len) { (void)s; (void)n; (void)max; (void)len; return 0; } int guard(const char *w, void (*fn)(void *), void *a) { (void)w; fn(a); return 1; }
+int sse_on(void) {                                                            /* the Rust half counts with SSE2 */
+    u32 a = 1, b, c, d; __asm__ volatile("cpuid" : "+a"(a), "=b"(b), "=c"(c), "=d"(d)); if (!(d >> 26 & 1)) return 0; __asm__ volatile("movl %%cr0, %0; andl $~12, %0; orl $2, %0; movl %0, %%cr0; movl %%cr4, %0; orl $0x600, %0; movl %0, %%cr4; fninit" : "=r"(a)); return 1;
+}
+u64 plat_ns(void) { u64 t = rdtsc() - tsc0; if (!tsc_per_tick) return (u64)ticks * 10000000; u32 k = (u32)udiv64(t, tsc_per_tick), r = (u32)(t - (u64)k * tsc_per_tick); return (u64)k * 10000000 + udiv64((u64)r * 10000000, tsc_per_tick); }
+int bcmp(const void *a, const void *b, unsigned long n) { return memcmp(a, b, n); } _Noreturn void rust_panic(const u8 *m, u32 n) { char b[80]; if (n > 79) n = 79; memcpy(b, m, n); b[n] = 0; klog("rust: something impossible happened in %s", b); __builtin_trap(); }
+extern const u8 dosbin[]; void dos_builtin(void) {
+    int d = fs_resolve("/Programs", 0); if (d < 0) d = fs_new(0, "Programs", 1, 0); const u8 *p = dosbin; while (*p) { char n[14]; int k = 0; while ((n[k] = (char)*p++)) k++; u32 l = p[0] | p[1] << 8; p += 2; int f = fs_new(d, n, 0, ""); if (f > 0) fs_set(f, (const char *)p, (int)l); p += l; }
+}
 int temple_have(void) { return 0; } int temple_on(void) { return 0; } int temple_tick(void) { return 0; } void temple_stop(void) {} void temple_register(void) {} void temple_cmd(int ac, char **av, const char *r, void (*o)(const char *)) { (void)ac; (void)av; (void)r; o("TempleOS needs the UEFI version of Tandem.\n"); }
 void sleep_ticks(u32 n) {
     u32 t = ticks + n;
@@ -380,7 +389,7 @@ int tapp_install(const u8 *pkg, u32 len, const char *origin) { (void)pkg; (void)
 int tapp_count(void) { return 0; }
 void serve_boot(void) {} void serve_tick(void) {} int serve_screen(void) { return 0; } int serve_busy(void) { return 0; } void serve_wake(void) {} void serve_draw(void) {} void serve_cmd(int ac, char **av, int g, void (*o)(const char *)) { (void)ac; (void)av; (void)g; o("Needs the UEFI version of Tandem.\n"); }
 void disk_util(Sb *o, int df) { (void)df; sb_add(o, "Needs the UEFI version of Tandem.\n"); } int upd_screen(void) { return 0; } void upd_draw(void) {} void upd_key(int k) { (void)k; }
-void emu_register(void) {} void eilik_register(void) {} void eilik_text(Sb *o) { (void)o; } int file_open(int n) { (void)n; return 0; } int jar_is(int n) { (void)n; return 0; } int jar_have(void) { return 0; } int jar_on(void) { return 0; } int guard_start(int n, char *w, int k) { (void)n; (void)w; (void)k; return 1; }
+void emu_register(void) {} void eilik_register(void) {} void eilik_text(Sb *o) { (void)o; } int file_open(int n) { if (!dos_is(n)) return 0; dos_open(n, 0); return 1; } int jar_is(int n) { (void)n; return 0; } int jar_have(void) { return 0; } int jar_on(void) { return 0; } int guard_start(int n, char *w, int k) { (void)n; (void)w; (void)k; return 1; }
 const char *jar_start(int f, const char *a, int c, int r, void (*o)(void *, const char *, int), void *x, void (*d)(void *, int, const char *)) { (void)f; (void)a; (void)c; (void)r; (void)o; (void)x; (void)d; return "Java needs the UEFI version of Tandem."; }
 /* ... and neither does it run Linux, Windows or Mac programs. */
 int prog_kind(int n) { (void)n; return 0; }

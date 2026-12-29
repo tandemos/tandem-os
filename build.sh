@@ -5,21 +5,28 @@ cd "$(dirname "$0")"
 
 V=${TANDEM_VERSION:-$(cat VERSION)}; export TANDEM_VERSION=$V
 DV="-DTANDEM_VERSION=\"$V\" -DTANDEM_BUILT=$(date +%s)ull ${TANDEM_DEFS:-}"
+export RUSTFLAGS="--remap-path-prefix=$HOME=/home --remap-path-prefix=$PWD=/tandem"      # no folder names of this computer in what gets built
 LLD="tools/lld.sh gnu"
 LLDLINK="tools/lld.sh link"
 
 CFLAGS="--target=i686-elf -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -fno-pic \
  -mno-sse -mno-sse2 -mno-mmx -mno-80387 -O2 -std=gnu11 -Wall -Wextra -Wno-unused-parameter \
- -Wno-sign-compare -Wno-missing-field-initializers -fno-asynchronous-unwind-tables -Ikernel $DV"
+ -Wno-sign-compare -Wno-missing-field-initializers -fno-asynchronous-unwind-tables -mstack-alignment=16 -Ikernel $DV"
 
 rm -rf build && mkdir -p build/obj build/iso/boot
 nasm -f elf32 kernel/entry.asm -o build/obj/0entry.o
 for f in kernel/*.c; do
-  case $f in kernel/lin.c|kernel/linapp.c|kernel/dmg.c|kernel/files.c|kernel/serve.c|kernel/eilik.c|kernel/unlzfse.c|kernel/temple.c|kernel/dos.c|kernel/vr.c|kernel/craft.c) continue ;; esac      # 64-bit only
+  case $f in kernel/lin.c|kernel/linapp.c|kernel/dmg.c|kernel/files.c|kernel/serve.c|kernel/eilik.c|kernel/unlzfse.c|kernel/temple.c|kernel/vr.c|kernel/craft.c) continue ;; esac      # 64-bit only
   case "$f" in kernel/wasm.c|kernel/apphost.c|kernel/net.c|kernel/netcmd.c|kernel/web.c|kernel/agentnet.c|kernel/ed25519.c|kernel/power.c|kernel/png.c|kernel/update.c|kernel/touchbar.c|kernel/guard.c|kernel/glsl.c|kernel/glsw.c|kernel/quadhost.c|kernel/quadfs.c) continue ;; esac   # app runtime: UEFI builds only
   clang $CFLAGS -c "$f" -o "build/obj/$(basename "${f%.c}").o"
 done
-$LLD -m elf_i386 -T kernel/link.ld --oformat binary -o build/kernel.bin build/obj/*.o
+# DOS programs for this kernel, and the PC in Rust they run on
+for t in test16 test32; do nasm -f bin -o build/obj/$t.com programs/dos/$t.asm; done
+{ echo 'section .rodata'; echo 'global dosbin'; echo 'dosbin:'; for f in build/obj/test16.com build/obj/test32.com dos/games/FLAPPY/FLPYBIRD.COM dos/games/INVADERS/INVADERS.COM; do [ -f $f ] && echo "db \"$(basename $f)\", 0
+dw $(stat -f%z $f 2>/dev/null || stat -c%s $f)
+incbin \"$f\""; done; echo 'db 0'; } > build/obj/dosbin.asm; nasm -f elf32 -o build/obj/dosbin.o build/obj/dosbin.asm
+(cd rust && CARGO_PROFILE_RELEASE_OPT_LEVEL=${TK32_OPT:-s} cargo build --release -q -p tk --target i686-unknown-linux-gnu --target-dir ../build/rust)
+$LLD -m elf_i386 --gc-sections -T kernel/link.ld --oformat binary -o build/kernel.bin build/obj/*.o build/rust/i686-unknown-linux-gnu/release/libtk.a
 
 KSIZE=$(stat -f%z build/kernel.bin 2>/dev/null || stat -c%s build/kernel.bin)
 if [ "$KSIZE" -gt 585000 ]; then echo "kernel too big for the real-mode loader: $KSIZE bytes"; exit 1; fi

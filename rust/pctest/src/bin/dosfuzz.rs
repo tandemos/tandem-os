@@ -1,0 +1,25 @@
+//! Broken DOS programs, thousands of them: whatever they do, the PC may stop, but the code around it must not. usage: dosfuzz SECONDS PROGRAM...
+use pc::{bios::Pc, dev::Dev, dos::{Disk, Dos, Info}, mem::{NOTLB, TLBN}, vga::Vga}; use std::sync::{Mutex, atomic::*};
+struct One<'a>(&'a [u8], Vec<u8>);
+impl Disk for One<'_> {
+    fn find(&mut self, p: &[u8]) -> Option<Info> { let mut i = Info { id: 1, size: self.0.len() as u32, ..Default::default() }; if p.is_empty() { i.dir = true; return Some(i); } i.name[..5].copy_from_slice(b"A.EXE"); if p == b"B" { i.id = 2; i.size = self.1.len() as u32; return Some(i); } (p == b"A.EXE").then_some(i) }
+    fn list(&mut self, _: &[u8], n: u32) -> Option<Info> { if n == 0 { self.find(b"A.EXE") } else { None } }
+    fn read(&mut self, id: u32, at: u32, b: &mut [u8]) -> usize { let s = if id == 1 { self.0 } else { &self.1 }; let a = (at as usize).min(s.len()); let n = b.len().min(s.len() - a); b[..n].copy_from_slice(&s[a..a + n]); n }
+    fn write(&mut self, _: u32, at: u32, b: &[u8]) -> usize { let e = at as usize + b.len(); if e > 1 << 20 { return 0; } if self.1.len() < e { self.1.resize(e, 0); } self.1[at as usize..e].copy_from_slice(b); b.len() }
+    fn cut(&mut self, _: u32, n: u32) -> bool { if n > 1 << 20 { return false; } self.1.resize(n as usize, 0); true } fn make(&mut self, _: &[u8], _: bool) -> Option<u32> { Some(2) } fn remove(&mut self, _: &[u8]) -> bool { true } fn rename(&mut self, _: &[u8], _: &[u8]) -> bool { true }
+}
+fn main() {
+    let a: Vec<String> = std::env::args().collect(); let secs: f64 = a[1].parse().unwrap(); let seeds: Vec<Vec<u8>> = a[2..].iter().map(|f| std::fs::read(f).unwrap()).collect(); let t = std::time::Instant::now(); let (runs, bad, ins) = (AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)); let seen = Mutex::new(std::collections::BTreeMap::<String, u64>::new());
+    let last = std::sync::Arc::new(Mutex::new(std::collections::HashMap::new())); let l2 = last.clone(); std::panic::set_hook(Box::new(move |i| { l2.lock().unwrap().insert(std::thread::current().id(), format!("{} {}", i.location().unwrap(), i.payload().downcast_ref::<String>().cloned().unwrap_or_default())); }));
+    std::thread::scope(|s| for th in 0..4u64 { let (runs, bad, seen, seeds, last, ins) = (&runs, &bad, &seen, &seeds, &last, &ins); s.spawn(move || {
+        let mut r = 0x9E3779B97F4A7C15u64.wrapping_mul(th + 1) ^ std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos() as u64; let mut rnd = move || { r ^= r << 13; r ^= r >> 7; r ^= r << 17; r }; let font = vec![0u8; 4096]; let mut ram = vec![0u8; 16 << 20]; let mut buf = vec![0u8; 131072]; let mut tlb = vec![NOTLB; TLBN];
+        while t.elapsed().as_secs_f64() < secs {
+            let mut p = if rnd() % 4 == 0 || seeds.is_empty() { (0..rnd() % 3000 + 2).map(|_| rnd() as u8).collect::<Vec<u8>>() } else { seeds[rnd() as usize % seeds.len()].clone() }; for _ in 0..rnd() % 40 { let n = p.len() as u64; let at = (if rnd() % 3 == 0 { rnd() % n.min(64) } else { rnd() % n }) as usize; p[at] = match rnd() % 4 { 0 => 0xCD, 1 => 0xFF, 2 => 0x0F, _ => rnd() as u8 }; if p[at] == 0xCD && at + 1 < p.len() { p[at + 1] = [0x21, 0x10, 0x13, 0x33, 0x2F, 0x15, 0x16, 0x31][rnd() as usize % 8]; } }
+            ram.fill(0); let k = rnd(); let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| { let mut v: Box<Vga> = unsafe { Box::new_zeroed().assume_init() }; let mut hd = vec![0u8; 0]; let n = ram.len() as u64; let d = Dev::new(&mut v, &mut buf, &[], &mut hd, n); let mut pc = Pc::new(&mut ram, &mut tlb, d, &font); let mut dos = Dos::new(); let mut disk = One(&p, vec![]); if dos.start(&mut pc, &mut disk, b"A.EXE", b" x").is_err() { return; }
+                for i in 0..12u64 { if !pc.run(pc.vns + 3_000_000, 200_000, &mut |p, v| dos.int(p, v, &mut disk)) { break; } pc.c.bus.key((k >> i) as u16 & 0x7F, true); dos.point(&mut pc, i as i32 * 20, 50, 320, 200, i as u8 & 1, 3, 4); let (w, h) = pc.c.bus.vga.size(); let mut px = vec![0u32; w * h]; pc.c.bus.vga.draw(pc.c.ram, &font, &mut px, w, true); }
+                ins.fetch_add(pc.runs, Ordering::Relaxed); if std::env::var("PROVE").is_ok() && pc.runs % 97 == 0 { panic!("on purpose"); }
+                let mut st = vec![0u8; 1 << 20]; let n = pc.freeze(&mut st, true); for _ in 0..k % 9 { let l = st.len() as u64; st[(k.wrapping_mul(31) % l.min(n as u64 + 1)) as usize] ^= k as u8; } if pc.freeze(&mut st, false) > 0 { pc.run(pc.vns + 1_000_000, 50_000, &mut |p, v| dos.int(p, v, &mut disk)); } })).is_ok();
+            runs.fetch_add(1, Ordering::Relaxed); if !ok { bad.fetch_add(1, Ordering::Relaxed); let m = last.lock().unwrap().get(&std::thread::current().id()).cloned().unwrap_or_default(); *seen.lock().unwrap().entry(m).or_default() += 1; }
+        } }); });
+    println!("{} programs, {} million instructions, {} got out", runs.into_inner(), ins.into_inner() / 1_000_000, bad.into_inner()); let mut v: Vec<_> = seen.into_inner().unwrap().into_iter().collect(); v.sort_by_key(|x| std::cmp::Reverse(x.1)); for (m, n) in v.iter().take(25) { println!("{n:5} {m}"); }
+}

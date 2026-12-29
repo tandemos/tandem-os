@@ -21,10 +21,10 @@ pub const NOTLB: Tlb = Tlb { r: !0, w: !0, x: !0, pa: 0 };
 pub enum Acc { R, W, X }
 
 impl<B: Bus> Cpu<'_, B> {
-    #[inline(always)]
+    #[cfg_attr(not(target_arch = "x86"), inline(always))]
     fn plain(&self, a: u64, sz: u32) -> bool { a + (sz as u64) <= self.ram.len() as u64 && !(0xA0000..0xC0000).contains(&a) }
 
-    #[inline(always)]
+    #[cfg_attr(not(target_arch = "x86"), inline(always))]
     pub fn pr(&mut self, a: u64, sz: u32) -> u64 {
         if self.plain(a, sz) {
             let i = a as usize; let m = &self.ram;
@@ -36,7 +36,7 @@ impl<B: Bus> Cpu<'_, B> {
             }
         } else if self.bus.is_mmio(a) { self.bus.mmio_r(a, sz) } else if a < 0x10_0000 && a + 8 <= self.ram.len() as u64 { let mut v = 0; for k in 0..sz as u64 { v |= (self.ram[(a + k) as usize] as u64) << (8 * k); } v } else { !0 >> (64 - 8 * sz) }
     }
-    #[inline(always)]
+    #[cfg_attr(not(target_arch = "x86"), inline(always))]
     pub fn pw(&mut self, a: u64, sz: u32, v: u64) {
         if self.plain(a, sz) {
             let i = a as usize; let m = &mut self.ram;
@@ -59,7 +59,7 @@ impl<B: Bus> Cpu<'_, B> {
     }
 
     /// Linear to physical address.
-    #[inline(always)]
+    #[cfg_attr(not(target_arch = "x86"), inline(always))]
     pub fn tr(&mut self, la: u64, acc: Acc, user: bool) -> Res<u64> {
         if self.cr0 & CR0_PG == 0 { return Ok(la & 0xFFFF_FFFF); }
         let t = &self.tlb[(la >> 12) as usize & (TLBN - 1)];
@@ -108,7 +108,7 @@ impl<B: Bus> Cpu<'_, B> {
     }
 
     /// Read linear memory. `sys` is for tables the processor reads by itself.
-    #[inline(always)]
+    #[cfg_attr(not(target_arch = "x86"), inline(always))]
     pub fn lr(&mut self, la: u64, sz: u32, sys: bool) -> Res<u64> {
         let user = !sys && self.cpl == 3;
         if self.cr0 & CR0_PG == 0 || (la & 4095) + sz as u64 <= 4096 { let p = self.tr(la, Acc::R, user)?; return Ok(self.pr(p, sz)); }
@@ -116,7 +116,7 @@ impl<B: Bus> Cpu<'_, B> {
         for k in 0..sz as u64 { let p = self.tr(self.wrap(la.wrapping_add(k)), Acc::R, user)?; v |= self.pr(p, 1) << (8 * k); }
         Ok(v)
     }
-    #[inline(always)]
+    #[cfg_attr(not(target_arch = "x86"), inline(always))]
     pub fn lw(&mut self, la: u64, sz: u32, v: u64, sys: bool) -> Res<()> {
         let user = !sys && self.cpl == 3;
         if self.cr0 & CR0_PG == 0 || (la & 4095) + sz as u64 <= 4096 { let p = self.tr(la, Acc::W, user)?; self.pw(p, sz, v); return Ok(()); }
@@ -125,11 +125,11 @@ impl<B: Bus> Cpu<'_, B> {
         for k in 0..sz as u64 { let p = self.tr(self.wrap(la.wrapping_add(k)), Acc::W, user)?; self.pw(p, 1, v >> (8 * k)); }
         Ok(())
     }
-    #[inline(always)]
+    #[cfg_attr(not(target_arch = "x86"), inline(always))]
     fn wrap(&self, la: u64) -> u64 { if self.efer & EFER_LMA != 0 { la } else { la & 0xFFFF_FFFF } }
 
     /// Segment and offset to a linear address, with the checks the mode asks for.
-    #[inline(always)]
+    #[cfg_attr(not(target_arch = "x86"), inline(always))]
     pub fn lin(&mut self, seg: usize, off: u64, sz: u32, wr: bool) -> Res<u64> {
         let s = &self.seg[seg];
         if self.mode64 {
@@ -145,8 +145,8 @@ impl<B: Bus> Cpu<'_, B> {
         if (if wr { !s.w } else { !s.r }) && self.pe() { return Err(Exc::code(13, 0)); }
         Ok((s.base + off) & 0xFFFF_FFFF)
     }
-    #[inline(always)]
+    #[cfg_attr(not(target_arch = "x86"), inline(always))]
     pub fn rd(&mut self, seg: usize, off: u64, sz: u32) -> Res<u64> { let a = self.lin(seg, off, sz, false)?; self.lr(a, sz, false) }
-    #[inline(always)]
+    #[cfg_attr(not(target_arch = "x86"), inline(always))]
     pub fn wr(&mut self, seg: usize, off: u64, sz: u32, v: u64) -> Res<()> { let a = self.lin(seg, off, sz, true)?; self.lw(a, sz, v, false) }
 }

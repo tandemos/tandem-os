@@ -18,7 +18,7 @@ Website: https://tandem-os.jdj212223.workers.dev
 |---|---|---|
 | x86-64 UEFI PCs, Intel Macs | USB stick → CCL → Tandem (UEFI-hosted, USB input) | QEMU + OVMF, USB-only input; a 2019 13-inch MacBook Pro |
 | ARM64 UEFI machines | USB stick → CCL (ARM64) → Tandem (ARM64) | QEMU virt + AAVMF on Apple's hypervisor (M1) |
-| Apple silicon Macs | Asahi m1n1 + U-Boot (UEFI) → CCL → Tandem | via the ARM64 path; not on a real Mac yet |
+| Apple silicon Macs | an app with the ARM64 Tandem in it: [docs/APPLE-SILICON.md](docs/APPLE-SILICON.md) | a Mac mini with M4 |
 | BIOS PCs / VMs | ISO → TandemBoot → bare-metal TK | QEMU |
 
 How to write the stick and boot each kind of machine: [docs/REAL-HARDWARE.md](docs/REAL-HARDWARE.md).
@@ -26,7 +26,7 @@ How to write the stick and boot each kind of machine: [docs/REAL-HARDWARE.md](do
 ## Build and run
 
 ```bash
-./build.sh            # -> build/tandem.iso  (clang, nasm, an ELF lld, hdiutil or xorriso)
+./build.sh            # -> build/tandem.iso  (clang, nasm, an ELF lld, Rust, hdiutil or xorriso; docs/RUST.md)
 ./run.sh              # boots it in QEMU with a window
 ./run.sh --headless   # no window; agents still see it through screenshots
 ./run.sh --utm        # the same machine UTM makes
@@ -58,6 +58,15 @@ isn't in the Homebrew folder.
 The boot menu offers three entries: dual kernel, TK native only, or Mach/XNU personality only.
 Each init skips the services the other one provides.
 Apps launch through launchd or tinit; choose which in Settings.
+
+## Kernels, side by side
+
+One Tandem runs four at once: TK, the Mach/XNU personality, a real Linux ([docs/LINUX.md](docs/LINUX.md)) and TempleOS
+([docs/TEMPLEOS.md](docs/TEMPLEOS.md)). `kernels` shows them. Linux and TempleOS each have a processor in software, because the real one can have only one owner.
+
+![TempleOS in a window](docs/templeos.png)
+
+Also: DOS programs with 16 and 32 bits, DOOM included ([docs/DOS.md](docs/DOS.md)), TandemVR ([docs/VR.md](docs/VR.md)), and Clawdcraft, a small world of blocks.
 
 ## Apps
 

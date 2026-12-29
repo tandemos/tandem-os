@@ -18,7 +18,7 @@ var (
 	api     = "https://api.github.com/repos/tandemos/tandem-os/releases/latest"
 )
 
-const maxISO = 200 << 20
+const maxISO = 512 << 20 // up to 9.8.5 this was 200 << 20: a release has to stay below that for as long as people update from older ones (tools/release.sh)
 
 type release struct {
 	Tag    string `json:"tag_name"`

@@ -59,6 +59,7 @@ impl<'a> Pc<'a> {
     /// Do a call; false: it has to wait.
     fn service(&mut self, v: u8, dos: &mut dyn FnMut(&mut Pc<'a>, u8) -> bool) -> bool {
         if let Some(l) = self.logh { l(v, self.c.r[AX] & 0xFFFF | (self.c.r[BX] & 0xFFFF) << 16 | (self.c.r[DX] & 0xFFFF) << 32 | (self.c.seg[CS].sel as u64) << 48); } let mut done = true;
+        for s in self.c.seg.iter_mut() { if s.base > 0xF_FFF0 { s.base = (s.sel as u64) << 4; } }              // left over from protected mode; the BIOS and DOS only know the first megabyte
         if v == 9 { self.int9(); } else if dos(self, v) { done = !core::mem::take(&mut self.block); } else { match v { 0x10 => self.int10(), 0x11 => { let e = self.r16(0x410); self.c.s(AX, 2, e as u64); } 0x12 => self.c.s(AX, 2, 639), 0x13 => self.int13(), 0x14 | 0x17 => self.c.r[AX] &= !0xFF00, 0x15 => self.int15(), 0x16 => done = self.int16(), 0x1A => self.int1a(),
             0x19 => { if let Err(e) = self.boot() { self.why = Some(e); } } 0x18 => self.why = Some("There is nothing on this disk that can start."), _ => {} } }
         self.wait = if done { None } else { Some(v) }; done

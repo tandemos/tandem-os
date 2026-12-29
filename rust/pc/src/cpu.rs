@@ -52,8 +52,8 @@ pub struct Cpu<'a, B: Bus> {
     pub md: u8, pub rg: usize, pub rm: usize, pub mem: bool, pub ms: usize, pub mo: u64, pub lock: bool,
 }
 
-#[inline(always)] pub fn mask(sz: u32) -> u64 { !0u64 >> (64 - 8 * sz) }
-#[inline(always)] pub fn sx(v: u64, sz: u32) -> i64 { let s = 64 - 8 * sz; (v << s) as i64 >> s }
+#[cfg_attr(not(target_arch = "x86"), inline(always))] pub fn mask(sz: u32) -> u64 { !0u64 >> (64 - 8 * sz) }
+#[cfg_attr(not(target_arch = "x86"), inline(always))] pub fn sx(v: u64, sz: u32) -> i64 { let s = 64 - 8 * sz; (v << s) as i64 >> s }
 
 impl<'a, B: Bus> Cpu<'a, B> {
     pub fn new(ram: &'a mut [u8], tlb: &'a mut [Tlb], bus: B) -> Self {
@@ -64,8 +64,8 @@ impl<'a, B: Bus> Cpu<'a, B> {
             fpu: Fpu::new(), ram, bus, tlb, fpage: !0, fpa: 0, left: 0, halted: false, hle: true, last: None, lastip: 0,
             os: 2, az: 2, rex: 0, rexp: false, ov: None, rep: 0, start: 0, md: 0, rg: 0, rm: 0, mem: false, ms: 0, mo: 0, lock: false }
     }
-    #[inline(always)] pub fn pe(&self) -> bool { self.cr0 & CR0_PE != 0 }
-    #[inline(always)] pub fn lma(&self) -> bool { self.efer & EFER_LMA != 0 }
+    #[cfg_attr(not(target_arch = "x86"), inline(always))] pub fn pe(&self) -> bool { self.cr0 & CR0_PE != 0 }
+    #[cfg_attr(not(target_arch = "x86"), inline(always))] pub fn lma(&self) -> bool { self.efer & EFER_LMA != 0 }
     fn iopl(&self) -> u8 { (self.fl >> 12 & 3) as u8 }
 
     // ---- flags
@@ -78,18 +78,18 @@ impl<'a, B: Bus> Cpu<'a, B> {
         self.set_arith(f); let was = self.fl; self.fl = self.fl & !m | f & m & 0x3F_7700;
         if self.fl & F_IF != 0 && was & F_IF == 0 && self.left > 2 { self.left = 2; }
     }
-    #[inline(always)] fn szp(&mut self, r: u64, sz: u32) { self.zr = r; self.sr = sx(r, sz); self.pb = r as u8; }
+    #[cfg_attr(not(target_arch = "x86"), inline(always))] fn szp(&mut self, r: u64, sz: u32) { self.zr = r; self.sr = sx(r, sz); self.pb = r as u8; }
     fn cond(&self, c: u8) -> bool {
         let v = match c >> 1 & 7 { 0 => self.of, 1 => self.cf, 2 => self.zr == 0, 3 => self.cf || self.zr == 0, 4 => self.sr < 0, 5 => self.pb.count_ones() & 1 == 0, 6 => (self.sr < 0) != self.of, _ => self.zr == 0 || (self.sr < 0) != self.of };
         v != (c & 1 != 0)
     }
 
     // ---- registers
-    #[inline(always)] pub fn g(&self, i: usize, sz: u32) -> u64 {
+    #[cfg_attr(not(target_arch = "x86"), inline(always))] pub fn g(&self, i: usize, sz: u32) -> u64 {
         if sz == 1 { return if i >= 4 && i < 8 && !self.rexp { self.r[i - 4] >> 8 & 255 } else { self.r[i] & 255 }; }
         self.r[i] & mask(sz)
     }
-    #[inline(always)] pub fn s(&mut self, i: usize, sz: u32, v: u64) {
+    #[cfg_attr(not(target_arch = "x86"), inline(always))] pub fn s(&mut self, i: usize, sz: u32, v: u64) {
         match sz {
             1 => if i >= 4 && i < 8 && !self.rexp { let q = &mut self.r[i - 4]; *q = *q & !0xFF00 | (v & 255) << 8 } else { let q = &mut self.r[i]; *q = *q & !255 | v & 255 },
             2 => { let q = &mut self.r[i]; *q = *q & !0xFFFF | v & 0xFFFF }
@@ -99,7 +99,7 @@ impl<'a, B: Bus> Cpu<'a, B> {
     }
 
     // ---- reading the instruction
-    #[inline(always)] fn f8(&mut self) -> Res<u8> {
+    #[cfg_attr(not(target_arch = "x86"), inline(always))] fn f8(&mut self) -> Res<u8> {
         let ip = self.ip;
         if ip.wrapping_sub(self.start) >= 15 { return Err(gp(0)); }
         let la = if self.mode64 { ip } else { if ip > self.seg[CS].limit as u64 { return Err(gp(0)); } (self.seg[CS].base + ip) & 0xFFFF_FFFF };
@@ -112,7 +112,7 @@ impl<'a, B: Bus> Cpu<'a, B> {
         if pg + 4096 <= self.ram.len() as u64 && !self.bus.is_mmio(pg) { self.fpage = la >> 12; self.fpa = pg; }
         Ok(self.pr(pa, 1) as u8)
     }
-    #[inline(always)] fn fimm(&mut self, sz: u32) -> Res<u64> {
+    #[cfg_attr(not(target_arch = "x86"), inline(always))] fn fimm(&mut self, sz: u32) -> Res<u64> {
         let la = if self.mode64 { self.ip } else { (self.seg[CS].base + self.ip) & 0xFFFF_FFFF };
         if la >> 12 == self.fpage && (la & 4095) + sz as u64 <= 4096 && self.ip.wrapping_sub(self.start) + sz as u64 <= 15 && (self.mode64 || self.ip + sz as u64 - 1 <= self.seg[CS].limit as u64) {
             let i = (self.fpa | la & 4095) as usize; let mut v = 0; for k in 0..sz as usize { v |= (self.ram[i + k] as u64) << (8 * k); }
@@ -121,11 +121,11 @@ impl<'a, B: Bus> Cpu<'a, B> {
         let mut v = 0; for k in 0..sz { v |= (self.f8()? as u64) << (8 * k); } Ok(v)
     }
     /// An immediate of the operand's size (never more than 4 bytes), sign extended.
-    #[inline(always)] fn immz(&mut self, sz: u32) -> Res<u64> { let n = sz.min(4); let v = self.fimm(n)?; Ok(sx(v, n) as u64 & mask(sz)) }
+    #[cfg_attr(not(target_arch = "x86"), inline(always))] fn immz(&mut self, sz: u32) -> Res<u64> { let n = sz.min(4); let v = self.fimm(n)?; Ok(sx(v, n) as u64 & mask(sz)) }
     fn imm8s(&mut self, sz: u32) -> Res<u64> { Ok(self.f8()? as i8 as i64 as u64 & mask(sz)) }
 
     /// ModR/M and what follows. `il`: how many bytes of the instruction come after it (an address relative to the instruction counts from its end).
-    #[inline(always)] fn modrm(&mut self, il: u32) -> Res<()> {
+    #[cfg_attr(not(target_arch = "x86"), inline(always))] fn modrm(&mut self, il: u32) -> Res<()> {
         let b = self.f8()?; self.md = b; self.rg = (b >> 3 & 7) as usize | (self.rex as usize & 4) << 1; let md = b >> 6; let m = (b & 7) as usize;
         if md == 3 { self.mem = false; self.rm = m | (self.rex as usize & 1) << 3; return Ok(()); }
         self.mem = true; self.rm = m; self.ea(md, m, il)
@@ -151,8 +151,8 @@ impl<'a, B: Bus> Cpu<'a, B> {
         }
         self.ms = match self.ov { Some(s) => s as usize, None => seg }; self.mo = o; Ok(())
     }
-    #[inline(always)] pub fn rme(&mut self, sz: u32) -> Res<u64> { if self.mem { self.rd(self.ms, self.mo, sz) } else { Ok(self.g(self.rm, sz)) } }
-    #[inline(always)] pub fn wme(&mut self, sz: u32, v: u64) -> Res<()> { if self.mem { self.wr(self.ms, self.mo, sz, v) } else { self.s(self.rm, sz, v); Ok(()) } }
+    #[cfg_attr(not(target_arch = "x86"), inline(always))] pub fn rme(&mut self, sz: u32) -> Res<u64> { if self.mem { self.rd(self.ms, self.mo, sz) } else { Ok(self.g(self.rm, sz)) } }
+    #[cfg_attr(not(target_arch = "x86"), inline(always))] pub fn wme(&mut self, sz: u32, v: u64) -> Res<()> { if self.mem { self.wr(self.ms, self.mo, sz, v) } else { self.s(self.rm, sz, v); Ok(()) } }
 
     // ---- the stack
     fn spsz(&self) -> u32 { if self.mode64 { 8 } else if self.seg[SS].big { 4 } else { 2 } }
@@ -165,7 +165,7 @@ impl<'a, B: Bus> Cpu<'a, B> {
     fn pushseg(&mut self, sel: u16) -> Res<()> { let (o, z) = (self.os, self.spsz()); let n = self.r[SP].wrapping_sub(o as u64) & mask(z); self.wr(SS, n, if o == 4 { 2 } else { o }, sel as u64)?; self.setsp(z, n); Ok(()) }
 
     // ---- arithmetic
-    #[inline(always)] pub fn alu(&mut self, op: u8, a: u64, b: u64, sz: u32) -> u64 {
+    #[cfg_attr(not(target_arch = "x86"), inline(always))] pub fn alu(&mut self, op: u8, a: u64, b: u64, sz: u32) -> u64 {
         let m = mask(sz); let t = 8 * sz - 1; let c = self.cf as u64;
         let r = match op & 7 {
             0 | 2 => { let r = a.wrapping_add(b).wrapping_add(if op == 2 { c } else { 0 }) & m; self.cf = ((a & b) | ((a | b) & !r)) >> t & 1 != 0; self.of = ((a ^ r) & (b ^ r)) >> t & 1 != 0; self.af = (a ^ b ^ r) & 16 != 0; r }
@@ -174,7 +174,7 @@ impl<'a, B: Bus> Cpu<'a, B> {
         };
         self.szp(r, sz); r
     }
-    #[inline(always)] fn logic(&mut self) { self.cf = false; self.of = false; self.af = false; }
+    #[cfg_attr(not(target_arch = "x86"), inline(always))] fn logic(&mut self) { self.cf = false; self.of = false; self.af = false; }
     fn incdec(&mut self, a: u64, sz: u32, dec: bool) -> u64 { let c = self.cf; let r = self.alu(if dec { 5 } else { 0 }, a, 1, sz); self.cf = c; r }
     fn shift(&mut self, op: u8, a: u64, n: u32, sz: u32) -> u64 {
         let w = 8 * sz; let m = mask(sz); let c = n & if sz == 8 { 63 } else { 31 }; if c == 0 { return a; }
@@ -381,8 +381,8 @@ impl<'a, B: Bus> Cpu<'a, B> {
     fn outp(&mut self, port: u16, sz: u32, v: u64) -> Res<()> { self.io_ok(port, sz)?; self.left = self.left.min(1); self.bus.out(port, sz, v as u32); Ok(()) }
 
     // ---- moving on
-    #[inline(always)] fn jmp(&mut self, to: u64, os: u32) -> Res<()> { let t = to & mask(os); if !self.mode64 && t > self.seg[CS].limit as u64 { return Err(gp(0)); } self.ip = t; Ok(()) }
-    #[inline(always)] fn rel(&mut self, d: i64) -> Res<()> { let os = if self.mode64 { 8 } else { self.os }; self.jmp(self.ip.wrapping_add(d as u64), os) }
+    #[cfg_attr(not(target_arch = "x86"), inline(always))] fn jmp(&mut self, to: u64, os: u32) -> Res<()> { let t = to & mask(os); if !self.mode64 && t > self.seg[CS].limit as u64 { return Err(gp(0)); } self.ip = t; Ok(()) }
+    #[cfg_attr(not(target_arch = "x86"), inline(always))] fn rel(&mut self, d: i64) -> Res<()> { let os = if self.mode64 { 8 } else { self.os }; self.jmp(self.ip.wrapping_add(d as u64), os) }
 
     // ---- strings
     fn string(&mut self, op: u8) -> Res<()> {
@@ -438,7 +438,7 @@ impl<'a, B: Bus> Cpu<'a, B> {
         Stop::Slice
     }
 
-    #[inline(always)] fn step(&mut self) -> Res<Option<Stop>> {
+    #[cfg_attr(not(target_arch = "x86"), inline(always))] fn step(&mut self) -> Res<Option<Stop>> {
         let m64 = self.mode64; let mut opp = false; let mut app = false; self.ov = None; self.rep = 0; self.rex = 0; self.rexp = false; self.lock = false;
         let mut op;
         loop {
@@ -554,7 +554,7 @@ impl<'a, B: Bus> Cpu<'a, B> {
     }
     fn shadow(&mut self) { if self.left < 1 { self.left = 1; } }
     /// Make sure a result can be written before any flag changes.
-    #[inline(always)] fn wcheck(&mut self, sz: u32) -> Res<()> { let la = self.lin(self.ms, self.mo, sz, true)?; if self.cr0 & CR0_PG != 0 { let u = self.cpl == 3; self.tr(la, Acc::W, u)?; } Ok(()) }
+    #[cfg_attr(not(target_arch = "x86"), inline(always))] fn wcheck(&mut self, sz: u32) -> Res<()> { let la = self.lin(self.ms, self.mo, sz, true)?; if self.cr0 & CR0_PG != 0 { let u = self.cpl == 3; self.tr(la, Acc::W, u)?; } Ok(()) }
     fn int_(&mut self, v: u8) -> Res<Option<Stop>> { self.interrupt(v, None, true)?; self.last = Some(Exc::plain(v)); Ok(None) }
     /// LOCK is only allowed on some instructions, and only when they write to memory.
     #[cold] fn lock_ok(&mut self, op: u8) -> Res<()> {
@@ -587,7 +587,7 @@ impl<'a, B: Bus> Cpu<'a, B> {
             0x30 => { self.priv0()?; let v = self.r[AX] & 0xFFFF_FFFF | self.r[DX] << 32; self.wrmsr(self.r[CX] as u32, v)?; }
             0x31 => { let t = self.tsc; self.r[AX] = t & 0xFFFF_FFFF; self.r[DX] = t >> 32; }
             0x32 => { self.priv0()?; let v = self.rdmsr(self.r[CX] as u32)?; self.r[AX] = v & 0xFFFF_FFFF; self.r[DX] = v >> 32; }
-            0x3F if self.hle && self.lin_ip() >= 0xF_0000 && self.lin_ip() < 0x10_0000 => { let n = self.f8()?; return Ok(Some(Stop::Hle(n))); }
+            0x3F if self.hle && !self.pe() && self.lin_ip() >= 0xF_0000 && self.lin_ip() < 0x10_0000 => { let n = self.f8()?; return Ok(Some(Stop::Hle(n))); }
             0x40..=0x4F => { self.modrm(0)?; let v = self.rme(os)?; let g = self.rg; let v = if self.cond(op & 15) { v } else { self.g(g, os) }; self.s(g, os, v); }
             0x77 => {}
             0x80..=0x8F => { let z = if m64 { 4 } else { os }; let d = sx(self.immz(z)?, z); if self.cond(op & 15) { self.rel(d)?; } }

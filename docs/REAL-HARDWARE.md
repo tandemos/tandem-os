@@ -100,3 +100,16 @@ desktops have one). Most laptops don't, so on those Tandem runs without agent co
 ./run.sh --uefi    # UEFI PC from the ISO (CCL menu incl. legacy kernel + XNU)
 ./run.sh           # BIOS PC from the ISO (TandemBoot)
 ```
+
+## HP laptops
+
+They are ordinary UEFI PCs, so the stick is the same. **None has been tried yet**, so this is what HP and the design of Tandem say, not experience:
+
+- Press **Esc**, then **F9**, right after switching on, and choose the stick.
+- Secure Boot has to be off: Esc, then F10, **Security** or **System Configuration > Boot Options**. HP asks for a four-digit code at the next start.
+- Screen, keyboard and USB mice go through the firmware. Touchpads on the I2C bus, which most newer HPs have, probably don't move the pointer: bring a USB mouse.
+- Wi-Fi doesn't work. A network cable does, if the firmware knows the socket.
+- Some HP firmware only starts Windows from the inside disk. Starting from the stick is not affected.
+- Computers that lost the time (1970, or 2070 on PCs) get it from the internet.
+
+`hardware save` writes a report to the stick. With one from an HP, drivers for it become possible.
