@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Puts every page in pages/ into the shared layout and writes it to public/. Run it after a release, with the new numbers below."""
 import os, re
-VERSION, DATE, SIZE, MACSIZE = "9.8.5", "29 December 2026", "191 MB", "151 MB"
-SHA = "ba50435975ad50c9cae4138447803a8974f160fa7a3f336311b15f2ed077109f"
-MACSHA = "e4a1230a7e38e037f9bca018513fad45325b040672c1bb90b242ac7663e06dd7"
+VERSION, DATE, SIZE, MACSIZE = "9.8.6", "29 December 2026", "191 MB", "151 MB"
+SHA = "4cc53c61a803607d9b27c3e0326c8757d289a388aa8cc426e0f3ba7e1d164b35"
+MACSHA = "465d039867fef9c47fe3863a7f51413257787570486623c690ee571bfd24b0fc"
 SITE = "https://tandem-os.jdj212223.workers.dev"
 GH = "https://github.com/tandemos/tandem-os"
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
