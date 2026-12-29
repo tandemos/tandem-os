@@ -53,6 +53,8 @@ build_efi_kernel() {  # $1 clang arch, $2 lld machine, $3 output
     -O2 -std=gnu11 -Wall -Wno-unused-parameter -Wno-sign-compare -mno-stack-arg-probe $extra -Ikernel -c kernel/efi/tbhw.c -o $o/tbhw.o
   clang --target=$1-unknown-windows -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -fshort-wchar \
     -O2 -std=gnu11 -Wall -Wno-unused-parameter -Wno-sign-compare -mno-stack-arg-probe $extra -Ikernel -c kernel/efi/usbser.c -o $o/usbser.o
+  clang --target=$1-unknown-windows -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -fshort-wchar \
+    -O2 -std=gnu11 -Wall -Wno-unused-parameter -Wno-sign-compare -mno-stack-arg-probe $extra -Ikernel -c kernel/efi/vnet.c -o $o/vnet.o
   for f in kernel/compat/*.c; do
     clang --target=$1-unknown-windows -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -fshort-wchar \
       -O2 -std=gnu11 -fno-math-errno -Wall -Wno-unused-parameter -Wno-sign-compare -Wno-missing-field-initializers -Wno-unused-function \
@@ -115,6 +117,7 @@ if [ "${NO_CCL:-}" != 1 ]; then
   [ -n "$(ls programs/mine)" ] && FILES="$FILES TANDEM/PROGRAMS=programs/mine"
   mkdir -p build/iso/EFI
   python3 tools/mkfat.py build/iso/EFI/CCL.IMG $FILES
+  echo "$FILES" > build/files.txt                             # mac/build.sh makes its own volume of them
   python3 tools/mkgpt.py build/iso/EFI/CCL.IMG build/tandem-usb.img
   rm -f build/ccl-usb.img
 fi

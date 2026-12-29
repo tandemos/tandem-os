@@ -494,6 +494,16 @@ static void boot_xnu(void) {
 #endif /* __x86_64__ */
 
 /* ---------------------------------------------------------------- Tandem OS, UEFI-hosted (all architectures) */
+static void cat(char *d, const char *s, int n);
+/* Hand a program to the firmware: from memory, and if it doesn't like that, as a file on our own drive (Apple's virtual machines only take files). */
+static EFI_STATUS load_image(const CHAR16 *path, void *buf, UINTN sz, EFI_HANDLE *h) {
+    EFI_STATUS e = BS->LoadImage(0, IMG, 0, buf, sz, h); if (!e) return 0;
+    EFI_GUID gl = GUID_LOADED_IMAGE, gd = {0x09576e91, 0x6d3f, 0x11d2, {0x8e, 0x39, 0x00, 0xa0, 0xc9, 0x69, 0x72, 0x3b}}; EFI_LOADED_IMAGE *li; u8 *dp; static u8 b[1024]; UINTN n = 0, l = 0;
+    if (BS->HandleProtocol(IMG, &gl, (void **)&li) || BS->HandleProtocol(li->DeviceHandle, &gd, (void **)&dp)) return e;
+    while (dp[n] != 0x7F) { UINTN k = dp[n + 2] | dp[n + 3] << 8; if (k < 4 || n + k > 700) return e; for (UINTN i = 0; i < k; i++) b[n + i] = dp[n + i]; n += k; }
+    while (path[l]) l++; l = (l + 1) * 2; b[n] = 4; b[n + 1] = 4; b[n + 2] = (u8)(l + 4); b[n + 3] = (u8)((l + 4) >> 8); for (UINTN i = 0; i < l; i++) b[n + 4 + i] = ((const u8 *)path)[i]; n += 4 + l; b[n] = 0x7F; b[n + 1] = 0xFF; b[n + 2] = 4; b[n + 3] = 0;
+    return BS->LoadImage(0, IMG, b, 0, 0, h) ? e : 0;
+}
 #if defined(__x86_64__)
 #define TANDEM_EFI L"\\TANDEM\\TKX64.EFI"
 #else
@@ -505,7 +515,7 @@ static void boot_tandem(void) {
     if (!buf) { fail("Tandem OS UEFI kernel not found in \\TANDEM"); return; }
     EFI_HANDLE h;
     ser("[ccl] starting Tandem OS (UEFI-hosted)\n");
-    if (BS->LoadImage(0, IMG, 0, buf, sz, &h)) { fail("firmware refused to load the Tandem kernel (Secure Boot on?)"); return; }
+    { EFI_STATUS e = load_image(TANDEM_EFI, buf, sz, &h); if (e) { static char m[90]; char d[8]; m[0] = 0; cat(m, "firmware refused to load the Tandem kernel (Secure Boot on?), error ", 90); dec(d, (u64)(e & 255)); cat(m, d, 90); fail(m); return; } }
     BS->StartImage(h, 0, 0);
     fail("Tandem OS returned to the bootloader");
 }
@@ -528,7 +538,7 @@ static void boot_linux(void) {
     void *buf = load_file(LINUX_EFI, &sz);
     if (!buf) { fail("The Linux kernel isn't on this drive"); return; }
     ser("[ccl] starting Linux\n");
-    if (BS->LoadImage(0, IMG, 0, buf, sz, &h)) { fail("firmware refused to load the Linux kernel (Secure Boot on?)"); return; }
+    { EFI_STATUS e = load_image(LINUX_EFI, buf, sz, &h); if (e) { static char m[90]; char d[8]; m[0] = 0; cat(m, "firmware refused to load the Linux kernel (Secure Boot on?), error ", 90); dec(d, (u64)(e & 255)); cat(m, d, 90); fail(m); return; } }
     if (!BS->HandleProtocol(h, &gli, (void **)&li) && !BS->HandleProtocol(IMG, &gli, (void **)&me)) { li->DeviceHandle = me->DeviceHandle; li->LoadOptions = cmd; li->LoadOptionsSize = sizeof cmd; }
     BS->StartImage(h, 0, 0);
     fail("Linux returned to the bootloader");

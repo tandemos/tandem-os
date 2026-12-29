@@ -27,6 +27,7 @@ u32 mem_total, mem_top;
 const u8 *font8x16p = font8x16;
 
 static EFI_SNP *nic;
+int vnet_open(EFI_BOOT_SERVICES *BS, u8 mac[6]); int vnet_on(void); int vnet_send(const void *f, int n); int vnet_recv(void *f, int max);                     /* vnet.c */
 void plat_net_drop(void) { nic = 0; }     /* the Wi-Fi driver takes the chip over: forget the firmware's card */
 static EFI_HANDLE self, bootdev;
 void *disk_init(void *image, void *systab);
@@ -675,7 +676,7 @@ open:
     return 1;
 }
 typedef struct { int want, r; u8 *mac; } NetArg;
-static void net_step(void *x) { NetArg *a = x; a->r = net_open(a->want, a->mac); }
+static void net_step(void *x) { NetArg *a = x; a->r = vnet_on() ? 0 : net_open(a->want, a->mac); if (!a->r && !a->want) a->r = vnet_open(BS, a->mac); }
 int plat_net_open(int want, u8 mac[6]) {
     static int bad;
     NetArg a = {want, 0, mac};
@@ -688,7 +689,7 @@ static u64 txlast;                                                            /*
 static void txdone(void) { void *b; u32 in; for (int k = 0; k < 32; k++) { b = 0; if (nic->GetStatus(nic, &in, &b) || !b) return; u64 i = (u64)((u8 *)b - txb) / 2048; if (i < 32) txbusy &= ~(1u << i); txlast = plat_ns(); } }
 int plat_net_link(void) {
     if (wifi_online()) return 1;
-    if (!nic) return 0;
+    if (!nic) return vnet_on();
     void *b = 0; u32 in = 0;
     nic->GetStatus(nic, &in, &b);
     if (b) { u64 i = (u64)((u8 *)b - txb) / 2048; if (i < 32) txbusy &= ~(1u << i); }
@@ -696,6 +697,7 @@ int plat_net_link(void) {
 }
 int plat_net_send(const void *f, int n) {
     if (wifi_online()) return wifi_send(f, n);
+    if (!nic && vnet_on()) return vnet_send(f, n);
     if (!nic || n > 2048) return -1;
     txdone();
     for (u64 t0 = plat_ns(); txbusy == ~0u && plat_ns() - t0 < 2000000;) txdone();      /* all 32 are on their way: wait for one, never write over them */
@@ -712,6 +714,7 @@ int plat_net_send(const void *f, int n) {
 int plat_net_recv(void *f, int max) {
     if (wifi_online()) return wifi_recv(f, max);
     UINTN n = (UINTN)max;
+    if (!nic && vnet_on()) return vnet_recv(f, max);
     if (!nic || nic->Receive(nic, 0, &n, f, 0, 0, 0)) return 0;
     return (int)n;
 }

@@ -676,7 +676,7 @@ void net_poll(void) {
         opened = 1; net.dhcp = 1;
         int r = plat_net_open(0, net.mac);
         net.card = r == 1;
-        if (r != 1) scpy(net.why, r ? "the network card doesn't work with this firmware" : "no network card the firmware can use", sizeof net.why);
+        if (r != 1) scpy(net.why, r ? "the network card doesn't work with this firmware" : "no network card the firmware can use", sizeof net.why); extern const char *vnet_why; klog("net: %s (%s)", net.why, vnet_why); if (!r && vnet_why[0]) scpy(net.why, vnet_why, sizeof net.why);
         else klog("net: card %02x:%02x:%02x:%02x:%02x:%02x", net.mac[0], net.mac[1], net.mac[2], net.mac[3], net.mac[4], net.mac[5]);
         etcfile("hosts", "127.0.0.1 localhost tandem\n");
         if (net.card) { net.link = plat_net_link(); rq = kmalloc(NRQ * 1536); }

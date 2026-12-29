@@ -105,8 +105,8 @@ static void d_draw(Win *w, int ox, int oy, int cw, int ch) {
     Box *b = w->st; if (!b) return;
     if (!b->pc) {
         rect(ox, oy, cw, ch, 0xFAF7F2); head(ox + 24, oy + 18, "DOS", 0x241F2B); text(ox + 24, oy + 48, b->err[0] ? b->err : "Programs from 1981 to 1995, with 16 and 32 bits.", b->err[0] ? 0xB3261E : 0x6A6372); int y = oy + 80, n = packs_();
-        for (int i = 0; i < n && y + 40 < oy + ch - 60; i++, y += 42) { int hov = mx >= ox + 20 && mx < ox + cw - 20 && my >= y && my < y + 38; rrect(ox + 20, y, cw - 40, 38, 8, hov ? 0xEFE9E2 : 0xF4EFE8); rrect(ox + 28, y + 7, 24, 24, 6, packs[i].c); char q[2] = {packs[i].f[1][0], 0}; textc(ox + 40, y + 11, q, 0xFFFFFF); text(ox + 64, y + 11, packs[i].f[1], 0x241F2B); addhit(w, 20, y - oy, cw - 40, 38, 100 + i); }
-        text(ox + 24, oy + ch - 50, "Or open any .exe or .com for DOS from Files. In DOOM: arrows, X shoots, Space opens doors.", 0x8A8494); text(ox + 24, oy + ch - 28, "No sound. Games you save here are gone after a restart.", 0x8A8494); return;
+        for (int i = 0; i < n && y + 38 < oy + ch - 72; i++, y += 41) { int hov = mx >= ox + 20 && mx < ox + cw - 20 && my >= y && my < y + 38; rrect(ox + 20, y, cw - 40, 38, 8, hov ? 0xEFE9E2 : 0xF4EFE8); rrect(ox + 28, y + 7, 24, 24, 6, packs[i].c); char q[2] = {packs[i].f[1][0], 0}; textc(ox + 40, y + 11, q, 0xFFFFFF); text(ox + 64, y + 11, packs[i].f[1], 0x241F2B); addhit(w, 20, y - oy, cw - 40, 38, 100 + i); }
+        text(ox + 24, oy + ch - 68, "Or open any .exe or .com for DOS from Files.", 0x8A8494); text(ox + 24, oy + ch - 48, "In DOOM: arrows walk, X shoots, Space opens doors.", 0x8A8494); text(ox + 24, oy + ch - 28, "No sound. Games you save here are gone after a restart.", 0x8A8494); return;
     }
     u32 z = pc_screen(b->pc); int sw = (int)(z & 0xFFFF), sh = (int)(z >> 16), X, Y, dw, dh; rect(ox, oy, cw, ch, 0x000000); if (sw * sh > scrn) { kfree(scr); scr = kmalloc((u32)(sw * sh * 4)); scrn = scr ? sw * sh : 0; } if (!scr) return;
     pc_draw(b->pc, scr, (u32)sw, ticks / 30 & 1); place(w, sw, sh, &X, &Y, &dw, &dh); if (dw < 1 || dh < 1) return; u32 sx = ((u32)sw << 16) / (u32)dw;
