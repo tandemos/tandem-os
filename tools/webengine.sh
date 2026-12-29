@@ -6,6 +6,8 @@ if [ ! -f stylo/Cargo.toml ]; then      # Stylo, with one condition changed: UEF
   mkdir -p stylo; curl -sfL -A tandem-build "https://static.crates.io/crates/stylo/stylo-$V.crate" | tar xz --strip-components 1 -C stylo
   perl -pi -e 's/all\(target_arch = "wasm32", not\(feature = "gecko"\)\)/all(any(target_arch = "wasm32", target_os = "uefi"), not(feature = "gecko"))/' stylo/global_style_data.rs
 fi
+# error messages would carry the folder names of this computer
+export RUSTFLAGS="--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo --remap-path-prefix=$(rustc --print sysroot)=rust --remap-path-prefix=$T=build --remap-path-prefix=$(cd ../.. && pwd -P)=tandem --remap-path-prefix=$HOME=home"
 for t in aarch64-unknown-uefi "$PWD/x86_64-tandem.json"; do nice cargo build --release -Zbuild-std=std,panic_abort -Zbuild-std-features=compiler-builtins-mem -Zjson-target-spec --target "$t"; done
 cd ../..; mkdir -p web; gzip -9 -n -c "$T/aarch64-unknown-uefi/release/web.efi" > web/WEBAA64.GZ; gzip -9 -n -c "$T/x86_64-tandem/release/web.efi" > web/WEBX64.GZ
 f() { gzip -9 -n -c "third_party/webfonts/$1.ttf" > web/$2.GZ; }; f Arimo SANS; f Arimo-Italic SANSI; f Tinos-Regular SERIF; f Tinos-Bold SERIFB; f Tinos-Italic SERIFI; f Cousine-Regular MONO; f Cousine-Bold MONOB; ls -l web
