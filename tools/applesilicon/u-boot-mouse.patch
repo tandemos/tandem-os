@@ -1,0 +1,404 @@
+diff --git a/drivers/usb/host/xhci-ring.c b/drivers/usb/host/xhci-ring.c
+index 6f5c4ec9..059e0b0e 100644
+--- a/drivers/usb/host/xhci-ring.c
++++ b/drivers/usb/host/xhci-ring.c
+@@ -449,6 +449,36 @@ static int event_ready(struct xhci_ctrl *ctrl)
+ 	return 1;
+ }
+ 
++/*
++ * One interrupt transfer that nobody waits for: a mouse may lie still for
++ * hours. Its completion is kept here, whoever happens to see it on the
++ * event ring, which is shared by all devices of the controller.
++ */
++static struct {
++	struct xhci_ctrl *ctrl;
++	int slot_id, ep_index, length;
++	int state;		/* 0 idle, 1 with the controller, 2 finished */
++	int comp, left;
++} bg_int;
++
++static bool xhci_bg_event(struct xhci_ctrl *ctrl, union xhci_trb *event)
++{
++	u32 flags = le32_to_cpu(event->trans_event.flags);
++	u32 len = le32_to_cpu(event->trans_event.transfer_len);
++
++	if (bg_int.state != 1 || bg_int.ctrl != ctrl ||
++	    TRB_FIELD_TO_TYPE(flags) != TRB_TRANSFER ||
++	    TRB_TO_SLOT_ID(flags) != bg_int.slot_id ||
++	    TRB_TO_EP_INDEX(flags) != bg_int.ep_index)
++		return false;
++
++	bg_int.comp = GET_COMP_CODE(len);
++	bg_int.left = EVENT_TRB_LEN(len);
++	bg_int.state = 2;
++	xhci_acknowledge_event(ctrl);
++	return true;
++}
++
+ /**
+  * Waits for a specific type of event and returns it. Discards unexpected
+  * events. Caller *must* call xhci_acknowledge_event() after it is finished
+@@ -469,6 +499,9 @@ union xhci_trb *xhci_wait_for_event(struct xhci_ctrl *ctrl, trb_type expected)
+ 		if (!event_ready(ctrl))
+ 			continue;
+ 
++		if (xhci_bg_event(ctrl, event))
++			continue;
++
+ 		type = TRB_FIELD_TO_TYPE(le32_to_cpu(event->event_cmd.flags));
+ 		if (type == expected ||
+ 		    (expected == TRB_NONE && type != TRB_PORT_STATUS))
+@@ -1047,3 +1080,88 @@ abort:
+ 	udev->act_len = 0;
+ 	return -ETIMEDOUT;
+ }
++
++/**
++ * xhci_int_submit() - ask an interrupt endpoint for a report, without waiting
++ *
++ * @udev:	device
++ * @pipe:	interrupt IN pipe
++ * @buffer:	where the report goes, aligned for DMA, within one page
++ * @length:	its size
++ * Return:	0, -EBUSY when one is under way already, or another error
++ */
++int xhci_int_submit(struct usb_device *udev, unsigned long pipe, void *buffer,
++		    int length)
++{
++	struct xhci_ctrl *ctrl = xhci_get_ctrl(udev);
++	int ep_index = usb_pipe_ep_index(pipe), start_cycle, ret;
++	struct xhci_virt_device *virt_dev = ctrl->devs[udev->slot_id];
++	struct xhci_generic_trb *start_trb;
++	struct xhci_ep_ctx *ep_ctx;
++	struct xhci_ring *ring;
++	u32 trb_fields[4], state;
++	u64 addr;
++
++	if (bg_int.state == 1)
++		return -EBUSY;
++
++	xhci_inval_cache((uintptr_t)virt_dev->out_ctx->bytes,
++			 virt_dev->out_ctx->size);
++	ep_ctx = xhci_get_ep_ctx(ctrl, virt_dev->out_ctx, ep_index);
++	state = le32_to_cpu(ep_ctx->ep_info) & EP_STATE_MASK;
++	if (state == EP_STATE_HALTED)
++		reset_ep(udev, ep_index);
++
++	ring = virt_dev->eps[ep_index].ring;
++	if (!ring)
++		return -EINVAL;
++	ret = prepare_ring(ctrl, ring, state);
++	if (ret < 0)
++		return ret;
++
++	addr = xhci_dma_map(ctrl, buffer, length);
++	xhci_flush_cache((uintptr_t)buffer, length);
++	start_trb = &ring->enqueue->generic;
++	start_cycle = ring->cycle_state;
++	trb_fields[0] = lower_32_bits(addr);
++	trb_fields[1] = upper_32_bits(addr);
++	trb_fields[2] = TRB_LEN(length) | TRB_TD_SIZE(0) | TRB_INTR_TARGET(0);
++	trb_fields[3] = TRB_TYPE(TRB_NORMAL) | TRB_IOC | TRB_ISP |
++			(start_cycle ? 0 : TRB_CYCLE);
++	queue_trb(ctrl, ring, false, trb_fields);
++
++	bg_int.ctrl = ctrl;
++	bg_int.slot_id = udev->slot_id;
++	bg_int.ep_index = ep_index;
++	bg_int.length = length;
++	bg_int.state = 1;
++	giveback_first_trb(udev, ep_index, start_cycle, start_trb);
++
++	return 0;
++}
++
++/**
++ * xhci_int_poll() - has the report from xhci_int_submit() come?
++ *
++ * Return:	its length, -EAGAIN when it hasn't, -EIO when it failed
++ */
++int xhci_int_poll(struct usb_device *udev, void *buffer)
++{
++	struct xhci_ctrl *ctrl = xhci_get_ctrl(udev);
++
++	while (bg_int.state == 1 && event_ready(ctrl)) {
++		union xhci_trb *event = ctrl->event_ring->dequeue;
++
++		/* everybody else waits for theirs, so what is left is old */
++		if (!xhci_bg_event(ctrl, event))
++			xhci_acknowledge_event(ctrl);
++	}
++	if (bg_int.state != 2)
++		return -EAGAIN;
++	bg_int.state = 0;
++	if (bg_int.comp != COMP_SUCCESS && bg_int.comp != COMP_SHORT_TX)
++		return -EIO;
++	xhci_inval_cache((uintptr_t)buffer, bg_int.length);
++
++	return bg_int.length - bg_int.left;
++}
+diff --git a/include/efi_loader.h b/include/efi_loader.h
+index 3a4d5026..aa5fe0e9 100644
+--- a/include/efi_loader.h
++++ b/include/efi_loader.h
+@@ -687,6 +687,8 @@ int efi_disk_create_partitions(efi_handle_t parent, struct blk_desc *desc,
+ 			       const char *pdevname);
+ /* Called by bootefi to make GOP (graphical) interface available */
+ efi_status_t efi_gop_register(void);
++/* Called by bootefi to offer a USB mouse */
++efi_status_t efi_pointer_register(void);
+ /* Called by bootefi to make the network interface available */
+ efi_status_t efi_net_register(struct udevice *dev);
+ efi_status_t efi_net_do_start(struct udevice *dev);
+diff --git a/include/usb/xhci.h b/include/usb/xhci.h
+index 14de983b..e8b1f1ea 100644
+--- a/include/usb/xhci.h
++++ b/include/usb/xhci.h
+@@ -1253,6 +1253,9 @@ void xhci_queue_command(struct xhci_ctrl *ctrl, dma_addr_t addr,
+ 			u32 slot_id, u32 ep_index, trb_type cmd);
+ void xhci_acknowledge_event(struct xhci_ctrl *ctrl);
+ union xhci_trb *xhci_wait_for_event(struct xhci_ctrl *ctrl, trb_type expected);
++int xhci_int_submit(struct usb_device *udev, unsigned long pipe, void *buffer,
++		    int length);
++int xhci_int_poll(struct usb_device *udev, void *buffer);
+ int xhci_bulk_tx(struct usb_device *udev, unsigned long pipe,
+ 		 int length, void *buffer);
+ int xhci_ctrl_tx(struct usb_device *udev, unsigned long pipe,
+diff --git a/lib/efi_loader/Makefile b/lib/efi_loader/Makefile
+index d73ad439..8789f17d 100644
+--- a/lib/efi_loader/Makefile
++++ b/lib/efi_loader/Makefile
+@@ -101,3 +101,4 @@ $(foreach f,$(apps-y),\
+ 
+ always-y += $(foreach f,$(apps-y),$(f).efi)
+ targets += $(foreach f,$(apps-y),$(f).o)
++obj-$(CONFIG_USB_XHCI_HCD) += efi_pointer.o
+diff --git a/lib/efi_loader/efi_pointer.c b/lib/efi_loader/efi_pointer.c
+new file mode 100644
+index 00000000..55714132
+--- /dev/null
++++ b/lib/efi_loader/efi_pointer.c
+@@ -0,0 +1,206 @@
++// SPDX-License-Identifier: GPL-2.0+
++/*
++ * EFI_SIMPLE_POINTER_PROTOCOL for a USB mouse on an xHCI controller.
++ * Made for Tandem OS on Macs with Apple silicon.
++ */
++
++#define LOG_CATEGORY LOGC_EFI
++
++#include <dm.h>
++#include <efi_loader.h>
++#include <malloc.h>
++#include <memalign.h>
++#include <time.h>
++#include <usb.h>
++#include <usb/xhci.h>
++#include <dm/device-internal.h>
++#include <dm/uclass-internal.h>
++
++static const efi_guid_t efi_guid_simple_pointer =
++	EFI_GUID(0x31878c87, 0x0b75, 0x11d5, 0x9a, 0x4f,
++		 0x00, 0x90, 0x27, 0x3f, 0xc1, 0x4d);
++
++struct efi_pointer_mode {
++	u64 res_x, res_y, res_z;
++	bool left, right;
++};
++
++struct efi_pointer_state {
++	s32 x, y, z;
++	bool left, right;
++};
++
++struct efi_simple_pointer {
++	efi_status_t (EFIAPI *reset)(struct efi_simple_pointer *this,
++				     bool extended);
++	efi_status_t (EFIAPI *get_state)(struct efi_simple_pointer *this,
++					 struct efi_pointer_state *state);
++	struct efi_event *wait_for_input;
++	struct efi_pointer_mode *mode;
++};
++
++static struct efi_pointer_mode mode = {
++	.res_x = 8, .res_y = 8, .left = true, .right = true,
++};
++
++static struct usb_device *mouse;
++static unsigned long pipe, looked;
++static int size, fails;
++static u8 *report;
++static struct efi_pointer_state now;
++static bool fresh;
++
++/* Is this a mouse that speaks the simple protocol every BIOS understands? */
++static bool try_mouse(struct usb_device *dev)
++{
++	struct usb_interface *iface = &dev->config.if_desc[0];
++	int i;
++
++	if (iface->desc.bInterfaceClass != USB_CLASS_HID ||
++	    iface->desc.bInterfaceSubClass != USB_SUB_HID_BOOT ||
++	    iface->desc.bInterfaceProtocol != USB_PROT_HID_MOUSE)
++		return false;
++
++	for (i = 0; i < iface->desc.bNumEndpoints; i++) {
++		struct usb_endpoint_descriptor *ep = &iface->ep_desc[i];
++
++		if ((ep->bmAttributes & 3) != 3 ||
++		    !(ep->bEndpointAddress & 0x80))
++			continue;
++		pipe = usb_rcvintpipe(dev, ep->bEndpointAddress);
++		size = clamp((int)usb_maxpacket(dev, pipe), 3, 64);
++		usb_set_protocol(dev, iface->desc.bInterfaceNumber, 0);
++		usb_set_idle(dev, iface->desc.bInterfaceNumber, 0, 0);
++		mouse = dev;
++		fails = 0;
++		printf("EFI: USB mouse %04x:%04x\n",
++		       dev->descriptor.idVendor, dev->descriptor.idProduct);
++		return true;
++	}
++
++	return false;
++}
++
++static void find_mouse(void)
++{
++	struct udevice *hub, *dev;
++	struct uclass *uc;
++
++	if (looked && get_timer(looked) < 3000)
++		return;
++	looked = get_timer(0) | 1;
++	if (uclass_get(UCLASS_USB_HUB, &uc))
++		return;
++	uclass_foreach_dev(hub, uc) {
++		if (!device_active(hub))
++			continue;
++		device_foreach_child(dev, hub) {
++			struct usb_device *udev = dev_get_parent_priv(dev);
++
++			if (device_active(dev) && udev && try_mouse(udev))
++				return;
++		}
++	}
++}
++
++static void poll_mouse(void)
++{
++	int len;
++
++	if (!mouse)
++		find_mouse();
++	if (!mouse || !report)
++		return;
++
++	len = xhci_int_poll(mouse, report);
++	if (len >= 3) {
++		now.x += (s8)report[1];
++		now.y += (s8)report[2];
++		if (len > 3)
++			now.z += (s8)report[3];
++		now.left = report[0] & 1;
++		now.right = report[0] & 2;
++		fresh = true;
++		fails = 0;
++	} else if (len == -EIO && ++fails > 20) {
++		mouse = NULL;		/* unplugged, or it has had enough */
++		return;
++	}
++	/* ask for the next one; -EBUSY when the last is still under way */
++	xhci_int_submit(mouse, pipe, report, size);
++}
++
++static efi_status_t EFIAPI pointer_reset(struct efi_simple_pointer *this,
++					 bool extended)
++{
++	EFI_ENTRY("%p, %d", this, extended);
++	memset(&now, 0, sizeof(now));
++	fresh = false;
++
++	return EFI_EXIT(EFI_SUCCESS);
++}
++
++static efi_status_t EFIAPI pointer_get_state(struct efi_simple_pointer *this,
++					     struct efi_pointer_state *state)
++{
++	efi_status_t ret = EFI_NOT_READY;
++
++	EFI_ENTRY("%p, %p", this, state);
++	if (!state) {
++		ret = EFI_INVALID_PARAMETER;
++	} else {
++		poll_mouse();
++		if (fresh) {
++			*state = now;
++			now.x = 0;
++			now.y = 0;
++			now.z = 0;
++			fresh = false;
++			ret = EFI_SUCCESS;
++		}
++	}
++
++	return EFI_EXIT(ret);
++}
++
++static struct efi_simple_pointer pointer = {
++	.reset = pointer_reset,
++	.get_state = pointer_get_state,
++	.mode = &mode,
++};
++
++static void EFIAPI pointer_notify(struct efi_event *event, void *context)
++{
++	EFI_ENTRY("%p, %p", event, context);
++	poll_mouse();
++	if (fresh) {
++		event->is_signaled = true;
++		efi_signal_event(event);
++	}
++	EFI_EXIT(EFI_SUCCESS);
++}
++
++/**
++ * efi_pointer_register() - offer a mouse to EFI applications
++ *
++ * It is looked for when somebody first asks, so it may be plugged in late,
++ * as long as U-Boot has scanned the bus since.
++ */
++efi_status_t efi_pointer_register(void)
++{
++	efi_handle_t handle = NULL;
++	efi_status_t ret;
++
++	report = memalign(USB_DMA_MINALIGN, roundup(64, USB_DMA_MINALIGN));
++	if (!report)
++		return EFI_OUT_OF_RESOURCES;
++	ret = efi_create_event(EVT_NOTIFY_WAIT, TPL_CALLBACK, pointer_notify,
++			       NULL, NULL, &pointer.wait_for_input);
++	if (ret != EFI_SUCCESS)
++		return ret;
++	ret = efi_create_handle(&handle);
++	if (ret != EFI_SUCCESS)
++		return ret;
++
++	return efi_add_protocol(handle, &efi_guid_simple_pointer, &pointer);
++}
+diff --git a/lib/efi_loader/efi_setup.c b/lib/efi_loader/efi_setup.c
+index f302bb62..60236f60 100644
+--- a/lib/efi_loader/efi_setup.c
++++ b/lib/efi_loader/efi_setup.c
+@@ -354,6 +354,11 @@ efi_status_t efi_init_obj_list(void)
+ 		if (ret != EFI_SUCCESS)
+ 			goto out;
+ 	}
++	if (IS_ENABLED(CONFIG_USB_XHCI_HCD)) {
++		ret = efi_pointer_register();
++		if (ret != EFI_SUCCESS)
++			goto out;
++	}
+ 	if (IS_ENABLED(CONFIG_NETDEVICES)) {
+ 		ret = efi_net_register(eth_get_dev());
+ 		if (ret != EFI_SUCCESS)
