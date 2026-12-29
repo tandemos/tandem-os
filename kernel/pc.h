@@ -16,4 +16,9 @@ void pc_mouse(Pc *p, int dx, int dy, int wheel, u32 buttons);
 u32 pc_tell(Pc *p, const u8 *s, u32 n); int pc_hear(Pc *p);                   /* ports E8 and E9: a line between Tandem and the system inside */
 u32 pc_screen(Pc *p);                                                         /* width | height << 16 */
 void pc_draw(Pc *p, u32 *px, u32 stride, int blink);
+void pc_speed(Pc *p, u32 v);                                                  /* ns eight instructions take in its own time */
+/* DOS: the PC runs one program, and INT 21h is answered by rust/pc/src/dos.rs with Tandem's own files */
+const char *pc_dos(Pc *p, int root, const u8 *name, u32 nn, const u8 *tail, u32 tn);
+void pc_point(Pc *p, int x, int y, int dx, int dy, u32 buttons);
+u32 pc_said(Pc *p, u8 *o, u32 max);
 int pc_dirty(Pc *p);                                                          /* was the disk written to since the last time? */

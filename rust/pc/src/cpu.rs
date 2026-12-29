@@ -35,6 +35,7 @@ impl Seg {
 #[derive(Clone, Copy, Default, Debug)]
 pub struct Table { pub base: u64, pub limit: u32, pub sel: u16 }
 
+#[derive(Clone, Copy, PartialEq)] enum Task { Jump, Call, Return }
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Stop { Slice, Halt, Hle(u8), Shutdown, Unknown }
 
@@ -251,7 +252,8 @@ impl<'a, B: Bus> Cpu<'a, B> {
             if call { let c = self.seg[CS].sel; self.push(os, c as u64)?; self.push(os, ret)?; }
             let cpl = self.cpl; self.set_cs(sel, d, cpl)?; self.ip = off; return Ok(());
         }
-        let e = (sel & !3) as u32; let ty = a & 15; let rpl = (sel & 3) as u8;
+        let e = (sel & !3) as u32; let ty = a & 15; let rpl = (sel & 3) as u8; let how = if call { Task::Call } else { Task::Jump };
+        if a >> 5 & 3 >= self.cpl.max(rpl) { if ty == 9 { return self.task(sel, how); } if ty == 5 && a & 0x80 != 0 { return self.task((d >> 16) as u16, how); } }
         if (ty != 4 && ty != 12) || (self.lma() && ty == 4) || a >> 5 & 3 < self.cpl.max(rpl) { return Err(gp(e)); }
         if a & 0x80 == 0 { return Err(Exc::code(11, e)); }
         let wide = ty == 12; let mut to = d & 0xFFFF | if wide { d >> 32 & 0xFFFF_0000 } else { 0 }; let cs = (d >> 16) as u16; let n = (d >> 32 & 31) as u64;
@@ -266,6 +268,18 @@ impl<'a, B: Bus> Cpu<'a, B> {
         } else { let cpl = self.cpl; self.set_cs(cs, cd, cpl)?; }
         if call { self.push(z, oldcs as u64)?; self.push(z, ret)?; }
         self.ip = to; Ok(())
+    }
+    /// Leave this task for another, the way a 386 does it by itself: everything goes into one state segment and comes out of the other.
+    fn task(&mut self, sel: u16, how: Task) -> Res<()> {
+        let e = (sel & !3) as u32; if sel & 4 != 0 || self.lma() { return Err(gp(e)); } let at = self.gdt_at(sel)?; let d = self.lr(at, 8, true)?; let a = (d >> 40) as u8; let back = how == Task::Return;
+        if a & 0x1F != if back { 11 } else { 9 } { return Err(if back { Exc::code(10, e) } else { gp(e) }); } if a & 0x80 == 0 { return Err(Exc::code(11, e)); }
+        let n = Seg::desc(sel, d); if n.limit < 103 || !self.tss32 { return Err(Exc::code(10, e)); } let (o, nb) = (self.tr_, n.base); let mut f = self.flags(); if back { f &= !F_NT; }
+        let rs: [usize; 8] = [AX, CX, DX, BX, SP, BP, SI, DI]; self.lw(o.base + 32, 4, self.ip, true)?; self.lw(o.base + 36, 4, f, true)?; for (i, r) in rs.iter().enumerate() { let v = self.r[*r]; self.lw(o.base + 40 + 4 * i as u64, 4, v, true)?; } for i in 0..6 { let v = self.seg[i].sel as u64; self.lw(o.base + 72 + 4 * i as u64, 2, v, true)?; }
+        if how == Task::Jump || back { let q = self.gdt.base + (o.sel & !7) as u64 + 5; let b = self.lr(q, 1, true)?; self.lw(q, 1, b & !2, true)?; } if !back { self.lw(at + 5, 1, a as u64 | 2, true)?; } if how == Task::Call { self.lw(nb, 2, o.sel as u64, true)?; }
+        let cr3 = self.lr(nb + 28, 4, true)?; let ip = self.lr(nb + 32, 4, true)?; let mut f = self.lr(nb + 36, 4, true)?; let mut v = [0u64; 8]; for (i, r) in v.iter_mut().enumerate() { *r = self.lr(nb + 40 + 4 * i as u64, 4, true)?; } let mut s = [0u16; 6]; for (i, r) in s.iter_mut().enumerate() { *r = self.lr(nb + 72 + 4 * i as u64, 2, true)? as u16; } let ldt = self.lr(nb + 96, 2, true)? as u16;
+        self.tr_ = Table { base: nb, limit: n.limit, sel }; self.cr0 |= 8; if self.cr0 & CR0_PG != 0 && cr3 != self.cr3 { self.cr3 = cr3; self.flush_tlb(); } if how == Task::Call { f |= F_NT; } self.set_flags(f, !0); for (i, r) in rs.iter().enumerate() { self.r[*r] = v[i]; } self.ip = ip;
+        self.ldt = Table { base: 0, limit: 0, sel: ldt }; if ldt & !3 != 0 { let d = self.lr(self.gdt.base + (ldt & !7) as u64, 8, true)?; let g = Seg::desc(ldt, d); self.ldt = Table { base: g.base, limit: g.limit, sel: ldt }; }
+        let cd = self.desc(s[CS])?; let ca = (cd >> 40) as u8; if ca & 0x18 != 0x18 { return Err(Exc::code(10, (s[CS] & !3) as u32)); } self.set_cs(s[CS], cd, (s[CS] & 3) as u8)?; for i in [SS, ES, DS, FS, GS] { self.load_seg(i, s[i])?; } Ok(())
     }
     /// The stack a more privileged level uses, from the task state segment.
     fn stack_for(&mut self, dpl: u8, ist: u8) -> Res<()> {
@@ -294,7 +308,7 @@ impl<'a, B: Bus> Cpu<'a, B> {
     fn iret(&mut self) -> Res<()> {
         let z = self.os;
         if !self.pe() { let ip = self.pop(z)?; let cs = self.pop(z)? as u16; let f = self.pop(z)?; if ip > 0xFFFF { return Err(gp(0)); } self.load_seg(CS, cs)?; self.ip = ip; self.set_flags(f, 0x7700 | if z == 4 { F_RF | F_AC | F_ID } else { 0 }); self.fpage = !0; return Ok(()); }
-        if self.fl & F_NT != 0 { return Err(gp(0)); }
+        if self.fl & F_NT != 0 { if self.lma() { return Err(gp(0)); } let s = self.lr(self.tr_.base, 2, true)? as u16; return self.task(s, Task::Return); }
         let ip = self.pop(z)?; let cs = self.pop(z)? as u16; let f = self.pop(z)?; self.far_ret(cs, ip, z, 0, Some(f))
     }
     /// Enter an interrupt handler. `soft`: from an INT instruction, which has to be allowed to.
@@ -308,6 +322,7 @@ impl<'a, B: Bus> Cpu<'a, B> {
         let ec = (v * 8 + 2) as u32 | !soft as u32; let lma = self.lma(); let w = if lma { 16 } else { 8 };
         if v * w + w - 1 > self.idt.limit as u64 { return Err(gp(ec)); }
         let g = self.lr(self.idt.base + v * w, 8, true)?; let a = (g >> 40) as u8; let ty = a & 0x1F;
+        if ty == 5 && !lma && a & 0x80 != 0 && !(soft && a >> 5 & 3 < self.cpl) { self.task((g >> 16) as u16, Task::Call)?; if let Some(e) = err { self.push(4, e as u64)?; } return Ok(()); }
         if !(ty == 14 || ty == 15 || (!lma && (ty == 6 || ty == 7))) || (soft && a >> 5 & 3 < self.cpl) { return Err(gp(ec)); } if a & 0x80 == 0 { return Err(Exc::code(11, ec)); }
         let mut to = g & 0xFFFF | if ty & 8 != 0 { g >> 32 & 0xFFFF_0000 } else { 0 }; if lma { to |= self.lr(self.idt.base + v * w + 8, 4, true)? << 32; }
         let sel = (g >> 16) as u16; if sel & !3 == 0 { return Err(gp(!soft as u32)); } let d = self.desc(sel)?; let ca = (d >> 40) as u8; let dpl = ca >> 5 & 3; let x = (sel & !3) as u32 | !soft as u32;

@@ -4,14 +4,17 @@ use crate::dev::Dev;
 use crate::mem::{Bus, Tlb};
 use crate::vga::Pic;
 
-pub struct Pc<'a> { pub c: Cpu<'a, Dev<'a>>, pub vns: u64, pub sec: u64, pub drive: u8, pub cdboot: bool, pub wait: Option<u8>, pub runs: u64, /** Billionths of a second in the PC's own time that eight instructions take. */ pub speed: u64, pub why: Option<&'static str>, pub logh: Option<fn(u8, u64)> }
+/// What a program printed, for somebody who can't see the screen.
+pub struct Said { b: [u8; 8192], pub n: usize }
+impl Said { pub fn push(&mut self, c: u8) { if self.n < 8192 { self.b[self.n] = c; self.n += 1; } } pub fn text(&self) -> &[u8] { &self.b[..self.n] } }
+pub struct Pc<'a> { pub block: bool, pub out: Said, pub c: Cpu<'a, Dev<'a>>, pub vns: u64, pub sec: u64, pub drive: u8, pub cdboot: bool, pub wait: Option<u8>, pub runs: u64, /** Billionths of a second in the PC's own time that eight instructions take. */ pub speed: u64, pub why: Option<&'static str>, pub logh: Option<fn(u8, u64)> }
 const ROM: u64 = 0xF_0000;
 /// What a key types, by scan code: plain and with shift.
 const PLAIN: &[u8; 58] = b"\0\x1b1234567890-=\x08\tqwertyuiop[]\r\0asdfghjkl;'`\0\\zxcvbnm,./\0*\0 "; const SHIFT: &[u8; 58] = b"\0\x1b!@#$%^&*()_+\x08\tQWERTYUIOP{}\r\0ASDFGHJKL:\"~\0|ZXCVBNM<>?\0*\0 ";
 
 impl<'a> Pc<'a> {
     pub fn new(ram: &'a mut [u8], tlb: &'a mut [Tlb], dev: Dev<'a>, font: &[u8]) -> Self {
-        let mut p = Pc { c: Cpu::new(ram, tlb, dev), vns: 0, sec: 1_000_000_000, drive: 0x80, cdboot: false, wait: None, runs: 0, speed: 48, why: None, logh: None }; p.c.bus.vga.start(); let n = p.c.ram.len() as u64;
+        let mut p = Pc { block: false, out: Said { b: [0; 8192], n: 0 }, c: Cpu::new(ram, tlb, dev), vns: 0, sec: 1_000_000_000, drive: 0x80, cdboot: false, wait: None, runs: 0, speed: 48, why: None, logh: None }; p.c.bus.vga.start(); let n = p.c.ram.len() as u64;
         for i in 0..256u64 { let a = ROM + 0x1000 + i * 4; p.b(a, &[0x0F, 0x3F, i as u8, 0xCF]); p.w32(i * 4, 0xF000 << 16 | (0x1000 + i as u32 * 4)); }          // trap, iret
         p.b(ROM + 0x2000, &[0x50, 0xB0, 0x20, 0xE6, 0x20, 0x58, 0xCF]); p.b(ROM + 0x2010, &[0x50, 0xB0, 0x20, 0xE6, 0xA0, 0xE6, 0x20, 0x58, 0xCF]);                       // interrupts nobody wants: say thanks, go on
         for i in 0..8 { if i > 1 { p.w32((8 + i) * 4, 0xF000_2000); } p.w32((0x70 + i) * 4, 0xF000_2010); }
@@ -56,7 +59,7 @@ impl<'a> Pc<'a> {
     /// Do a call; false: it has to wait.
     fn service(&mut self, v: u8, dos: &mut dyn FnMut(&mut Pc<'a>, u8) -> bool) -> bool {
         if let Some(l) = self.logh { l(v, self.c.r[AX] & 0xFFFF | (self.c.r[BX] & 0xFFFF) << 16 | (self.c.r[DX] & 0xFFFF) << 32 | (self.c.seg[CS].sel as u64) << 48); } let mut done = true;
-        if v == 9 { self.int9(); } else if !dos(self, v) { match v { 0x10 => self.int10(), 0x11 => { let e = self.r16(0x410); self.c.s(AX, 2, e as u64); } 0x12 => self.c.s(AX, 2, 639), 0x13 => self.int13(), 0x14 | 0x17 => self.c.r[AX] &= !0xFF00, 0x15 => self.int15(), 0x16 => done = self.int16(), 0x1A => self.int1a(),
+        if v == 9 { self.int9(); } else if dos(self, v) { done = !core::mem::take(&mut self.block); } else { match v { 0x10 => self.int10(), 0x11 => { let e = self.r16(0x410); self.c.s(AX, 2, e as u64); } 0x12 => self.c.s(AX, 2, 639), 0x13 => self.int13(), 0x14 | 0x17 => self.c.r[AX] &= !0xFF00, 0x15 => self.int15(), 0x16 => done = self.int16(), 0x1A => self.int1a(),
             0x19 => { if let Err(e) = self.boot() { self.why = Some(e); } } 0x18 => self.why = Some("There is nothing on this disk that can start."), _ => {} } }
         self.wait = if done { None } else { Some(v) }; done
     }

@@ -36,3 +36,7 @@ shim/
 
 # TempleOS and its frozen start: tools/temple.sh makes them
 /temple/
+
+# DOS games: tools/dosgames.sh gets them
+/dos/games/
+/dos/sources/

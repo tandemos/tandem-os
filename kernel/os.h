@@ -308,6 +308,8 @@ void guard_hash(const u8 *d, u32 n, char *hex);       /* SHA-256, 64 letters and
 void poj_boot(void);                                  /* installs what is in /Packages */
 int root_may(int node);                               /* may the person at the keyboard change this file or folder now? */
 void gpu_describe(Sb *o);
+/* DOS (dos.c) */
+int dos_is(int n); int dos_gaming(void); void dos_open(int f, const char *args); void dos_register(void); void dos_cmd(int ac, char **av, const char *rest, int cwd, void (*out)(const char *));
 /* TempleOS (temple.c) */
 int temple_have(void); int temple_on(void); const char *temple_start(void); void temple_stop(void); int temple_tick(void); const char *temple_ask(const char *code, Sb *o); void temple_register(void); void temple_cmd(int ac, char **av, const char *rest, void (*out)(const char *));
 /* Linux beside Tandem (linapp.c) */

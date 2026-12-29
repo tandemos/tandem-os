@@ -6,5 +6,6 @@ pub mod cpu;
 pub mod fpu;
 pub mod mem;
 pub mod dev;
+pub mod dos;
 pub mod vga;
 pub mod bios;

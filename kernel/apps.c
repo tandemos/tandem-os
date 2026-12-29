@@ -428,6 +428,7 @@ static void cmd_help(void) {
         "  \x01" "4programs\x01" "0 run <file> [args], ./<file>, or a name from /Programs (Linux, Windows, Mac)\n"
         "  \x01" "4network\x01" "0  wifi  ifconfig  netstat  ping [-c n] <host>  nslookup <name>  fetch <address>  web <address>\n"
         "           serve <port> [folder]  broadcast on|off\n"
+        "  \x01" "4dos\x01" "0      dos PROGRAM.EXE   dos list   dos play doom\n"
         "  \x01" "4kernels\x01" "0  kernels   linux   temple   holyc CODE\n"
         "  \x01" "4java\x01" "0     java -jar FILE.jar [words]   Java programs, with the real OpenJDK 21\n"
         "  \x01" "4serve\x01" "0    serve [FOLDER] [PORT] | stop | status   a website for your network\n"
@@ -597,6 +598,8 @@ static void run_line(char *line) {
     else if (!scmp(c, "pointer")) { if (ac > 1) { int v = katoi(av[1]); if (v >= 1 && v <= 10) { me.ptr = v; me_save(); } else out("pointer 1 to 10: how fast the trackpad and mouse go\n"); } Sb s = {0}; sb_fmt(&s, "Pointer speed %d of 10\n", me.ptr ? me.ptr : 7); ptr_describe(&s); if (s.b) out(s.b); kfree(s.b); }
     else if (!scmp(c, "theme")) theme_cmd(ac, av, out);
     else if (!scmp(c, "linux")) cmd_linux(ac, av);
+    else if (!scmp(c, "dos")) dos_cmd(ac, av, argrest, *cwd, out);
+    else if (!scmp(c, "run") && ac > 1 && dos_is(fs_resolve(av[1], *cwd))) { const char *a = argrest; while (*a && *a != ' ') a++; while (*a == ' ') a++; dos_open(fs_resolve(av[1], *cwd), a); }
     else if (!scmp(c, "temple") || !scmp(c, "holyc")) temple_cmd(ac, av, argrest, out);
     else if (!scmp(c, "kernels")) cmd_kernels();
     else if (!scmp(c, "java") || (!scmp(c, "run") && ac > 1 && jar_is(fs_resolve(av[1], *cwd)))) {
@@ -824,7 +827,7 @@ static void files_click(Win *w, int x, int y) {
         int n = id - 1000;
         int l = slen(fs[n].name), app = fs[n].dir && l > 4 && !scmp(fs[n].name + l - 4, ".app"), k = prog_kind(n);
         if (k > 0 || app) prog_open(n, -1);
-        else if (k < 0) { char b[120]; fmt(b, sizeof b, "This is a %s", prog_kindname(n)); toast("Tandem can't run this one", b); }
+        else if (k < 0 && !dos_is(n)) { char b[120]; fmt(b, sizeof b, "This is a %s", prog_kindname(n)); toast("Tandem can't run this one", b); }
         else if (fs[n].dir) f->dir = n;
         else if (!file_open(n)) { char p[128]; fs_path(n, p, sizeof p); win_open(A_NOTES, p); }
     }

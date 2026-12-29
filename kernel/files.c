@@ -7,6 +7,7 @@ int file_open(int n) {                                                        /*
         int v = dmg_open(n, e, sizeof e); if (v <= 0) { toast("This disk image won't open", e); return 1; }
         fs_path(v, p, sizeof p); toast(fs[v].name, e); win_open(app_find("files"), p); return 1;
     }
+    if (dos_is(n)) { dos_open(n, 0); return 1; }
     if (emu_can(n)) { win_open(app_find("arcade"), p); return 1; }
     return 0;
 }
