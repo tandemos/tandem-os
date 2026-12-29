@@ -118,6 +118,7 @@ if [ "${NO_CCL:-}" != 1 ]; then
   FILES="$FILES TANDEM/ETC=build/etc"
   mkdir -p build/lin; [ -f linux/app/RVLINUX.GZ ] && cp linux/app/* build/lin/
   if [ -f linux/app/RVLINUX.GZ ]; then [ "${TANDEM_LINUX:-1}" = 1 ] && cp linux/efi/* build/lin/ 2>/dev/null; FILES="$FILES TANDEM/LINUX=build/lin"; fi      # beside Tandem (kernel/lin.c); tools/linux/get.sh
+  [ -f web/WEBX64.GZ ] && FILES="$FILES TANDEM/WEB=web"      # the engine of the Web app: tools/webengine.sh
   [ -f temple/TEMPLE.GZ ] && [ "${TANDEM_TEMPLE:-1}" = 1 ] && FILES="$FILES TANDEM/TEMPLE=temple"      # TempleOS, public domain: tools/temple.sh
   python3 tools/dospack.py build/dos && FILES="$FILES TANDEM/DOS=build/dos"      # DOS games: dos/, tools/dosgames.sh
   [ -f trust/AGENTS.TXT ] && FILES="$FILES TANDEM/AGENTS.TXT=trust/AGENTS.TXT"      # agents that may take over: tools/tandem_agent.py trust

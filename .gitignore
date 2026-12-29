@@ -40,3 +40,6 @@ shim/
 # DOS games: tools/dosgames.sh gets them
 /dos/games/
 /dos/sources/
+/web/
+/rust/web/stylo/
+/rust/web/target/

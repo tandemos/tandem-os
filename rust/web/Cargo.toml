@@ -1,0 +1,29 @@
+[package]
+name = "web"
+version = "0.1.0"
+edition = "2024"
+description = "Tandem's web engine, a program of its own that the Web app loads (kernel/web.c)"
+
+[workspace]
+
+[[bin]]
+name = "web"
+path = "src/main.rs"
+
+[dependencies]
+blitz-dom = { version = "=0.3.0-beta.8", default-features = false, features = ["svg", "woff", "floats"] }
+blitz-html = { version = "=0.3.0-beta.8", default-features = false }
+blitz-paint = { version = "=0.3.0-beta.8", default-features = false, features = ["svg"] }
+blitz-traits = { version = "=0.3.0-beta.8", default-features = false }
+parley = { version = "0.14", default-features = false, features = ["std"] }
+anyrender = "0.16"
+anyrender_vello_cpu = { version = "0.20", default-features = false }
+
+[profile.release]
+panic = "abort"
+opt-level = 3
+strip = true
+
+# one condition changed, so that it builds without threads (build.sh)
+[patch.crates-io]
+stylo = { path = "stylo" }

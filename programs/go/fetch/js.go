@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	neturl "net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -425,8 +426,19 @@ func (p *page) render() []byte {
 	cp = func(n *html.Node, in bool) *html.Node {
 		m := &html.Node{Type: n.Type, Data: n.Data, DataAtom: n.DataAtom, Attr: append([]html.Attribute{}, n.Attr...)}
 		if n.Type == html.ElementNode {
-			if n.Data == "script" {
+			if n.Data == "script" || (rich && n.Data == "noscript") {
 				return nil
+			}
+			if i, ok := hot[n]; ok && rich && n.Data != "body" && n.Data != "html" {
+				m.Attr = append(m.Attr, html.Attribute{Key: "data-tandem-js", Val: strconv.Itoa(i)})
+			}
+			if rich {
+				for k := n.FirstChild; k != nil; k = k.NextSibling {
+					if q := cp(k, in); q != nil {
+						m.AppendChild(q)
+					}
+				}
+				return m
 			}
 			if s, ok := attrOf(n, "style"); ok && strings.Contains(strings.ReplaceAll(s, " ", ""), "display:none") {
 				return nil

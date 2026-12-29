@@ -840,3 +840,32 @@ void chaos_tick(void) {
     if (--chaos_left) { int f = fs_resolve(d[5 - chaos_left], 0); toast("Deleted", d[5 - chaos_left]); if (f > 0) fs_del(f); redraw = 1; } else { redraw = 1; reboot(); }
 }
 #endif
+
+/* ---- the web engine (rust/web): a program that stays. Loaded by hand, because some firmware only starts programs from a drive, and this one is packed. */
+u8 *gunzip(const u8 *s, u32 n, u32 max, u32 *len);
+static u64 stamp_now(void) { return cycles(); }
+static EFI_STATUS stamp_props(void *p) { ((u64 *)p)[0] = cfreq; ((u64 *)p)[1] = ~0ull; return 0; }
+static EFI_STATUS rng_get(void *me_, EFI_GUID *a, UINTN n, u8 *o) { (void)me_; (void)a; u64 x = cycles() ^ (u64)(uptr)o; for (UINTN i = 0; i < n; i++) { x ^= x << 13; x ^= x >> 7; x ^= x << 17; x += cycles(); o[i] = (u8)(x >> 24); } return 0; }      /* only mixes the engine's tables. Nothing secret is made of it */
+int web_engine(void *api) {
+#if defined(__aarch64__)
+    static const char *const f = "\\TANDEM\\WEB\\WEBAA64.GZ"; const u16 mach = 0xAA64;
+#else
+    static const char *const f = "\\TANDEM\\WEB\\WEBX64.GZ"; const u16 mach = 0x8664;
+#endif
+    u32 zn = 0, n = 0; u8 *z = drive_file(f, &zn, 40u << 20), *d = z ? gunzip(z, zn, 80u << 20, &n) : 0; kfree(z); if (!d) return 0; int ok = 0; u64 at = 0;
+#define R32(o) (*(u32 *)(d + (o)))
+#define R16(o) (*(u16 *)(d + (o)))
+    u32 pe = n > 512 ? R32(60) : 0; if (pe < 64 || pe > 1024 || n < pe + 400 || R32(pe) != 0x4550 || R16(pe + 4) != mach || R16(pe + 24) != 0x20B) { kfree(d); return 0; }
+    u32 ns = R16(pe + 6), op = pe + 24, size = R32(op + 56), entry = R32(op + 16), sec = op + R16(pe + 20), rr = R32(op + 112 + 40), rn = R32(op + 112 + 44); u64 base = *(u64 *)(d + op + 24);
+    if (size > 80u << 20 || rr > size || rn > size - rr || sec + ns * 40 > n || BS->AllocatePages(AllocateAnyPages, EfiLoaderCode, (size + 4095) >> 12, &at)) { kfree(d); return 0; } u8 *m = (u8 *)(uptr)at; memset(m, 0, size); memcpy(m, d, R32(op + 60)); ok = 1;
+    for (u32 i = 0; ok && i < ns; i++) { u32 s = sec + i * 40, va = R32(s + 12), rs = R32(s + 16), rp = R32(s + 20); if (va > size || rs > size - va || rp > n || rs > n - rp) ok = 0; else memcpy(m + va, d + rp, rs); }
+    for (u32 p = 0; ok && p + 8 <= rn;) { u32 pg = *(u32 *)(m + rr + p), bn = *(u32 *)(m + rr + p + 4); if (bn < 8 || bn > rn - p) break; for (u32 k = 8; k + 2 <= bn; k += 2) { u16 e = *(u16 *)(m + rr + p + k); u32 o = pg + (e & 4095); if (e >> 12 == 10) { if (o + 8 > size) { ok = 0; break; } *(u64 *)(m + o) += at - base; } else if (e >> 12) ok = 0; } p += bn; }
+    kfree(d); if (!ok) { BS->FreePages(at, (size + 4095) >> 12); return 0; }
+#if defined(__aarch64__)
+    { u64 ct; __asm__ volatile("mrs %0, ctr_el0" : "=r"(ct)); u64 dl = 4ull << (ct >> 16 & 15), il = 4ull << (ct & 15); for (u64 q = at & ~(dl - 1); q < at + size; q += dl) __asm__ volatile("dc cvau, %0" ::"r"(q)); __asm__ volatile("dsb ish"); for (u64 q = at & ~(il - 1); q < at + size; q += il) __asm__ volatile("ic ivau, %0" ::"r"(q)); __asm__ volatile("dsb ish\nisb"); }
+#endif
+    static EFI_GUID gts = {0xafbfde41, 0x2e6e, 0x4262, {0xba, 0x65, 0x62, 0xb9, 0x23, 0x6e, 0x54, 0x95}}, gli = GUID_LOADED_IMAGE, grng = GUID_RNG; static void *ts[2] = {(void *)stamp_now, (void *)stamp_props}, *rg[2] = {0, (void *)rng_get}; static EFI_HANDLE th; void *x; EFI_LOADED_IMAGE *li = 0;
+    EFI_STATUS (*inst)(EFI_HANDLE *, EFI_GUID *, u32, void *) = (EFI_STATUS (*)(EFI_HANDLE *, EFI_GUID *, u32, void *))BS->InstallProtocolInterface; if (BS->LocateProtocol(&gts, 0, &x)) inst(&th, &gts, 0, ts); if (BS->LocateProtocol(&grng, 0, &x)) inst(&th, &grng, 0, rg);
+    if (BS->HandleProtocol(self, &gli, (void **)&li)) return 0; void *oo = li->LoadOptions; u32 os_ = li->LoadOptionsSize; li->LoadOptions = api; li->LoadOptionsSize = 8;
+    ((EFI_STATUS (*)(EFI_HANDLE, void *))(uptr)(at + entry))(self, ST); li->LoadOptions = oo; li->LoadOptionsSize = os_; klog("web: the engine is up, %u KB", size >> 10); return 1;
+}

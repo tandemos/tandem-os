@@ -10,6 +10,7 @@ typedef struct {
     Sb in, txt, links;                                               /* links: NUL-separated addresses */
     int nlink;
     Bx *bx; int nbx, cbx;
+    void *pg; u32 *px; int pw, ph, pcap, ptall, pscroll, plain, dirty, relay, subs, block, seen; u32 gen, lay; Sb raw; int rawhtml;      /* the page as the engine sees it; plain: only its text */
 } Web;
 enum { C_BR = 1, C_P, C_H1, C_H2, C_H0, C_B, C_B0, C_A, C_A0, C_LI, C_HR, C_PRE, C_PRE0, C_DIM, C_DIM0 };   /* control bytes in txt; C_A is followed by a 2-byte link number */
 
@@ -187,6 +188,56 @@ static void layout(Web *w, int wd) {
     w->doch = y + lh + 20;
 }
 
+/* ---------------------------------------------------------------- pages as they look. The engine is rust/web: Stylo, which Firefox uses for styles, and Blitz around it.
+ * It is loaded the first time a page is opened. It says which pictures, styles and fonts it wants, and the helper gets them. */
+#if __SIZEOF_POINTER__ == 8
+typedef struct { u32 op, w, h, id; float x, y; void *page; u8 *p; u64 n; const u8 *q; u64 m; long long ret; } EArgs;
+static struct { u32 magic, version; int (*call)(EArgs *); u64 (*used)(void); } eapi = {0x57454231, 0, 0, 0}; static int estate; int web_engine(void *api); u8 *gunzip(const u8 *s, u32 n, u32 max, u32 *len); static u32 gens;
+typedef struct { EArgs *a; int r; } ECall; static void ecall(void *x) { ECall *c = x; c->r = eapi.call(c->a); }
+static int en(Web *w, EArgs *a) {                                             /* 1 if it worked. A page that breaks the engine is shown as text */
+    if (estate != 1) return 0; ECall c = {a, 1}; if (guard("a web page", ecall, &c) && !c.r) return 1;
+    char m[160] = ""; EArgs y = {12, 0, 0, 0, 0, 0, 0, (u8 *)m, sizeof m, 0, 0, 0}; eapi.call(&y); klog("web: the engine gave up on %s: %s", w->url, m); w->pg = 0; w->subs = 0; w->gen = ++gens; return 0;
+}
+static int engine(void) {
+    if (estate) return estate == 1; estate = 2; if (!drive_file("\\TANDEM\\WEB\\SANS.GZ", 0, 0) || !web_engine(&eapi) || !eapi.version || !eapi.call) return 0; estate = 1;
+    static const struct { const char *f; char k; } fo[] = {{"SANS", 's'}, {"SANSI", 's'}, {"SERIF", 't'}, {"SERIFB", 't'}, {"SERIFI", 't'}, {"MONO", 'm'}, {"MONOB", 'm'}};
+    for (int i = 0; i < 7; i++) { char p[60]; u32 zn = 0, n = 0; fmt(p, sizeof p, "\\TANDEM\\WEB\\%s.GZ", fo[i].f); u8 *z = drive_file(p, &zn, 4 << 20), *d = z ? gunzip(z, zn, 8 << 20, &n) : 0; if (d) { EArgs a = {1, 0, 0, (u32)fo[i].k, 0, 0, 0, d, n, 0, 0, 0}; eapi.call(&a); } kfree(z); kfree(d); }
+    return 1;
+}
+static void pg_drop(Web *w) { if (w->pg) { EArgs a = {11, 0, 0, 0, 0, 0, w->pg, 0, 0, 0, 0, 0}; en(w, &a); } w->pg = 0; w->subs = 0; w->gen = ++gens; }
+static void pg_ask(Web *w) {                                                  /* pass on what it wants, a few at a time */
+    while (w->pg && w->run && w->subs < 12) {
+        static char u[2100]; EArgs a = {3, 0, 0, 0, 0, 0, w->pg, (u8 *)u, sizeof u, 0, 0, 0}; if (!en(w, &a) || !a.id) return;
+        int l = slen(u); if ((!starts(u, "http://") && !starts(u, "https://")) || w->seen > 250) { EArgs g = {4, 0, 0, a.id, 0, 0, w->pg, 0, 0, 0, 0, 0}; if (!en(w, &g)) return; continue; }
+        static const char *const pic[] = {".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".woff", ".woff2", ".ico", ".avif"}; int st = 1; for (int i = 0; i < 10; i++) if (sstr(u, pic[i])) st = 0; if (st) w->block++; (void)l;
+        char h[40]; fmt(h, sizeof h, "sub:%u.%u.%d ", w->gen, a.id, st); for (const char *c = h; *c; c++) prog_input(w->run, *c); for (const char *c = u; *c; c++) if (*c > 32) prog_input(w->run, *c); prog_input(w->run, '\n'); w->subs++; w->seen++;
+    }
+}
+static void pg_new(Web *w, const char *html, int n, int keep) {
+    int s = keep ? w->pscroll : 0; pg_drop(w); if (!engine() || w->pw < 50 || w->ph < 50) return; EArgs a = {2, (u32)w->pw, (u32)w->ph, 0, 0, 0, 0, (u8 *)html, (u64)n, (const u8 *)w->url, (u64)slen(w->url), 0}; if (!en(w, &a)) return;
+    w->pg = a.page; w->seen = 0; w->block = 0; w->pscroll = s; w->ptall = 0; w->relay = 1; w->lay = ticks; pg_ask(w);
+}
+static void pg_got(Web *w, const char *id, const char *d, int n, int ok) {
+    if (katoi(id) != (int)w->gen || !w->pg) return; while (*id && *id != '.') id++; int i = *id ? katoi(id + 1) : 0; id++; while (*id && *id != '.') id++; if (*id && id[1] == '1') w->block--; w->subs--;
+    EArgs a = {4, 0, (u32)ok, (u32)i, 0, 0, w->pg, (u8 *)d, (u64)n, 0, 0, 0}; if (!en(w, &a)) return; w->relay = 1; pg_ask(w);
+}
+static int pg_draw(Web *w, int ox, int oy, int cw, int vh) {                   /* 1 if the page is on the screen */
+    if (cw < 60 || vh < 60) return 0; int pw = cw - 12;
+    if (w->pw != pw || w->ph != vh) { w->pw = pw; w->ph = vh; if (w->pg) { EArgs a = {10, (u32)pw, (u32)vh, 0, 0, 0, w->pg, 0, 0, 0, 0, 0}; if (!en(w, &a)) return 0; w->ptall = (int)a.ret; w->dirty = 1; } else if (w->raw.n && w->rawhtml && !w->plain && w->url[0]) pg_new(w, w->raw.b, w->raw.n, 0); }
+    if (!w->pg) return 0;
+    if (w->relay && (!w->subs || ticks - w->lay > 40) && (w->block <= 0 || ticks - w->t0 > 1200)) { EArgs a = {5, 0, 0, 0, 0, 0, w->pg, 0, 0, 0, 0, 0}; if (!en(w, &a)) return 0; w->ptall = (int)a.ret; w->relay = 0; w->lay = ticks; w->dirty = 1; pg_ask(w); }
+    if (!w->ptall) { textc(ox + cw / 2, oy + vh / 2 - 8, "Getting the page's styles...", 0x9A9088); redraw = 1; return 1; }
+    int max = w->ptall > vh ? w->ptall - vh : 0; if (w->pscroll > max) w->pscroll = max; if (w->pscroll < 0) w->pscroll = 0;
+    if (w->pcap < pw * vh) { kfree(w->px); w->px = kmalloc((u32)(pw * vh * 4)); w->pcap = w->px ? pw * vh : 0; w->dirty = 1; } if (!w->px) return 0;
+    if (w->dirty) { EArgs s = {7, 0, 0, 0, 0, (float)w->pscroll, w->pg, 0, 0, 0, 0, 0}; if (!en(w, &s)) return 0; w->pscroll = (int)s.ret; EArgs a = {6, (u32)pw, (u32)vh, 0, 0, 0, w->pg, (u8 *)w->px, (u64)pw * (u64)vh * 4, 0, 0, 0}; if (!en(w, &a)) return 0; w->dirty = 0; }
+    for (int r = 0; r < vh; r++) { int y = oy + r, x0 = ox < 0 ? -ox : 0, x1 = ox + pw > W ? W - ox : pw; if (y < 0 || y >= H || x1 <= x0) continue; memcpy32(bb + y * W + ox + x0, w->px + r * pw + x0, (size_t)(x1 - x0)); }
+    if (max > 0) { int h = vh * vh / w->ptall; if (h < 24) h = 24; int y = (vh - h) * w->pscroll / max; rrect(ox + cw - 9, oy + y, 6, h, 3, 0xC9BFB2); }
+    if (w->relay || w->subs) redraw = 1; return 1;
+}
+static int pg_link(Web *w, int x, int y, char *u, int n) { u[0] = 0; if (!w->pg || !w->ptall) return 0; EArgs a = {8, 0, 0, 0, (float)x, (float)y, w->pg, (u8 *)u, (u64)n, 0, 0, 0}; return en(w, &a) && u[0]; }
+#else
+static void pg_drop(Web *w) { (void)w; } static void pg_new(Web *w, const char *h, int n, int k) { (void)w; (void)h; (void)n; (void)k; } static void pg_got(Web *w, const char *i, const char *d, int n, int o) { (void)w; (void)i; (void)d; (void)n; (void)o; } static int pg_draw(Web *w, int a, int b, int c, int d) { (void)w; (void)a; (void)b; (void)c; (void)d; return 0; } static int pg_link(Web *w, int x, int y, char *u, int n) { (void)w; (void)x; (void)y; (void)n; u[0] = 0; return 0; }
+#endif
 /* ---------------------------------------------------------------- loading */
 static void show(Web *w, const char *html) { parse(w, (char *)html, slen(html), 0); w->lw = 0; w->scroll = 0; }
 static const char *home =
@@ -195,25 +246,25 @@ static const char *home =
     "<li><a href='https://news.ycombinator.com/'>Hacker News</a><li><a href='https://lite.cnn.com/'>CNN Lite</a>"
     "<li><a href='https://wiki.osdev.org/'>OSDev wiki</a><li><a href='https://example.com/'>example.com</a>"
     "<li><a href='http://info.cern.ch/hypertext/WWW/TheProject.html'>The first website ever (CERN)</a></ul>"
-    "<p><small>This is a text browser: scripts run, but there are no pictures or logins. Backspace goes back.</small></p>";
-static void out(void *ctx, const char *s, int n) { Web *w = ctx; if (w->loading && w->in.n < (4 << 20)) sb_addn(&w->in, s, n); }
+    "<p><small>Pages look like they do in other browsers, and scripts run. No logins or videos yet. Text shows only the words. Backspace goes back.</small></p>";
+static void out(void *ctx, const char *s, int n) { Web *w = ctx; if ((w->loading || w->subs || w->pg) && w->in.n < (24 << 20)) { sb_addn(&w->in, s, n); redraw = 1; } }
 static void gone(void *ctx, int code, const char *err) { Web *w = ctx; (void)code; w->run = 0; if (w->loading) { w->loading = 0; fmt(w->status, sizeof w->status, "%s", err ? err : "the page helper stopped"); redraw = 1; } }
 static void load(Win *win, Web *w, const char *u, int hist) {
     char x[600]; int k = 0;
-    if (!scmp(u, "about:home")) { scpy(w->url, u, sizeof w->url); w->edit[0] = 0; w->el = 0; w->status[0] = 0; show(w, home); }
+    if (!scmp(u, "about:home")) { scpy(w->url, u, sizeof w->url); w->edit[0] = 0; w->el = 0; w->status[0] = 0; pg_drop(w); w->raw.n = 0; show(w, home); }
     else if (starts(u, "js:")) {                                             /* the helper keeps the page and tells its scripts; nothing new is loaded */
         if (!w->run || w->loading) return;
-        w->in.n = 0; w->need = -1; w->loading = w->js = 1; w->t0 = ticks; for (const char *c = u; *c; c++) prog_input(w->run, *c);
+        w->need = -1; w->loading = w->js = 1; w->t0 = ticks; for (const char *c = u; *c; c++) prog_input(w->run, *c);
         prog_input(w->run, '\n'); redraw = 1; return;
     } else if (!starts(u, "http://") && !starts(u, "https://")) { fmt(w->status, sizeof w->status, "Web can only open http and https addresses"); return; }
     else {
         for (; *u && *u != '#' && k < 598; u++) if ((u8)*u > 32 && (u8)*u < 127) x[k++] = *u; else if (*u == ' ') { x[k++] = '+'; }
         x[k] = 0;
-        if (w->loading && w->run) { int r = w->run; w->run = 0; prog_kill(r); }        /* stop the old page */
+        if (w->subs > 0) pg_drop(w); if (w->loading && w->run) { int r = w->run; w->run = 0; prog_kill(r); }        /* stop the old page */
         w->loading = 0;
-        if (!w->run) { int f = prog_find("fetch", 0); if (f <= 0) { fmt(w->status, sizeof w->status, "/Programs/fetch is missing, so pages can't be loaded"); return; } w->run = prog_start(f, "-browse", fs_resolve("/tmp", 0), out, w, gone, -1); if (!w->run) { scpy(w->status, prog_error(), sizeof w->status); return; } prog_quiet(w->run); }
+        if (!w->run) { int f = prog_find("fetch", 0); if (f <= 0) { fmt(w->status, sizeof w->status, "/Programs/fetch is missing, so pages can't be loaded"); return; } w->run = prog_start(f, sizeof(void *) == 8 ? "-browse -rich" : "-browse", fs_resolve("/tmp", 0), out, w, gone, -1); if (!w->run) { scpy(w->status, prog_error(), sizeof w->status); return; } prog_quiet(w->run); }
         scpy(w->url, x, sizeof w->url); scpy(w->edit, x, sizeof w->edit); w->el = k;
-        w->in.n = 0; w->need = -1; w->loading = 1; w->js = 0; w->t0 = ticks;
+        if (!w->run || w->need < 0) { } w->loading = 1; w->js = 0; w->t0 = ticks;
         for (char *c = x; *c; c++) prog_input(w->run, *c);
         prog_input(w->run, '\n');
         fmt(w->status, sizeof w->status, "Loading...");
@@ -224,8 +275,20 @@ static void load(Win *win, Web *w, const char *u, int hist) {
     redraw = 1;
 }
 /* the helper answers: "status length type final-address\n" and then the page */
-static void arrived(Win *win, Web *w) {
-    if (!w->loading) return;
+static void arrived_page(Win *win, Web *w);
+static void arrived(Win *win, Web *w) {                                       /* everything that came, one frame after the other */
+    for (int i, k; w->in.n;) {
+        char *b = w->in.b; for (i = 0; i < w->in.n && b[i] != '\n' && i < 3000; i++) ; if (i == w->in.n) return; if (i >= 3000 || b[3] != ' ') { w->in.n = 0; return; }
+        int len = katoi(b + 4), all = i + 1 + len; for (k = 4; k < i && b[k] != ' '; k++) ; k++; if (len < 0) { w->in.n = 0; return; }
+        if (w->in.n < all) { if (w->loading && sncmp(b + k, "res_", 4)) fmt(w->status, sizeof w->status, "Loading... %d of %d KB", w->in.n >> 10, all >> 10); return; }
+        int more = w->in.n - all; char keep = more ? b[all] : 0;
+        if (!sncmp(b + k, "res_", 4)) { char id[40]; int q = 0; while (k + 5 + q < i && q < 39) { id[q] = b[k + 5 + q]; q++; } id[q] = 0; pg_got(w, id, b + i + 1, len, katoi(b) == 200); }
+        else if (!sncmp(b + k, "scr_", 4)) { char u[600]; int q = 0; while (k + 5 + q < i && q < 599) { u[q] = b[k + 5 + q]; q++; } u[q] = 0; if (!w->loading && !scmp(u, w->url)) { b[all] = 0; parse(w, b + i + 1, len, 0); w->lw = 0; w->raw.n = 0; sb_addn(&w->raw, b + i + 1, len); if (w->pg || !w->plain) pg_new(w, w->raw.b, w->raw.n, 1); b = w->in.b; b[all] = keep; redraw = 1; } }      /* its scripts are done */
+        else if (w->loading) { w->need = all; int n = w->in.n; w->in.n = all; arrived_page(win, w); w->in.n = n; w->in.b[all] = keep; }
+        if (w->in.n < all) return; b = w->in.b; memmove(b, b + all, (size_t)more); w->in.n = more;
+    }
+}
+static void arrived_page(Win *win, Web *w) {
     char *b = w->in.b; int i = 0;
     if (w->need < 0) {
         while (i < w->in.n && b[i] != '\n') i++;
@@ -244,7 +307,7 @@ static void arrived(Win *win, Web *w) {
     b[w->need] = 0;
     w->loading = 0;
     parse(w, b + at, len, !html);
-    w->lw = 0; if (!same) w->scroll = 0;
+    w->lw = 0; if (!same) w->scroll = 0; w->rawhtml = html; w->raw.n = 0; sb_addn(&w->raw, b + at, len); if (html && !w->plain) pg_new(w, w->raw.b, w->raw.n, same); else pg_drop(w);
     w->js = 0;
     u32 d = ticks - w->t0;
     fmt(w->status, sizeof w->status, code == 200 ? "%s  %d KB in %u.%u s" : !code ? "Couldn't load the page" : "%s  %d KB in %u.%u s  (the site answered %d)", starts(w->url, "https") ? "Secure (HTTPS, certificate checked)" : "Not encrypted (HTTP)", len >> 10, d / 100, d / 10 % 10, code);
@@ -259,10 +322,10 @@ static void web_open(Win *win, const char *a) {
     char u[600];
     if (a && a[0]) { typed(a, u, sizeof u); show(w, ""); load(win, w, u, 1); } else { load(win, w, "about:home", 1); w->focus = 1; }
 }
-static void web_close(Win *win) { Web *w = win->st; if (!w) return; if (w->run) { int r = w->run; w->run = 0; prog_kill(r); } kfree(w->in.b); kfree(w->txt.b); kfree(w->links.b); kfree(w->bx); }
+static void web_close(Win *win) { Web *w = win->st; if (!w) return; if (w->run) { int r = w->run; w->run = 0; prog_kill(r); } pg_drop(w); kfree(w->px); kfree(w->raw.b); kfree(w->in.b); kfree(w->txt.b); kfree(w->links.b); kfree(w->bx); }
 static void back(Win *win, Web *w, int d) { int p = w->hp + d; if (p < 1 || p > w->nh) return; int nh = w->nh; w->hp = p; load(win, w, w->hist[p - 1], 0); w->nh = nh; }
 static int viewh;
-static void scroll(Web *w, int d) { w->scroll += d; if (w->scroll > w->doch - viewh) w->scroll = w->doch - viewh; if (w->scroll < 0) w->scroll = 0; redraw = 1; }
+static void scroll(Web *w, int d) { if (w->pg) { w->pscroll += d; if (w->pscroll > w->ptall - w->ph) w->pscroll = w->ptall - w->ph; if (w->pscroll < 0) w->pscroll = 0; w->dirty = 1; redraw = 1; return; } w->scroll += d; if (w->scroll > w->doch - viewh) w->scroll = w->doch - viewh; if (w->scroll < 0) w->scroll = 0; redraw = 1; }
 #define TOP 44
 #define BOT 24
 static void web_draw(Win *win, int ox, int oy, int cw, int ch) {
@@ -272,7 +335,7 @@ static void web_draw(Win *win, int ox, int oy, int cw, int ch) {
     rect(ox, oy, cw, TOP, 0xF6F2EC);
     hline(ox, oy + TOP - 1, cw, 0xE2DACF);
     button(win, ox, oy, 8, 8, 28, "<", 1, 0); button(win, ox, oy, 40, 8, 28, ">", 2, 0); button(win, ox, oy, 72, 8, 56, w->loading ? "Stop" : "Reload", 3, 0);
-    int ex = ox + 136, ew = cw - 144, vis = (ew - 20) / 8;
+    int ex = ox + 136, ew = cw - 144 - (sizeof(void *) == 8 ? 62 : 0); if (sizeof(void *) == 8) button(win, ox, oy, cw - 62, 8, 54, "Text", 4, w->plain); int vis = (ew - 20) / 8;
     rrect(ex, oy + 8, ew, 28, 8, w->focus ? accent() : 0xD8D0C5); rrect(ex + 1, oy + 9, ew - 2, 26, 7, 0xFFFFFF);
     int st = w->el > vis - 1 && w->focus ? w->el - vis + 1 : 0;
     if (w->sel && w->focus && w->el) rect(ex + 9, oy + 13, (w->el - st > vis ? vis : w->el - st) * 8 + 2, 18, 0xF3CDBF);
@@ -282,13 +345,15 @@ static void web_draw(Win *win, int ox, int oy, int cw, int ch) {
     int c[4], vh = ch - TOP - BOT;
     viewh = vh;
     if (w->lw != cw - 12) layout(w, cw - 12);
+    char over[600] = ""; int real = 0;
     if (w->scroll > w->doch - vh) w->scroll = w->doch > vh ? w->doch - vh : 0;
     clip_save(c);
     clip(ox, oy + TOP, cw, vh < 0 ? 0 : vh);
     rect(ox, oy + TOP, cw, vh, 0xFFFFFF);
+    if (!w->plain && pg_draw(w, ox, oy + TOP, cw, vh)) { real = 1; if (win == win_focused() && mx >= ox && mx < ox + cw - 12 && my >= oy + TOP && my < oy + ch - BOT) { static int lx_, ly_, ls_; static Web *lw_; static char lu[600]; if (lx_ != mx || ly_ != my || ls_ != w->pscroll || lw_ != w || w->dirty) { lx_ = mx; ly_ = my; ls_ = w->pscroll; lw_ = w; pg_link(w, mx - ox, my - oy - TOP, lu, sizeof lu); } scpy(over, lu, sizeof over); } }
     int hot = 0, lx = mx - ox, ly = my - oy - TOP + w->scroll;
-    if (my >= oy + TOP && my < oy + ch - BOT && win == win_focused()) for (int i = 0; i < w->nbx && !hot; i++) { Bx *b = &w->bx[i]; if (b->link && lx >= b->x && lx < b->x + b->len * 8 * b->sc && ly >= b->y && ly < b->y + 18 * b->sc) hot = b->link; }
-    for (int i = 0; i < w->nbx; i++) {
+    if (my >= oy + TOP && my < oy + ch - BOT && win == win_focused() && !real) for (int i = 0; i < w->nbx && !hot; i++) { Bx *b = &w->bx[i]; if (b->link && lx >= b->x && lx < b->x + b->len * 8 * b->sc && ly >= b->y && ly < b->y + 18 * b->sc) hot = b->link; }
+    for (int i = 0; i < w->nbx && !real; i++) {
         Bx *b = &w->bx[i];
         int y = oy + TOP + b->y - w->scroll, x = ox + b->x;
         if (y > oy + ch || y + 40 < oy + TOP) continue;
@@ -299,11 +364,11 @@ static void web_draw(Win *win, int ox, int oy, int cw, int ch) {
         if (b->sc > 1) texts(x, y, s, b->col, b->sc); else if (b->bold) textb(x, y, s, b->col); else text(x, y, s, b->col);
         if (b->link) hline(x, y + 16 * b->sc, k * 8 * b->sc, b->link == hot ? b->col : 0xB9CDF0);
     }
-    if (w->doch > vh && vh > 40) { int h = vh * vh / w->doch; if (h < 24) h = 24; int y = (vh - h) * w->scroll / (w->doch - vh); rrect(ox + cw - 9, oy + TOP + y, 6, h, 3, 0xC9BFB2); }
+    if (w->doch > vh && vh > 40 && !real) { int h = vh * vh / w->doch; if (h < 24) h = 24; int y = (vh - h) * w->scroll / (w->doch - vh); rrect(ox + cw - 9, oy + TOP + y, 6, h, 3, 0xC9BFB2); }
     clip_load(c);
     rect(ox, oy + ch - BOT, cw, BOT, 0xF6F2EC);
     char s[200];
-    if (hot) { char u[600]; resolve(w->url, linkurl(w, hot), u, sizeof u); scpy(s, u, sizeof s); } else if (!w->status[0]) { char a[16]; if (net.up) fmt(s, sizeof s, "Online as %s", ip_str(net.ip, a)); else fmt(s, sizeof s, "Offline: %s", net.why[0] ? net.why : "connecting..."); } else scpy(s, w->status, sizeof s);
+    if (over[0]) { char u[600]; resolve(w->url, over, u, sizeof u); scpy(s, starts(u, "js:") ? "A script on this page" : u, sizeof s); } else if (hot) { char u[600]; resolve(w->url, linkurl(w, hot), u, sizeof u); scpy(s, u, sizeof s); } else if (!w->status[0]) { char a[16]; if (net.up) fmt(s, sizeof s, "Online as %s", ip_str(net.ip, a)); else fmt(s, sizeof s, "Offline: %s", net.why[0] ? net.why : "connecting..."); } else scpy(s, w->status, sizeof s);
     textn(ox + 10, oy + ch - BOT + 4, s, (cw - 20) / 8, 0x6B6258);
 }
 static void go(Win *win, Web *w) { char u[600]; if (!w->el) return; typed(w->edit, u, sizeof u); load(win, w, u, 1); }
@@ -314,15 +379,17 @@ static void web_click(Win *win, int x, int y) {
     if (id == 1) back(win, w, -1);
     else if (id == 2) back(win, w, 1);
     else if (id == 3) { if (w->loading) { int r = w->run; w->run = 0; w->loading = 0; if (r) prog_kill(r); fmt(w->status, sizeof w->status, "Stopped"); } else { char u[600]; scpy(u, w->url, 600); load(win, w, u, 0); } }
+    else if (id == 4) { w->plain = !w->plain; if (w->plain) pg_drop(w); else if (w->raw.n && w->rawhtml) pg_new(w, w->raw.b, w->raw.n, 0); }
     else if (y < TOP) { if (x > 136) { w->sel = !w->focus; w->focus = 1; } }
     else {
         w->focus = 0;
+        if (w->pg && !w->plain) { char h[600], u[600]; if (x > win->w - 16) { int vh = win->h - 32 - TOP - BOT; w->pscroll = (y - TOP) * w->ptall / (vh > 0 ? vh : 1) - vh / 2; scroll(w, 0); return; } if (pg_link(w, x, y - TOP, h, sizeof h) && h[0] != '#') { resolve(w->url, h, u, sizeof u); load(win, w, u, 1); } redraw = 1; return; }
         if (x > win->w - 16) { int vh = win->h - 32 - TOP - BOT; w->scroll = (y - TOP) * w->doch / (vh > 0 ? vh : 1) - vh / 2; scroll(w, 0); return; }
         for (int i = 0; i < w->nbx; i++) { Bx *b = &w->bx[i]; int ly = y - TOP + w->scroll; if (b->link && x >= b->x && x < b->x + b->len * 8 * b->sc && ly >= b->y && ly < b->y + 18 * b->sc) { char u[600]; resolve(w->url, linkurl(w, b->link), u, sizeof u); load(win, w, u, 1); break; } }
     }
     redraw = 1;
 }
-static void web_drag(Win *win, int x, int y) { Web *w = win->st; if (w && x > win->w - 40 && y > TOP) { int vh = win->h - 32 - TOP - BOT; w->scroll = (y - TOP) * w->doch / (vh > 0 ? vh : 1) - vh / 2; scroll(w, 0); } }
+static void web_drag(Win *win, int x, int y) { Web *w = win->st; if (w && x > win->w - 40 && y > TOP) { int vh = win->h - 32 - TOP - BOT; if (w->pg) w->pscroll = (y - TOP) * w->ptall / (vh > 0 ? vh : 1) - vh / 2; else w->scroll = (y - TOP) * w->doch / (vh > 0 ? vh : 1) - vh / 2; scroll(w, 0); } }
 static void web_key(Win *win, int k) {
     Web *w = win->st;
     if (!w) return;

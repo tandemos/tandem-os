@@ -18,6 +18,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -35,8 +36,54 @@ func client() *http.Client {
 		TLSHandshakeTimeout:   30 * time.Second,
 		ResponseHeaderTimeout: 30 * time.Second,
 		IdleConnTimeout:       60 * time.Second,
+		MaxIdleConnsPerHost:   6,
 		TLSNextProto:          map[string]func(string, *tls.Conn) http.RoundTripper{}, // HTTP/1.1 keeps it light
 	}}
+}
+
+// what the page looks like matters: ask for the page that other browsers get. Set by -rich
+const richAgent = "Mozilla/5.0 (X11; Tandem x86_64; rv:140.0) Gecko/20100101 TandemWeb/2.0"
+
+var (
+	rich  bool
+	outMu sync.Mutex
+	kept  = map[string][]byte{} // pictures and styles of the last pages, so a page that its scripts changed doesn't load them again
+	keptN int
+	slots = make(chan struct{}, 6)
+)
+
+// sub gets something a page needs: "sub:NUMBER address" in, a frame of the kind "res_" with the number out
+func sub(c *http.Client, out *bufio.Writer, id, url string) {
+	outMu.Lock()
+	b, ok := kept[url]
+	outMu.Unlock()
+	code := 200
+	if !ok {
+		slots <- struct{}{}
+		r, err := get(c, url, "image/png,image/jpeg,image/gif,image/webp,image/svg+xml,text/css,*/*;q=0.8")
+		if err != nil {
+			code = 0
+		} else {
+			b, _ = io.ReadAll(io.LimitReader(r.Body, 8<<20))
+			r.Body.Close()
+			code = r.StatusCode
+		}
+		<-slots
+	}
+	outMu.Lock()
+	if code == 200 && !ok {
+		if keptN += len(b); keptN > 40<<20 {
+			kept, keptN = map[string][]byte{}, len(b)
+		}
+		kept[url] = b
+	}
+	if code != 200 {
+		b = nil
+	}
+	fmt.Fprintf(out, "%03d %d res_ %s\n", code, len(b), id)
+	out.Write(b)
+	out.Flush()
+	outMu.Unlock()
 }
 
 func get(c *http.Client, url, accept string) (*http.Response, error) {
@@ -44,7 +91,11 @@ func get(c *http.Client, url, accept string) (*http.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	r.Header.Set("User-Agent", agent)
+	if rich {
+		r.Header.Set("User-Agent", richAgent)
+	} else {
+		r.Header.Set("User-Agent", agent)
+	}
 	r.Header.Set("Accept", accept)
 	r.Header.Set("Accept-Language", "en")
 	return c.Do(r)
@@ -65,6 +116,8 @@ func explain(err error) string {
 }
 
 func frame(w *bufio.Writer, code int, kind, url string, body []byte) {
+	outMu.Lock()
+	defer outMu.Unlock()
 	fmt.Fprintf(w, "%03d %d %s %s\n", code, len(body), kind, url)
 	w.Write(body)
 	w.Flush()
@@ -74,8 +127,20 @@ func browse() {
 	c := client()
 	in, out := bufio.NewScanner(os.Stdin), bufio.NewWriterSize(os.Stdout, 65536)
 	var pg *page // the page that is open, if it has scripts
-	for in.Scan() {
-		url := strings.TrimSpace(in.Text())
+	pages := make(chan string, 16)
+	go func() { // what pages need is loaded while scripts run
+		for in.Scan() {
+			l := strings.TrimSpace(in.Text())
+			if s, ok := strings.CutPrefix(l, "sub:"); ok {
+				id, u, _ := strings.Cut(s, " ")
+				go sub(c, out, id, u)
+				continue
+			}
+			pages <- l
+		}
+		close(pages)
+	}()
+	for url := range pages {
 		if url == "" {
 			continue
 		}
@@ -126,6 +191,13 @@ func browse() {
 			}
 			body = []byte(string(u))
 		}
+		if rich && kind == "html" && strings.Contains(ct, "html") && scripted(body) { // first the page as it came, then again when its scripts are done
+			frame(out, r.StatusCode, kind, r.Request.URL.String(), body)
+			if pg = newPage(c, r.Request.URL, body); pg != nil {
+				frame(out, r.StatusCode, "scr_", r.Request.URL.String(), pg.render())
+			}
+			continue
+		}
 		if kind == "html" && strings.Contains(ct, "html") && scripted(body) {
 			if pg = newPage(c, r.Request.URL, body); pg != nil {
 				body = pg.render()
@@ -142,6 +214,7 @@ func browse() {
 
 func main() {
 	br := flag.Bool("browse", false, "used by the Web app")
+	flag.BoolVar(&rich, "rich", false, "used by the Web app: pages for the engine that draws them")
 	head := flag.Bool("i", false, "show the answer's headers")
 	file := flag.String("o", "", "save to this file")
 	serve := flag.String("serve", "", "share a folder on this port instead, for example -serve 8080 Documents")
