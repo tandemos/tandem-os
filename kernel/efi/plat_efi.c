@@ -107,6 +107,17 @@ const char *plat_name(void) {
 }
 
 /* ---------------------------------------------------------------- display */
+/* To the screen's own memory. Some firmware (U-Boot, so Macs with Apple silicon too) maps it as a device, and then ARM processors only allow writes that
+ * start on a multiple of their size: the compiler must not make this into something cleverer. */
+static void fbcopy(u32 *d, const u32 *s, size_t n) {
+#if defined(__aarch64__)
+    volatile u32 *v = d; while (n && (uptr)v & 7) { *v++ = *s++; n--; }
+    volatile u64 *q = (volatile u64 *)v; for (; n >= 2; n -= 2, s += 2) *q++ = s[0] | (u64)s[1] << 32;
+    if (n) *(volatile u32 *)q = *s;
+#else
+    memcpy32(d, s, n);
+#endif
+}
 void plat_present_span(const u32 *row, int y, int x0, int x1) {
     if (bltmode) {
         if (bx1 < 0) { bx0 = x0; bx1 = x1; by0 = by1 = y; return; }
@@ -119,14 +130,14 @@ void plat_present_span(const u32 *row, int y, int x0, int x1) {
     if (big) {
         u32 *a = bigbuf, *d = fbd + (u64)y * 2 * fbstride + x0 * 2;           /* built in memory first: reading back from the screen is slow */
         for (int x = x0; x <= x1; x++) { u32 c = row[x]; if (swaprb) c = (c & 0xFF) << 16 | (c & 0xFF00) | (c >> 16 & 0xFF); *a++ = c; *a++ = c; }
-        memcpy32(d, bigbuf, (size_t)(x1 - x0 + 1) * 2); memcpy32(d + fbstride, bigbuf, (size_t)(x1 - x0 + 1) * 2);
+        fbcopy(d, bigbuf, (size_t)(x1 - x0 + 1) * 2); fbcopy(d + fbstride, bigbuf, (size_t)(x1 - x0 + 1) * 2);
         return;
     }
     u32 *d = fbd + (u64)y * fbstride;
-    if (!swaprb) { memcpy32(d + x0, row + x0, x1 - x0 + 1); return; }
+    if (!swaprb) { fbcopy(d + x0, row + x0, (size_t)(x1 - x0 + 1)); return; }
     for (int x = x0; x <= x1; x++) {
         u32 c = row[x];
-        d[x] = ((c & 0xFF) << 16) | (c & 0xFF00) | ((c >> 16) & 0xFF);
+        *(volatile u32 *)(d + x) = ((c & 0xFF) << 16) | (c & 0xFF00) | ((c >> 16) & 0xFF);
     }
 }
 void plat_present_end(void) {
