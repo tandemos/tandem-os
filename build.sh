@@ -15,7 +15,7 @@ CFLAGS="--target=i686-elf -ffreestanding -fno-builtin -nostdlib -fno-stack-prote
 rm -rf build && mkdir -p build/obj build/iso/boot
 nasm -f elf32 kernel/entry.asm -o build/obj/0entry.o
 for f in kernel/*.c; do
-  case $f in kernel/lin.c|kernel/linapp.c|kernel/dmg.c|kernel/files.c|kernel/serve.c|kernel/eilik.c|kernel/unlzfse.c|kernel/temple.c|kernel/dos.c) continue ;; esac      # 64-bit only
+  case $f in kernel/lin.c|kernel/linapp.c|kernel/dmg.c|kernel/files.c|kernel/serve.c|kernel/eilik.c|kernel/unlzfse.c|kernel/temple.c|kernel/dos.c|kernel/vr.c|kernel/craft.c) continue ;; esac      # 64-bit only
   case "$f" in kernel/wasm.c|kernel/apphost.c|kernel/net.c|kernel/netcmd.c|kernel/web.c|kernel/agentnet.c|kernel/ed25519.c|kernel/power.c|kernel/png.c|kernel/update.c|kernel/touchbar.c|kernel/guard.c|kernel/glsl.c|kernel/glsw.c|kernel/quadhost.c|kernel/quadfs.c) continue ;; esac   # app runtime: UEFI builds only
   clang $CFLAGS -c "$f" -o "build/obj/$(basename "${f%.c}").o"
 done
@@ -32,7 +32,7 @@ printf 'Tandem OS 1.0 "Clawd" - boot this disc on a BIOS/legacy PC or in QEMU.\n
 build_efi_kernel() {  # $1 clang arch, $2 lld machine, $3 output
   local o=build/efi/$1; mkdir -p $o
   local pids=() extra=""; [ $1 = x86_64 ] && extra="-mno-red-zone"; extra="$extra $DV"
-  for f in lib gfx proc ui apps setup lin linapp agent main wasm apphost net netcmd web agentnet ed25519 power png update touchbar guard glsl glsw quadhost quadfs dmg files serve eilik temple dos; do
+  for f in lib gfx proc ui apps setup lin linapp agent main wasm apphost net netcmd web agentnet ed25519 power png update touchbar guard glsl glsw quadhost quadfs dmg files serve eilik temple dos vr craft; do
     clang --target=$1-unknown-windows -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -fshort-wchar \
       -O2 -std=gnu11 -fno-math-errno -Wall -Wno-unused-parameter -Wno-sign-compare -Wno-missing-field-initializers \
       -Wno-logical-op-parentheses -mno-stack-arg-probe $extra -Ikernel -Ibuild/ccl -c kernel/$f.c -o $o/$f.o

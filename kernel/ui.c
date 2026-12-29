@@ -839,6 +839,7 @@ void ui_key(int k) {
     if (upd_screen()) { upd_key(k); return; }
     if (serve_screen()) { serve_wake(); return; }
     wake();
+    if (vr_on()) { vr_key(k); return; }
     if (!agent_input) { handt = ticks | 1; anet_person(); if (k == 27 && anet_esc()) return; }
     if (setup_on) { setup_key(k); return; }
     if (quick_on && k == 27) { quick_on = 0; return; }
@@ -885,6 +886,7 @@ void ui_move(int x, int y) {
 int ui_held(void) { return mb_down; }
 void ui_button(int down) {
     if (upd_screen()) { mb_down = 0; if (down) upd_key(0); return; }
+    if (vr_on()) { mb_down = 0; vr_click(down); return; }
     wake();
     if (!agent_input) { handt = ticks | 1; anet_person(); }
     if (!down) {
@@ -969,6 +971,7 @@ void ui_frame(void) {
     wall_blit(); tile_all();
     if (upd_screen()) { upd_draw(); flip(); return; }
     if (serve_screen()) { serve_draw(); anet_draw(); flip(); return; }
+    if (vr_on()) { vr_draw(); flip(); return; }
     if (setup_on) { setup_draw(); anet_draw(); draw_cursor(); flip(); return; }
     net_pump();
     draw_desk_icons();
@@ -1007,7 +1010,8 @@ void boot_menu(void) {
         "XNU-style Mach personality (tasks, ports, BSD layer), launchd as init"};
     int sel = 0, autob = 1, go = 0, sll = 0;
     char sl[64];
-    u32 deadline = ticks + 600;
+    int quick = sizeof(void *) == 8;                                          /* CCL already asked: only a key pressed right now opens this one as well */
+    u32 deadline = ticks + (quick ? 50 : 600);
     mx = W / 2; my = H - 60;
     ser_puts("TandemBoot: choose with 'boot 1' (dual), 'boot 2' (TK) or 'boot 3' (Mach/XNU). Default 1 in 6 s.\n");
     int bx = W / 2 - 330, by0 = H / 2 - 40;
@@ -1046,6 +1050,7 @@ void boot_menu(void) {
         if (autob && (int)(ticks - deadline) >= 0) go = 1;
         unclip();
         bg_boot();
+        if (quick && autob) { draw_clawd(W / 2 - 36, H / 2 - 60, 6, (ticks / 40) & 1, 0, 0); flip(); plat_idle(); continue; }
         draw_clawd(W / 2 - 36, by0 - 210, 6, (ticks / 40) & 1, (ticks % 300) < 12, 0);
         texts(W / 2 - 5 * 24, by0 - 140, "TandemBoot", 0xFFFFFF, 3);
         textc(W / 2, by0 - 82, "Choose a kernel to start", 0xB8AFC4);
@@ -1081,7 +1086,7 @@ void boot_log(const char *s) {
     int st = nbl > maxl ? nbl - maxl : 0;
     for (int i = st; i < nbl; i++) textp(48, 146 + (i - st) * 18, blines[i], 0xC9C2D2);
     flip();
-    sleep_ticks(4);
+    if (sizeof(void *) == 4) sleep_ticks(4);
 }
 /* Clawd when it all went wrong. u is one of his pixels, t the time in ms. */
 static void sad_clawd(int cx, int y, int u, u32 t) {

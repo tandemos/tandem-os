@@ -602,7 +602,7 @@ static void cpu_detect(void) {
         case 0xd41: n = "Cortex-A78"; break;  case 0xd4f: n = "Neoverse V2"; break;
         }
     } else if (impl == 0x61) {
-        n = part <= 0x029 ? "Apple M1" : part <= 0x039 ? "Apple M2" : part <= 0x049 ? "Apple M3" : "Apple silicon";
+        n = part <= 0x029 ? "Apple silicon" : part <= 0x039 ? "Apple M2" : part <= 0x049 ? "Apple M3" : "Apple silicon";
     }
     if (n) fmt(cpu_brand, 49, "%s %s", impl == 0x61 ? "" : v, n);
     else fmt(cpu_brand, 49, "%s CPU part 0x%x", v, part);

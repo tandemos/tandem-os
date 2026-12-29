@@ -618,4 +618,4 @@ static void app_close(Win *w) {
     if (ai->quad && !scmp(ai->tap->id, "hollow")) { clawd_say(ai->frames > 3 ? "...I still think about that house." : "Phew. Can we play Notes next time?", 5); eye.have = eye.dark = 0; }
     kfree(ai->canvas);
 }
-int app_gaming(void) { if (emu_gaming() || dos_gaming()) return 1; Win *w = win_focused(); if (!w || !w->st || apps[w->app].ext < 1) return 0; AppInst *ai = w->st; return ai->quad && !ai->crashed && !ai->quit; }
+int app_gaming(void) { if (emu_gaming() || dos_gaming() || craft_gaming() || vr_on()) return 1; Win *w = win_focused(); if (!w || !w->st || apps[w->app].ext < 1) return 0; AppInst *ai = w->st; return ai->quad && !ai->crashed && !ai->quit; }

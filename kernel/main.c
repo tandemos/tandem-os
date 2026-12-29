@@ -12,6 +12,8 @@ void tandem_main(void) {
     linux_register();
     temple_register();
     dos_register();
+    craft_register();
+    vr_register();
     emu_register();
     eilik_register();
     if (W >= TBW + 40) tb_register();
@@ -30,7 +32,7 @@ void tandem_main(void) {
     boot_log("  ramfs: / mounted, launchd plists and tinit units loaded");
     init_boot(boot_log);
     boot_log("\x01" "2[  OK  ]\x01" "0 Reached graphical desktop");
-    sleep_ticks(30);
+    if (sizeof(void *) == 4) sleep_ticks(30);
 
     ui_init();
     disk_settings();
@@ -66,7 +68,7 @@ void tandem_main(void) {
         tb_tick();
         bat_tick();
         sched_run();
-        int lb = linux_tick(); lb |= temple_tick();
+        int lb = linux_tick(); lb |= temple_tick(); lb |= vr_tick();
         { static int was; char ip[16]; int on = net_online(ip) == 1; if (on && !was) toast("Online", ip); if (on != was) { was = on; redraw = 1; } }
         if ((redraw && !serve_screen() && (power_now == 2 || ticks - lastf >= 2)) || ticks - lastf >= (serve_screen() ? 100u : power_doze() ? 200u : 25u)) {
             u64 t0 = cycles();

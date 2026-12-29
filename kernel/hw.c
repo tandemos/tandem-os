@@ -298,6 +298,7 @@ void rtc_date(int *y, int *mo, int *d) {
 }
 
 int clock_state(void) { return 0; }
+int vr_on(void) { return 0; } void vr_draw(void) {} void vr_key(int k) { (void)k; } void vr_click(int d) { (void)d; } int vr_tick(void) { return 0; } void vr_register(void) {} void craft_register(void) {}
 int dos_is(int n) { (void)n; return 0; } int dos_gaming(void) { return 0; } void dos_open(int f, const char *a) { (void)f; (void)a; } void dos_register(void) {} void dos_cmd(int ac, char **av, const char *r, int c, void (*o)(const char *)) { (void)ac; (void)av; (void)r; (void)c; o("DOS programs need the UEFI version of Tandem.\n"); }
 int temple_have(void) { return 0; } int temple_on(void) { return 0; } int temple_tick(void) { return 0; } void temple_stop(void) {} void temple_register(void) {} void temple_cmd(int ac, char **av, const char *r, void (*o)(const char *)) { (void)ac; (void)av; (void)r; o("TempleOS needs the UEFI version of Tandem.\n"); }
 void sleep_ticks(u32 n) {

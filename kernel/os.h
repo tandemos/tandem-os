@@ -246,7 +246,7 @@ typedef struct App {
     const u32 *icon;        /* 48x48 icon (0x00RRGGBB, 0xFF00FF = transparent) or 0 */
     int prog;               /* file number of the Linux, Windows or Mac program this entry starts, or 0 */
 } App;
-#define MAXAPPS 32
+#define MAXAPPS 48
 #define APP_FOREIGN (MAXAPPS - 1)       /* windows of Linux, Windows and Mac programs (compat/gui.c) */
 extern App apps[MAXAPPS];
 extern int napps;
@@ -308,6 +308,8 @@ void guard_hash(const u8 *d, u32 n, char *hex);       /* SHA-256, 64 letters and
 void poj_boot(void);                                  /* installs what is in /Packages */
 int root_may(int node);                               /* may the person at the keyboard change this file or folder now? */
 void gpu_describe(Sb *o);
+/* TandemVR (vr.c), Clawdcraft (craft.c) */
+int vr_on(void); void vr_draw(void); void vr_key(int k); void vr_click(int down); int vr_tick(void); void vr_register(void); int craft_gaming(void); void craft_register(void);
 /* DOS (dos.c) */
 int dos_is(int n); int dos_gaming(void); void dos_open(int f, const char *args); void dos_register(void); void dos_cmd(int ac, char **av, const char *rest, int cwd, void (*out)(const char *));
 /* TempleOS (temple.c) */

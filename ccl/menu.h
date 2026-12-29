@@ -5,7 +5,7 @@ typedef struct { u8 up, h, sub; const u16 *adv; const u8 *w; const u32 *off; con
 enum { K_TANDEM, K_OLD, K_XNU, K_LINUX, K_MAC, K_WIN, K_PENG, K_OTHER, K_SETUP, K_REBOOT };
 typedef struct { char name[40], id[40], sub[90]; int kind, hide; void (*boot)(void); EFI_HANDLE dev; CHAR16 path[128], opt[200]; } Ent;
 static Ent en[28]; static int ne, vis[28], nv, sel;
-static struct { int wait, list, clawd, acc, bg; char def[40], title[40]; } cf = {5, 0, 1, 0, 0, "", "CCL"};
+static struct { int wait, list, clawd, acc, bg; char def[40], title[40]; } cf = {3, 0, 1, 0, 0, "", "CCL"};
 static const u32 accs[8] = {0xD97757, 0x3F7CF0, 0x139A8C, 0x3E9B50, 0xC58A12, 0xD6527C, 0x8460E0, 0x6A7180}, bgs[6][3] = {{0x0E1024, 0x4B2F62, 0xC0675C}, {0x0B0910, 0x15111D, 0x231A2E}, {0x061224, 0x0B3D6B, 0x2E86A8}, {0x07140E, 0x12402C, 0x3F8A55}, {0x1A0710, 0x5A1230, 0xC2355A}, {0xE9E4EF, 0xF4F1F7, 0xDDD6E6}};
 static const char *const accn[8] = {"Clay", "Blue", "Teal", "Green", "Gold", "Rose", "Violet", "Graphite"}, *const bgn[6] = {"Dusk", "Night", "Ocean", "Forest", "Cherry", "Snow"};
 #define ACC accs[cf.acc]
