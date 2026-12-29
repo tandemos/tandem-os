@@ -1,24 +1,55 @@
-Tandem OS: an operating system built from scratch
-A free, open-source operating system with its own bootloader, kernel and desktop. It isn't based on Linux. Try it in a virtual machine.
+Tandem OS 9.8.5: four kernels, one computer
+Tandem is an independent operating system with its own bootloader, kernel and desktop. Version 9.8.5 runs TK, a Mach/XNU personality, Linux and TempleOS side by side.
 ---
-<section class="hero"><div class="wrap">
-  <div class="say">
-    <h1>An operating system built from scratch</h1>
-    <p>Its own bootloader, its own kernel, its own desktop. No Linux underneath. Free and open source.</p>
-    <p class="actions"><a class="btn" href="/download">Download Tandem {{VERSION}}</a><a class="btn line" href="/docs">Read the documentation</a></p>
-  </div>
-  <img src="/img/tandem.png" width="1280" height="800" alt="The Tandem desktop with Files and Terminal open" fetchpriority="high">
+<section class="hero launch"><div class="wrap">
+  <h1>Four kernels, one computer</h1>
+  <p>Tandem 9.8.5 runs its own TK kernel, a Mach/XNU personality, Linux and TempleOS side by side, on one desktop. It is the largest release we have made.</p>
+  <p class="actions"><a class="btn" href="/download">Download Tandem {{VERSION}}</a><a class="btn line" href="/release">See what's new</a></p>
+  <img src="/img/kernels.png" width="1280" height="800" alt="Tandem with a Linux window, a TempleOS window, and a Terminal that says: One Tandem, 4 kernels awake" fetchpriority="high">
 </div></section>
 
-<section class="facts wrap" aria-label="At a glance"><dl>
-  <div><dt>Latest version</dt><dd>{{VERSION}}</dd></div>
-  <div><dt>Download</dt><dd>{{SIZE}}</dd></div>
-  <div><dt>Processors</dt><dd>Intel, AMD, ARM</dd></div>
-  <div><dt>License</dt><dd>MIT</dd></div>
+<section class="figures wrap" aria-label="Key figures"><dl>
+  <div><dd>4</dd><dt>kernels at the same time</dt></div>
+  <div><dd>99.99%</dd><dt>of 1.75 million tests give the same result as a real Intel 386</dt></div>
+  <div><dd>43%</dd><dt>less waiting from power on to desktop</dt></div>
+  <div><dd>3</dd><dt>processor families: Intel, AMD and ARM</dt></div>
 </dl></section>
 
+<section class="dark" id="platform"><div class="wrap">
+  <div class="head"><h2>One platform, built from the bootloader up</h2><p>TK owns the computer. The Mach personality shares its core. Linux and TempleOS each get a processor in software, so neither can reach the real hardware or the other's memory.</p></div>
+  <div class="stack four">
+    <div class="tk"><h3>TK native</h3><p>Tandem's own programs. Services start with tinit.</p></div>
+    <div class="mach"><h3>Mach/XNU personality</h3><p>Tasks, ports and messages. Services start with launchd.</p></div>
+    <div class="lin"><h3>Linux 7.3</h3><p>A complete kernel with its own shell, and Java 21 on top.</p></div>
+    <div class="tos"><h3>TempleOS 5.03</h3><p>Runs HolyC you send it from the Terminal.</p></div>
+    <div class="core"><h3>TK core</h3><p>Memory, scheduling, windows, files, networking and graphics</p></div>
+    <div class="boot"><h3>CCL bootloader</h3><p>Starts Tandem and the other systems on the computer</p></div>
+  </div>
+</div></section>
+
+<section class="wrap split perf">
+  <div>
+    <h2>On the desktop in 10 seconds</h2>
+    <p>Version 6.1 waited in two boot menus, one after the other. In 9.8.5 there is one.</p>
+    <p class="fine">Measured from power on until Tandem answers on the network, twice each, in the same ARM virtual machine on a Mac mini with M4. Real computers differ.</p>
+  </div>
+  <div class="bars" role="img" aria-label="Startup time: Tandem 6.1 took 18.3 seconds, Tandem 9.8.5 takes 10.4 seconds">
+    <div><span>Tandem 6.1</span><i class="b183"></i><b>18.3 s</b></div>
+    <div><span>Tandem 9.8.5</span><i class="b104"></i><b>10.4 s</b></div>
+  </div>
+</section>
+
+<section class="tint"><div class="wrap">
+  <div class="head"><h2>New in this release</h2><p>Three of the additions in 9.8.5. <a href="/release">The full list</a> has them all.</p></div>
+  <div class="trio">
+    <article><img src="/img/doom.png" width="1280" height="800" loading="lazy" alt="DOOM with the Freedoom levels in a window on the Tandem desktop"><h3>DOS, 16 and 32 bits</h3><p>Open DOS programs from Files. DOOM with Freedoom's levels, Tetris and five more are included.</p></article>
+    <article><img src="/img/vr.png" width="1280" height="800" loading="lazy" alt="TandemVR: TempleOS, DOOM and the Terminal as three large screens in a room"><h3>TandemVR</h3><p>Your open windows as large screens around you, drawn for each eye. It doesn't track headsets yet.</p></article>
+    <article><img src="/img/clawdcraft.png" width="1280" height="800" loading="lazy" alt="Clawdcraft: trees, sand, water and a wall of blocks with Clawd's face"><h3>Clawdcraft</h3><p>A world of blocks to dig in and build with. It is kept in your Documents.</p></article>
+  </div>
+</div></section>
+
 <section class="wrap show" id="features">
-  <div class="head"><h2>Looks like the desktop you know</h2><p>Switch between five styles in Settings, without restarting.</p></div>
+  <div class="head"><h2>Looks like the desktop you know</h2><p>44 desktop styles, changed in Settings without restarting. Five of them:</p></div>
   <div class="tabs" role="tablist" aria-label="Choose a desktop style">
     <button role="tab" id="t-tandem" aria-controls="screen" aria-selected="true">Tandem</button>
     <button role="tab" id="t-gnome" aria-controls="screen" aria-selected="false" tabindex="-1">GNOME</button>
@@ -29,9 +60,38 @@ A free, open-source operating system with its own bootloader, kernel and desktop
   <div id="screen" role="tabpanel" aria-labelledby="t-tandem"><img id="shot" src="/img/tandem.png" width="1280" height="800" loading="lazy" alt="The Tandem desktop in Tandem style, with Terminal and Files open"></div>
 </section>
 
+<section class="tint" id="quality"><div class="wrap">
+  <div class="head"><h2>Tested, and we show the results</h2><p>What was checked for 9.8.5, and what those checks can't tell.</p></div>
+  <table class="grid">
+    <thead><tr><th scope="col">Area</th><th scope="col">Check</th><th scope="col">Result</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">System</th><td>31 test runs on five kinds of virtual machine: installing, updating, networking, programs, crashes</td><td>All passed</td></tr>
+      <tr><th scope="row">Software processor</th><td>1,750,586 tests recorded from a real Intel 386</td><td>142 differ. 32-bit protected and 64-bit modes have no such tests</td></tr>
+      <tr><th scope="row">Broken programs</th><td>14,066 damaged DOS programs, 26 billion instructions</td><td>None got out of its software PC</td></tr>
+      <tr><th scope="row">Updating</th><td>From 6.1 to 9.8.5 over the internet, on two kinds of disk</td><td>Worked, and files were kept</td></tr>
+      <tr><th scope="row">Real computers</th><td>Mac mini with M4, as an app</td><td>Works. No PC or Intel Mac has run 9.8.5 yet</td></tr>
+    </tbody>
+  </table>
+</div></section>
+
+<section class="wrap">
+  <div class="pad"><div class="head"><h2>Where it runs</h2><p>One disc image for PCs and Intel Macs, and an app for Macs with Apple silicon.</p></div>
+  <table class="grid">
+    <thead><tr><th scope="col">Computer</th><th scope="col">How</th><th scope="col">Status</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Mac with Apple silicon</th><td>App for macOS 13 or later</td><td>Tested on a Mac mini with M4</td></tr>
+      <tr><th scope="row">Intel Mac</th><td>USB stick or installed</td><td>Version 6.1 runs on a 2019 MacBook Pro</td></tr>
+      <tr><th scope="row">PC with UEFI, Intel or AMD</th><td>USB stick or installed</td><td>Tested in virtual machines</td></tr>
+      <tr><th scope="row">ARM computer with UEFI</th><td>USB stick or installed</td><td>Tested in virtual machines</td></tr>
+      <tr><th scope="row">Older PC with BIOS</th><td>CD, 32-bit version with fewer features</td><td>Tested in virtual machines</td></tr>
+    </tbody>
+  </table>
+  <p class="after"><a class="more" href="/download">Download and installation</a></p></div>
+</section>
+
 <section class="tint"><div class="wrap split">
   <div>
-    <h2>Install apps with one command</h2>
+    <h2>Deploy apps with one command</h2>
     <p>The package installer, poj, gets apps from this website. The list is signed, and every download is checked twice before it is installed.</p>
     <div class="code"><pre><code id="pj">poj install snake</code></pre><button class="copy" data-copy="pj">Copy</button></div>
     <p><a class="more" href="/packages">See all packages</a></p>
@@ -41,76 +101,35 @@ A free, open-source operating system with its own bootloader, kernel and desktop
 
 <section class="wrap split flip">
   <div>
-    <h2>AI agents can help, if you say yes</h2>
+    <h2>AI agents, under your control</h2>
     <p>Agents such as Claude Code can find Tandem on your network, see the screen, click and type.</p>
-    <p>First, someone has to click <b>Allow</b> with a real mouse. Agents can't click it, and they can never become root.</p>
+    <p>First, someone has to click <b>Allow</b> with a real mouse. Agents can't click it.</p>
     <p><a class="more" href="{{GH}}/blob/main/docs/AGENTS.md">How agents connect</a></p>
   </div>
   <img src="/img/agent.png" width="1024" height="768" loading="lazy" alt="Tandem asking: Let this agent control Tandem? with the buttons Don't allow and Allow">
 </section>
 
-<section class="tint"><div class="wrap">
-  <div class="head"><h2>Safety that is built in</h2><p>And what each part doesn't do.</p></div>
+<section class="tint" id="security"><div class="wrap">
+  <div class="head"><h2>Security, with its limits in writing</h2></div>
   <table class="grid">
     <thead><tr><th scope="col">Part</th><th scope="col">What it does</th><th scope="col">Its limit</th></tr></thead>
     <tbody>
+      <tr><th scope="row">Software PCs</th><td>DOS, Linux and TempleOS can't touch the real computer</td><td>DOS programs can change files in the folder they are in</td></tr>
       <tr><th scope="row">Sandboxed apps</th><td>Tandem apps only reach their own memory</td><td>Some can read and write your files</td></tr>
-      <tr><th scope="row">root</th><td>System folders need a password you choose</td><td>There is one user, and memory isn't split between users</td></tr>
+      <tr><th scope="row">Checked updates</th><td>HTTPS, size and SHA-256 before anything is written</td><td>As trustworthy as our GitHub account</td></tr>
       <tr><th scope="row">Signed packages</th><td>A changed package or list is refused</td><td>The server could hide a newer version</td></tr>
       <tr><th scope="row">Guard</th><td>Stops malware that is on its list</td><td>The list is nearly empty until you add to it</td></tr>
     </tbody>
   </table>
 </div></section>
 
-<section class="wrap split">
-  <div>
-    <h2>Runs small programs from other systems</h2>
-    <p>Tandem has its own processor interpreter. It doesn't use Wine, Linux or Apple code for this.</p>
-    <dl class="os">
-      <div><dt>Linux</dt><dd>Static 64-bit command-line programs</dd></div>
-      <div><dt>Windows</dt><dd>Console programs and simple windows</dd></div>
-      <div><dt>Mac</dt><dd>Command-line programs and basic AppKit windows</dd></div>
-    </dl>
-    <p class="fine">Big apps such as browsers and Office won't run.</p>
-  </div>
-  <img src="/img/programs.png" width="1024" height="768" loading="lazy" alt="A Windows paint program and a Mac bubbles program running side by side in Tandem">
-</section>
-
-<section class="dark"><div class="wrap">
-  <div class="head"><h2>Two personalities, one kernel core</h2><p>Programs can live on either side. Both share the same core, windows and files. That is where the name comes from.</p></div>
-  <div class="stack">
-    <div class="tk"><h3>TK native</h3><p>Tandem's own way of running programs. Services start with tinit, our init system.</p></div>
-    <div class="mach"><h3>Mach personality</h3><p>Tasks, ports and messages, modelled on Apple's XNU design. Services start with launchd property lists.</p></div>
-    <div class="core"><h3>TK core</h3><p>Memory, scheduling, windows, files and networking</p></div>
-    <div class="boot"><h3>CCL bootloader</h3><p>Starts Tandem on UEFI computers</p></div>
-  </div>
-</div></section>
-
-<section class="wrap split flip">
-  <div>
-    <h2>A 3D horror game is included</h2>
-    <p>Hollow Hours: five nights in one house, with characters who know more than they say. In Tandem, they notice that something is different.</p>
-    <p class="fine">The processor draws every picture, so 3D rooms are slow on older computers. There is no sound yet.</p>
-  </div>
-  <img src="/img/hollow.png" width="1280" height="800" loading="lazy" alt="The title screen of Hollow Hours in a window on the Tandem desktop">
-</section>
-
-<section class="tint" id="status"><div class="wrap">
-  <div class="head"><h2>What works today</h2><p>Tandem is a hobby project. It is tested in virtual machines and runs on one real computer so far, a 2019 MacBook Pro. Don't keep anything important on it.</p></div>
+<section class="wrap pad" id="status">
+  <div class="head"><h2>Roadmap</h2><p>Tandem is a hobby project. Don't keep anything important on it.</p></div>
   <div class="cols">
-    <div><h3>Works</h3><ul><li>Desktop, windows and apps</li><li>Wired networking and a text web browser with HTTPS</li><li>Installing to a disk, alone or beside another system</li><li>Updates from Settings</li><li>OpenGL, drawn by the processor</li></ul></div>
-    <div><h3>In development</h3><ul><li>More real computers</li><li>Wi-Fi, so far on one MacBook Pro model if you build Tandem yourself</li><li>Touch Bar and trackpad of Macs with a T2 chip</li><li>Faster 3D</li><li>VPN</li></ul></div>
-    <div><h3>Not yet</h3><ul><li>Sound and Bluetooth</li><li>3D drivers for NVIDIA, AMD or Intel</li><li>Websites that need JavaScript</li><li>Secure Boot</li></ul></div>
+    <div><h3>Available</h3><ul><li>Four kernels, DOS and Java programs</li><li>Installing beside another system</li><li>Updates from Settings</li><li>OpenGL, Vulkan and Metal, drawn by the processor</li><li>A web server that also runs in a container</li></ul></div>
+    <div><h3>In development</h3><ul><li>Starting M1, M2 and M3 Macs directly</li><li>HP laptops</li><li>More of the kernel in Rust</li><li>Touch Bar and trackpad of Macs with a T2 chip</li></ul></div>
+    <div><h3>Not yet</h3><ul><li>Sound and Bluetooth</li><li>3D drivers for NVIDIA, AMD or Intel</li><li>Headset tracking for TandemVR</li><li>Wi-Fi, except on one MacBook Pro model if you build Tandem yourself</li></ul></div>
   </div>
-</div></section>
-
-<section class="wrap news">
-  <h2>Releases</h2>
-  <ul>
-    <li><a href="{{GH}}/releases/tag/v1.3.0">Tandem 1.3</a><span>Faster 3D, packages, root and a new look</span></li>
-    <li><a href="{{GH}}/releases/tag/v1.2.0">Tandem 1.2</a><span>Hollow Hours, Guard and OpenGL</span></li>
-    <li><a href="{{GH}}/releases">Earlier versions</a><span>On GitHub</span></li>
-  </ul>
 </section>
 
-<section class="last"><div class="wrap"><h2>Try it without changing your computer</h2><a class="btn" href="/download">Download Tandem {{VERSION}}</a></div></section>
+<section class="last"><div class="wrap"><h2>Try Tandem 9.8.5 without changing your computer</h2><a class="btn" href="/download">Download Tandem {{VERSION}}</a></div></section>

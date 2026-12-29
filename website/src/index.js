@@ -2,6 +2,7 @@
 const REPO = "https://github.com/tandemos/tandem-os";
 const GO = {
   "/download/tandem.iso": `${REPO}/releases/latest/download/tandem.iso`,
+  "/download/mac": `${REPO}/releases/latest/download/Tandem-OS-Mac.zip`,
   "/checksum": `${REPO}/releases/latest/download/SHA256SUMS`,
   "/source": REPO,
 };

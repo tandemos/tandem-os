@@ -1,0 +1,51 @@
+What's new in Tandem 9.8.5
+Everything that is new in Tandem OS 9.8.5: TempleOS and Linux next to TK, DOS programs, an app for Apple silicon, TandemVR, faster startup, and the known limits.
+---
+<section class="hero launch short"><div class="wrap">
+  <h1>What's new in Tandem 9.8.5</h1>
+  <p>Released {{DATE}}. The first public version since 1.3, with everything we built in between.</p>
+  <p class="actions"><a class="btn" href="/download">Download</a><a class="btn line" href="{{GH}}/releases/tag/v{{VERSION}}">Release on GitHub</a></p>
+</div></section>
+<section class="wrap split">
+  <div><h2>TempleOS and Linux move in</h2><p>Two more kernels run inside Tandem, next to TK and the Mach/XNU personality. TempleOS wakes up from a frozen copy of itself, in under half a second on a Mac mini with M4.</p><div class="code"><pre><code id="hc">holyc "%d\n",6*7;</code></pre><button class="copy" data-copy="hc">Copy</button></div><p class="fine">TempleOS needs 512 MB of memory while it is awake, and is the same as before each time it wakes up.</p><p><a class="more" href="{{GH}}/blob/main/docs/TEMPLEOS.md">TempleOS inside Tandem</a></p></div>
+  <img src="/img/kernels.png" width="1280" height="800" alt="Linux, TempleOS and a Terminal in Tandem">
+</section>
+<section class="tint"><div class="wrap split flip">
+  <div><h2>DOS programs run again</h2><p>16-bit programs, and 32-bit ones in protected mode. They run on a PC written in Rust, with DOS on top that uses Tandem's own files.</p><p>Included: DOOM with Freedoom's levels, Tetris, Floppy Bird, Space Invaders, BlockDrop, a snake and a DOS prompt.</p><p class="fine">There is no sound.</p><p><a class="more" href="{{GH}}/blob/main/docs/DOS.md">DOS programs</a></p></div>
+  <img src="/img/doom.png" width="1280" height="800" loading="lazy" alt="DOOM in a window">
+</div></section>
+<section class="wrap split">
+  <div><h2>Macs with Apple silicon</h2><p>The new Mac app runs Tandem's ARM64 kernel on the Mac's own processor, with screen, keyboard, mouse and network. macOS stays underneath and is not changed.</p><p class="fine">It isn't notarized by Apple, so macOS asks before it opens the first time. Files you make in it are gone after a restart.</p><p><a class="more" href="{{GH}}/blob/main/docs/APPLE-SILICON.md">Tandem on Apple silicon</a></p></div>
+  <img src="/img/vr.png" width="1280" height="800" loading="lazy" alt="TandemVR on a Mac mini with M4">
+</section>
+<section class="tint"><div class="wrap">
+  <div class="head"><h2>Also new since 1.3</h2></div>
+  <div class="cols">
+    <div><h3>Programs</h3><ul><li>TandemVR and Clawdcraft</li><li>Java programs in .jar files, without windows</li><li>An arcade for NES, SNES and Macintosh Plus games you own</li><li>OpenGL 3.3, Vulkan and Metal in software</li><li>Mac disk images (.dmg)</li></ul></div>
+    <div><h3>System</h3><ul><li>One boot menu instead of two</li><li>The right time from the internet when the computer lost it</li><li>44 desktop styles</li><li>A boot menu you can change, for other systems too</li><li>DOS on the 32-bit version for older PCs</li></ul></div>
+    <div><h3>Servers</h3><ul><li>A website from one folder with serve</li><li>A container image you can build</li><li>Health and metrics pages</li><li>Updates that keep your apps and Wi-Fi files</li></ul></div>
+  </div>
+</div></section>
+<section class="wrap pad" id="upgrade">
+  <div class="head"><h2>Upgrading</h2></div>
+  <table class="grid">
+    <thead><tr><th scope="col">From</th><th scope="col">How</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">6.1</th><td>Settings &gt; Updates. In our tests it took about five minutes. Don't switch the computer off</td></tr>
+      <tr><th scope="row">1.3 or older</th><td>Write a new USB stick. Their updater can't take a file this big. On an installed Tandem, choose <b>Update, keep files</b></td></tr>
+    </tbody>
+  </table>
+</section>
+<section class="tint pad"><div class="wrap">
+  <div class="head"><h2>Known limits</h2></div>
+  <table class="grid">
+    <thead><tr><th scope="col">Area</th><th scope="col">Limit</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Real computers</th><td>9.8.5 has not run on a PC or an Intel Mac yet. Version 6.1 runs on a 2019 MacBook Pro</td></tr>
+      <tr><th scope="row">TandemVR</th><td>No headset drivers, and not compatible with SteamVR. Not tried on a headset</td></tr>
+      <tr><th scope="row">Clawdcraft</th><td>Looks at the ground when you open it with the mouse. Drag to look up. Fixed in the next version</td></tr>
+      <tr><th scope="row">Rust</th><td>The software PC and DOS are written in Rust. The rest of the kernel is C</td></tr>
+    </tbody>
+  </table>
+</div></section>
+<section class="last"><div class="wrap"><h2>Ready when you are</h2><a class="btn" href="/download">Download Tandem {{VERSION}}</a></div></section>

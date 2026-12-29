@@ -20,23 +20,25 @@
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
+<p class="ann"><a href="/release">Tandem 9.8.5 is available: four kernels, DOS, and Macs with Apple silicon</a></p>
 <header class="bar"><div class="wrap">
   <a class="brand" href="/"><img src="/favicon.svg" alt="" width="28" height="28">Tandem OS</a>
   <button class="menu" aria-expanded="false" aria-controls="nav">Menu</button>
-  <nav id="nav" aria-label="Main"><a href="/#features">Features</a><a href="/packages">Packages</a><a href="/docs">Documentation</a><a href="/source">GitHub</a><a class="btn small" href="/download" aria-current=page>Download</a></nav>
+  <nav id="nav" aria-label="Main"><a href="/#platform">Platform</a><a href="/release">What's new</a><a href="/packages">Packages</a><a href="/docs">Documentation</a><a href="/source">GitHub</a><a class="btn small" href="/download" aria-current=page>Download</a></nav>
 </div></header>
 <main id="main">
-<section class="wrap title"><h1>Download Tandem</h1><p>One file for virtual machines, USB sticks and all supported processors.</p></section>
-<section class="wrap"><div class="offer">
-  <div><h2>Tandem 1.3</h2><p>Released 23 December 2026. ISO image, 22 MB, for 64-bit Intel, AMD and ARM.</p><p><a href="https://github.com/tandemos/tandem-os/releases/tag/v1.3.0">What's new</a></p></div>
-  <a class="btn big" href="/download/tandem.iso">Download 1.3</a>
-  <div class="sum"><h3>Check your download</h3><p>Its SHA-256 should be:</p><div class="code"><pre><code id="sum">0a99e173f74087ac46ba1e9f7fe8ae19821280c4af0f9bc5683532160fdb0843</code></pre><button class="copy" data-copy="sum">Copy</button></div></div>
-</div></section>
+<section class="wrap title"><h1>Download Tandem 9.8.5</h1><p>Released 29 December 2026. Free and open source. Tandem is under the MIT License; the systems and games inside have <a href="https://github.com/tandemos/tandem-os/releases/tag/v9.8.5">their own licences</a>.</p></section>
+<section class="wrap"><div class="offers">
+  <article class="offer"><div><h2>PCs, Intel Macs and virtual machines</h2><p>ISO image, 191 MB, for 64-bit Intel, AMD and ARM.</p></div><a class="btn big" href="/download/tandem.iso">Download the ISO</a>
+  <div class="sum"><h3>SHA-256</h3><div class="code"><pre><code id="sum">ba50435975ad50c9cae4138447803a8974f160fa7a3f336311b15f2ed077109f</code></pre><button class="copy" data-copy="sum">Copy</button></div></div></article>
+  <article class="offer"><div><h2>Macs with Apple silicon</h2><p>App, 151 MB, for macOS 13 or later.</p></div><a class="btn big" href="/download/mac">Download the app</a>
+  <div class="sum"><h3>SHA-256</h3><div class="code"><pre><code id="msum">e4a1230a7e38e037f9bca018513fad45325b040672c1bb90b242ac7663e06dd7</code></pre><button class="copy" data-copy="msum">Copy</button></div></div></article>
+</div><p class="fine after">Apple hasn't checked the app. The first time, macOS stops it: allow it in System Settings &gt; Privacy &amp; Security. <a href="/release">What's new in 9.8.5</a></p></section>
 <section class="wrap ways">
   <h2>Start it in a virtual machine</h2><p class="lead">This is the best way to try Tandem. It doesn't change anything on your computer.</p>
   <div class="two">
     <article><h3>Mac with UTM</h3><ol><li>Install <a href="https://mac.getutm.app">UTM</a>, which is free.</li><li>Create a new machine: <b>Virtualize</b>, then <b>Other</b>.</li><li>Choose <b>tandem.iso</b> as the boot image and keep the other settings.</li><li>Start it and choose Tandem OS.</li></ol></article>
-    <article><h3>Any computer with QEMU</h3><p>In the folder with the download:</p><div class="code"><pre><code id="qemu">qemu-system-x86_64 -m 1024 -vga std -cdrom tandem.iso</code></pre><button class="copy" data-copy="qemu">Copy</button></div><p class="fine">This starts the simpler BIOS version, without networking, packages or other systems' programs. The <a href="https://github.com/tandemos/tandem-os#build-and-run">source code</a> has a script for the full one.</p></article>
+    <article><h3>Any computer with QEMU</h3><p>In the folder with the download:</p><div class="code"><pre><code id="qemu">qemu-system-x86_64 -m 2048 -vga std -cdrom tandem.iso</code></pre><button class="copy" data-copy="qemu">Copy</button></div><p class="fine">This starts the simpler BIOS version, without networking, packages or other systems' programs. The <a href="https://github.com/tandemos/tandem-os#build-and-run">source code</a> has a script for the full one.</p></article>
   </div>
 </section>
 <section class="tint" id="hardware"><div class="wrap">
@@ -45,19 +47,19 @@
     <thead><tr><th scope="col">Computer</th><th scope="col">How to start it</th><th scope="col">Tested on</th></tr></thead>
     <tbody>
       <tr><th scope="row">PC with UEFI</th><td>USB stick, with Secure Boot off</td><td>Virtual machines only</td></tr>
-      <tr><th scope="row">Intel Mac</th><td>USB stick. Hold Option while starting</td><td>MacBook Pro 13-inch, 2019</td></tr>
+      <tr><th scope="row">Intel Mac</th><td>USB stick. Hold Option while starting</td><td>MacBook Pro 13-inch, 2019, with version 6.1</td></tr>
       <tr><th scope="row">ARM computer with UEFI</th><td>USB stick, with Secure Boot off</td><td>Virtual machines only</td></tr>
-      <tr><th scope="row">Mac with Apple silicon</th><td>Needs the UEFI environment from Asahi Linux. A virtual machine is easier</td><td>Virtual machines only</td></tr>
+      <tr><th scope="row">Mac with Apple silicon</th><td>Use the app. Starting directly isn't possible yet</td><td>Mac mini with M4, with the app</td></tr>
       <tr><th scope="row">Old PC with BIOS</th><td>CD, with fewer features</td><td>Virtual machines only</td></tr>
     </tbody>
   </table>
-  <p class="fine after">Built Wi-Fi into your own Tandem? Then don't use Settings &gt; Updates, because this download doesn't have your Wi-Fi files.</p>
+  <p class="fine after">Built Wi-Fi into your own Tandem? This download doesn't have your Wi-Fi files. Updates from version 6.1 or later keep them.</p>
 </div></section>
 </main>
 <footer><div class="wrap">
   <div class="foot">
     <p class="brand"><img src="/favicon.svg" alt="" width="28" height="28">Tandem OS</p>
-    <div><h2>System</h2><a href="/#features">Features</a><a href="/download">Download</a><a href="/packages">Packages</a><a href="https://github.com/tandemos/tandem-os/releases">All versions</a></div>
+    <div><h2>Platform</h2><a href="/#platform">Architecture</a><a href="/release">What's new in 9.8.5</a><a href="/#quality">Test results</a><a href="/download">Download</a><a href="/packages">Packages</a><a href="https://github.com/tandemos/tandem-os/releases">All versions</a></div>
     <div><h2>Help</h2><a href="/docs">Documentation</a><a href="https://github.com/tandemos/tandem-os/blob/main/docs/REAL-HARDWARE.md">Hardware guide</a><a href="https://github.com/tandemos/tandem-os/issues">Report a problem</a></div>
     <div><h2>Project</h2><a href="/source">Source code</a><a href="https://github.com/tandemos/tandem-os/blob/main/LICENSE">MIT License</a><a href="https://github.com/jdj212223-ctrl/hollow-hours">Hollow Hours</a></div>
   </div>

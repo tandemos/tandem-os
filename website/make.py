@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Puts every page in pages/ into the shared layout and writes it to public/. Run it after a release, with the new numbers below."""
 import os, re
-VERSION, DATE, SIZE = "1.3", "23 December 2026", "22 MB"
-SHA = "0a99e173f74087ac46ba1e9f7fe8ae19821280c4af0f9bc5683532160fdb0843"
+VERSION, DATE, SIZE, MACSIZE = "9.8.5", "29 December 2026", "191 MB", "151 MB"
+SHA = "ba50435975ad50c9cae4138447803a8974f160fa7a3f336311b15f2ed077109f"
+MACSHA = "e4a1230a7e38e037f9bca018513fad45325b040672c1bb90b242ac7663e06dd7"
 SITE = "https://tandem-os.jdj212223.workers.dev"
 GH = "https://github.com/tandemos/tandem-os"
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
-NAV = [("/#features", "Features", ""), ("/packages", "Packages", "packages"), ("/docs", "Documentation", "docs"), ("/source", "GitHub", "")]
+NAV = [("/#platform", "Platform", ""), ("/release", "What's new", "release"), ("/packages", "Packages", "packages"), ("/docs", "Documentation", "docs"), ("/source", "GitHub", "")]
 def page(name, title, desc, body):
     nav = "".join(f'<a href="{h}"{" aria-current=page" if name == k and k else ""}>{t}</a>' for h, t, k in NAV)
     path = "/" if name == "index" else "/" + name
@@ -32,6 +33,7 @@ def page(name, title, desc, body):
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
+<p class="ann"><a href="/release">Tandem {VERSION} is available: four kernels, DOS, and Macs with Apple silicon</a></p>
 <header class="bar"><div class="wrap">
   <a class="brand" href="/"><img src="/favicon.svg" alt="" width="28" height="28">Tandem OS</a>
   <button class="menu" aria-expanded="false" aria-controls="nav">Menu</button>
@@ -43,7 +45,7 @@ def page(name, title, desc, body):
 <footer><div class="wrap">
   <div class="foot">
     <p class="brand"><img src="/favicon.svg" alt="" width="28" height="28">Tandem OS</p>
-    <div><h2>System</h2><a href="/#features">Features</a><a href="/download">Download</a><a href="/packages">Packages</a><a href="{GH}/releases">All versions</a></div>
+    <div><h2>Platform</h2><a href="/#platform">Architecture</a><a href="/release">What's new in {VERSION}</a><a href="/#quality">Test results</a><a href="/download">Download</a><a href="/packages">Packages</a><a href="{GH}/releases">All versions</a></div>
     <div><h2>Help</h2><a href="/docs">Documentation</a><a href="{GH}/blob/main/docs/REAL-HARDWARE.md">Hardware guide</a><a href="{GH}/issues">Report a problem</a></div>
     <div><h2>Project</h2><a href="/source">Source code</a><a href="{GH}/blob/main/LICENSE">MIT License</a><a href="https://github.com/jdj212223-ctrl/hollow-hours">Hollow Hours</a></div>
   </div>
@@ -54,6 +56,6 @@ def page(name, title, desc, body):
 """
 for f in sorted(os.listdir("pages")):
     s = open("pages/" + f).read(); head, body = s.split("\n---\n", 1); title, desc = head.strip().split("\n")
-    for k, v in (("VERSION", VERSION), ("DATE", DATE), ("SIZE", SIZE), ("SHA", SHA), ("GH", GH)): body = body.replace("{{" + k + "}}", v)
+    for k, v in (("VERSION", VERSION), ("DATE", DATE), ("SIZE", SIZE), ("MACSIZE", MACSIZE), ("SHA", SHA), ("MACSHA", MACSHA), ("GH", GH)): body = body.replace("{{" + k + "}}", v)
     assert "{{" not in body, f
     open("public/" + f, "w").write(page(f[:-5], title, desc, body.strip())); print(f)
