@@ -642,6 +642,30 @@ void net_newcard(void) {                                             /* Wi-Fi ca
     net.card = 1; net.link = 1; net.dhcp = 1; rqh = rqt = 0;
     net_dhcp();
 }
+/* ---------------------------------------------------------------- the time (SNTP, RFC 4330), only when the computer's own clock is wrong */
+static void time_tick(void) {
+    static const char *const sv[] = {"time.cloudflare.com", "pool.ntp.org", "time.apple.com"};
+    static int sk = -1, tries, sure; static u64 at, look; static u32 ip; static u8 mark[8];
+    if (sure || !net.up || now < look) return;
+    look = now + 200;
+    if (sk < 0 && clock_state() != 2) { sure = 1; return; }
+    if (sk >= 0) {
+        u8 m[256]; int n, port; u32 from;
+        while ((n = so_recv(sk, m, sizeof m, 0, &from, &port)) > 0) {
+            if (n < 48 || from != ip || port != 123 || (m[0] & 7) != 4 || m[0] >> 6 == 3 || !m[1] || m[1] > 15 || memcmp(m + 24, mark, 8)) continue;   /* not an answer to our question */
+            clock_set((u64)(u32)(g32(m + 40) - 2208988800u));
+            if (clock_state() == 1) { int y, mo, d, h, mi, s; rtc_date(&y, &mo, &d); rtc_time(&h, &mi, &s); klog("clock: internet time, %04d-%02d-%02d %02d:%02d:%02d UTC", y, mo, d, h, mi, s); sure = 1; so_close(sk); sk = -1; return; }
+        }
+        if (now < at) return;
+        so_close(sk); sk = -1; tries++; look = now + (tries < 6 ? 500 : 60000); return;
+    }
+    int r = dns_find(sv[tries % 3], &ip);
+    if (!r) return;
+    if (r < 0) { tries++; look = now + (tries < 6 ? 1000 : 60000); return; }
+    if ((sk = so_new(SO_UDP)) < 0) return;
+    u8 q[48]; memset(q, 0, sizeof q); q[0] = 0x23; rand_bytes(mark, 8); memcpy(q + 40, mark, 8);
+    so_sendto(sk, q, 48, ip, 123); at = now + 3000;
+}
 void net_poll(void) {
     static int busy;
     static u64 tl;
@@ -678,6 +702,7 @@ void net_poll(void) {
         dhcp_tick();
     }
     dns_tick();
+    time_tick();
     tcp_timers();
     busy = 0;
 }

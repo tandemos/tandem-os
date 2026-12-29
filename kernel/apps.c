@@ -476,6 +476,7 @@ static void run_line(char *line) {
         int h, m, s, y, mo, d;
         rtc_time(&h, &m, &s); rtc_date(&y, &mo, &d);
         outf("%04d-%02d-%02d %02d:%02d:%02d UTC\n", y, mo, d, h, m, s);
+        int cs = clock_state(); if (cs) out(cs == 1 ? "This computer's own clock is wrong, so this is internet time.\n" : "This computer's own clock is wrong. This is a guess until Tandem is online.\n");
     } else if (!scmp(c, "uptime")) outf("up %u:%02u, %d processes, %d kernel personalit%s\n", ticks / 6000, ticks / 100 % 60, proc_count(), boot_mode ? 1 : 2, boot_mode ? "y" : "ies");
     else if (!scmp(c, "ps") || !scmp(c, "top")) cmd_ps();
     else if (!scmp(c, "neofetch")) cmd_neofetch();

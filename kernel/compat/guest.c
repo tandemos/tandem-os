@@ -4,8 +4,9 @@
 
 u64 g_ms(void) { return plat_ns() / 1000000; }
 u64 g_epoch(void) {
-    static u64 base, at;
-    if (!base) {
+    static u64 base, at; static u32 rev;
+    if (!base || rev != clock_rev) {
+        rev = clock_rev;
         int y, mo, d, h, m, s;
         rtc_date(&y, &mo, &d); rtc_time(&h, &m, &s);
         int yy = y - (mo <= 2), era = yy / 400, yoe = yy - era * 400, doy = (153 * (mo + (mo > 2 ? -3 : 9)) + 2) / 5 + d - 1;

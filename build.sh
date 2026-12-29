@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 V=${TANDEM_VERSION:-$(cat VERSION)}; export TANDEM_VERSION=$V
-DV="-DTANDEM_VERSION=\"$V\" ${TANDEM_DEFS:-}"
+DV="-DTANDEM_VERSION=\"$V\" -DTANDEM_BUILT=$(date +%s)ull ${TANDEM_DEFS:-}"
 LLD="tools/lld.sh gnu"
 LLDLINK="tools/lld.sh link"
 

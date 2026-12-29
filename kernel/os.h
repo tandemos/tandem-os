@@ -89,6 +89,9 @@ int ser_getc(void);
 void klog(const char *f, ...);
 void rtc_time(int *h, int *m, int *s);
 void rtc_date(int *y, int *mo, int *d);
+int clock_state(void);                                   /* 0 the computer's clock is fine, 1 wrong but we have internet time, 2 wrong and only a guess */
+void clock_set(u64 epoch);                               /* seconds since 1970, from a time server; used only while the computer's clock is wrong */
+extern u32 clock_rev;                                    /* changes when the time was corrected */
 int weekday(int y, int m, int d);
 void tandem_main(void);
 void sleep_ticks(u32 n);

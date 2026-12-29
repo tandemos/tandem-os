@@ -297,6 +297,7 @@ void rtc_date(int *y, int *mo, int *d) {
     *y = 2000 + yy; *mo = mm; *d = dd;
 }
 
+int clock_state(void) { return 0; }
 void sleep_ticks(u32 n) {
     u32 t = ticks + n;
     while ((int)(t - ticks) > 0) __asm__ volatile("hlt");

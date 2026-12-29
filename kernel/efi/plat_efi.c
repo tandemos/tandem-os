@@ -525,14 +525,37 @@ void ptr_describe(Sb *o) {
 }
 
 /* ---------------------------------------------------------------- clock, power */
+/* Some computers lose the time (a Mac said 1970), and then every website's certificate looks wrong. If the firmware's year can't be right, count from the day this
+ * Tandem was built, until net.c has asked a time server. The computer's own clock is never changed. */
+#ifndef TANDEM_BUILT
+#define TANDEM_BUILT 1798502400ull                           /* 29 December 2026 */
+#endif
+static u64 clk_base = TANDEM_BUILT; static int clk_net, clk_said;
+u32 clock_rev;
+static int fw_clock(EFI_TIME *t) {
+    int by = 1970 + (int)(TANDEM_BUILT / 31556952);          /* the year this Tandem was built; PCs keep two digits, so there 1970 comes back as 2070 */
+    int ok = !ST->RuntimeServices->GetTime(t, 0) && t->Year >= by && t->Year <= by + 20 && t->Month >= 1 && t->Month <= 12 && t->Day >= 1 && t->Day <= 31;
+    if (!ok && !clk_said) { clk_said = 1; klog("clock: the computer's own clock is wrong (year %d); asking the internet when online", t->Year); }
+    return ok;
+}
+int clock_state(void) { EFI_TIME t; memset(&t, 0, sizeof t); return fw_clock(&t) ? 0 : clk_net ? 1 : 2; }
+void clock_set(u64 epoch) {
+    if (epoch < TANDEM_BUILT - 86400 || epoch > 4102444800ull) return;                        /* before this Tandem existed, or after 2099: no */
+    clk_base = epoch - plat_ns() / 1000000000; clk_net = 1; clock_rev++;
+}
+static u64 clk_now(void) { return clk_base + plat_ns() / 1000000000; }
 void rtc_time(int *h, int *m, int *s) {
-    EFI_TIME t;
-    if (ST->RuntimeServices->GetTime(&t, 0)) { *h = *m = *s = 0; return; }
+    EFI_TIME t; memset(&t, 0, sizeof t);
+    if (!fw_clock(&t)) { u32 r = (u32)(clk_now() % 86400); *h = (int)(r / 3600); *m = (int)(r / 60 % 60); *s = (int)(r % 60); return; }
     *h = t.Hour; *m = t.Minute; *s = t.Second;
 }
 void rtc_date(int *y, int *mo, int *d) {
-    EFI_TIME t;
-    if (ST->RuntimeServices->GetTime(&t, 0)) { *y = 2026; *mo = 1; *d = 1; return; }
+    EFI_TIME t; memset(&t, 0, sizeof t);
+    if (!fw_clock(&t)) {                                     /* civil from days, Howard Hinnant */
+        u32 z = (u32)(clk_now() / 86400) + 719468, era = z / 146097, doe = z % 146097, yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+        u32 doy = doe - (365 * yoe + yoe / 4 - yoe / 100), mp = (5 * doy + 2) / 153;
+        *d = (int)(doy - (153 * mp + 2) / 5 + 1); *mo = (int)(mp < 10 ? mp + 3 : mp - 9); *y = (int)(yoe + era * 400 + (*mo <= 2)); return;
+    }
     *y = t.Year; *mo = t.Month; *d = t.Day;
 }
 static int halt(const char *w) {                             /* save files first; not in the middle of an install */
