@@ -162,7 +162,7 @@ void wall_render(int n);
 void wall_blit(void);
 
 /* ---- proc.c ---- */
-enum { PERS_TK = 0, PERS_MACH = 1, PERS_KERNEL = 2, PERS_LINUX = 3 };
+enum { PERS_TK = 0, PERS_MACH = 1, PERS_KERNEL = 2, PERS_LINUX = 3, PERS_TEMPLE = 4 };
 enum { INIT_TINIT = 0, INIT_LAUNCHD = 1, INIT_KERNEL = 2 };
 typedef struct Proc {
     int used, pid, nspid, pers, init, state, job, win, port;
@@ -308,6 +308,8 @@ void guard_hash(const u8 *d, u32 n, char *hex);       /* SHA-256, 64 letters and
 void poj_boot(void);                                  /* installs what is in /Packages */
 int root_may(int node);                               /* may the person at the keyboard change this file or folder now? */
 void gpu_describe(Sb *o);
+/* TempleOS (temple.c) */
+int temple_have(void); int temple_on(void); const char *temple_start(void); void temple_stop(void); int temple_tick(void); const char *temple_ask(const char *code, Sb *o); void temple_register(void); void temple_cmd(int ac, char **av, const char *rest, void (*out)(const char *));
 /* Linux beside Tandem (linapp.c) */
 int linux_have(void); int linux_state(void); const char *linux_ver(void); const char *linux_start(void); void linux_stop(void); int linux_tick(void);
 void linux_attach(void (*out)(void *, const char *, int), void *ctx); void linux_type(int k); void linux_register(void);

@@ -33,3 +33,6 @@ shim/
 *.sfc
 *.smc
 *.dmg
+
+# TempleOS and its frozen start: tools/temple.sh makes them
+/temple/

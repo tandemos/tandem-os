@@ -209,6 +209,14 @@ static void cmd_tinit(char **av, int ac) {
              jb->pid ? "active (running)" : "inactive", jb->pid, jb->keep ? "always" : "no", jb->restarts);
     else out("tinit: unknown subcommand\n");
 }
+static void cmd_kernels(void) {
+    int ls = linux_state(), n = has_pers(PERS_TK) + has_pers(PERS_MACH) + (ls != 0) + temple_on(); static const char *const st[] = {"\x01" "6asleep \x01" "0", "\x01" "2running\x01" "0"};
+    outf("One Tandem, %d kernel%s awake:\n\n", n, n == 1 ? "" : "s");
+    outf("  \x01" "1TK native\x01" "0   %s  Tandem's own: windows, disks, network. Everything else runs inside it.\n", st[has_pers(PERS_TK)]);
+    outf("  \x01" "1Mach/XNU\x01" "0    %s  launchd, Mach ports and Mac programs\n", st[has_pers(PERS_MACH)]);
+    outf("  \x01" "1Linux\x01" "0       %s  %s\n", st[ls != 0], linux_have() ? ls == 2 ? linux_ver() : "a real Linux, and Java. Wake it up with: linux" : "not on this drive");
+    outf("  \x01" "1TempleOS\x01" "0    %s  %s\n", st[temple_on()], temple_have() ? "64-bit HolyC. Try: holyc \"%d\\n\",6*7;" : "not on this drive");
+}
 static void cmd_neofetch(void) {
     static const char *art[] = {
         "  \xDB\xDB\xDB\xDB\xDB\xDB\xDB\xDB  ", "  \xDB\xDB\xDB\xDB\xDB\xDB\xDB\xDB  ", "  \xDB \xDB\xDB\xDB\xDB \xDB  ",
@@ -221,7 +229,7 @@ static void cmd_neofetch(void) {
     fmt(info[0], 90, "\x01" "1clawd\x01" "0@\x01" "1tandem");
     fmt(info[1], 90, "\x01" "6--------------");
     fmt(info[2], 90, "\x01" "1OS\x01" "0: Tandem OS " TANDEM_VERSION " \"Clawd\" " TANDEM_ARCH);
-    fmt(info[3], 90, "\x01" "1Kernels\x01" "0: %s%s%s", has_pers(PERS_TK) ? "TK native" : "", boot_mode == 0 ? " + " : "", has_pers(PERS_MACH) ? "Mach/XNU personality" : "");
+    fmt(info[3], 90, "\x01" "1Kernels\x01" "0: %s%s%s", has_pers(PERS_TK) ? "TK native" : "", boot_mode == 0 ? " + " : "", has_pers(PERS_MACH) ? "Mach/XNU" : ""); if (linux_state()) scpy(info[3] + slen(info[3]), " + Linux", 90 - slen(info[3])); if (temple_on()) scpy(info[3] + slen(info[3]), " + TempleOS", 90 - slen(info[3]));
     fmt(info[4], 90, "\x01" "1Init\x01" "0: %s%s%s", has_pers(PERS_TK) ? "tinit" : "", boot_mode == 0 ? " + " : "", has_pers(PERS_MACH) ? "launchd" : "");
     fmt(info[5], 90, "\x01" "1Uptime\x01" "0: %u min %u s", up / 60, up % 60);
     fmt(info[6], 90, "\x01" "1Desktop\x01" "0: %s style, %dx%d", style_names[style], W, H);
@@ -420,6 +428,7 @@ static void cmd_help(void) {
         "  \x01" "4programs\x01" "0 run <file> [args], ./<file>, or a name from /Programs (Linux, Windows, Mac)\n"
         "  \x01" "4network\x01" "0  wifi  ifconfig  netstat  ping [-c n] <host>  nslookup <name>  fetch <address>  web <address>\n"
         "           serve <port> [folder]  broadcast on|off\n"
+        "  \x01" "4kernels\x01" "0  kernels   linux   temple   holyc CODE\n"
         "  \x01" "4java\x01" "0     java -jar FILE.jar [words]   Java programs, with the real OpenJDK 21\n"
         "  \x01" "4serve\x01" "0    serve [FOLDER] [PORT] | stop | status   a website for your network\n"
         "  \x01" "4disks\x01" "0    diskutil list   df   disks and their free space\n"
@@ -588,6 +597,8 @@ static void run_line(char *line) {
     else if (!scmp(c, "pointer")) { if (ac > 1) { int v = katoi(av[1]); if (v >= 1 && v <= 10) { me.ptr = v; me_save(); } else out("pointer 1 to 10: how fast the trackpad and mouse go\n"); } Sb s = {0}; sb_fmt(&s, "Pointer speed %d of 10\n", me.ptr ? me.ptr : 7); ptr_describe(&s); if (s.b) out(s.b); kfree(s.b); }
     else if (!scmp(c, "theme")) theme_cmd(ac, av, out);
     else if (!scmp(c, "linux")) cmd_linux(ac, av);
+    else if (!scmp(c, "temple") || !scmp(c, "holyc")) temple_cmd(ac, av, argrest, out);
+    else if (!scmp(c, "kernels")) cmd_kernels();
     else if (!scmp(c, "java") || (!scmp(c, "run") && ac > 1 && jar_is(fs_resolve(av[1], *cwd)))) {
         if (ac < 2 || !scmp(av[1], "-version") || !scmp(av[1], "--version")) { out(jar_have() ? "OpenJDK 21, on the Linux beside Tandem. java -jar FILE.jar [words for it]\n" : "Java isn't on this drive. Your Tandem was built without it.\n"); return; }
         char nm[160]; int n = 0, q = 0; const char *a = argrest; if (starts(a, "-jar ")) a += 5; while (*a == ' ') a++; if (*a == '"') { q = 1; a++; } while (*a && *a != (q ? '"' : ' ') && n < 159) nm[n++] = *a++; nm[n] = 0; if (q && *a) a++; while (*a == ' ') a++; cmd_java(fs_resolve(nm, *cwd), a);
@@ -935,7 +946,7 @@ static void act_draw(Win *w, int ox, int oy, int cw, int ch) {
         char c[16];
         fmt(c, sizeof c, "%u", p->pid); text(ox + hx[0], y, c, 0x2A2522);
         fmt(c, sizeof c, "%u", p->nspid); text(ox + hx[1], y, c, 0x8A8178);
-        circ(ox + hx[2] + 4, y + 8, 3, p->pers == PERS_TK ? 0xD97757 : p->pers == PERS_MACH ? 0x3E63DD : p->pers == PERS_LINUX ? 0xE0A21B : 0x777777, 255);
+        circ(ox + hx[2] + 4, y + 8, 3, p->pers == PERS_TK ? 0xD97757 : p->pers == PERS_MACH ? 0x3E63DD : p->pers == PERS_LINUX ? 0xE0A21B : p->pers == PERS_TEMPLE ? 0x0000A8 : 0x777777, 255);
         text(ox + hx[2] + 12, y, pers_name(p->pers), 0x2A2522);
         text(ox + hx[3], y, init_name(p->init), 0x2A2522);
         text(ox + hx[4], y, p->state == 0 ? "running" : "sleeping", 0x5C544C);

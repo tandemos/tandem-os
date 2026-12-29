@@ -22,6 +22,7 @@ impl Vga {
         self.crt[1] = if m < 2 { 39 } else { 79 };
         if clear { for p in self.pl.iter_mut() { p.fill(0); } if self.pic() == Pic::Text { for i in 0..32768 { self.pl[0][i] = 32; self.pl[1][i] = 7; } } }
     }
+    pub fn keep(&mut self, s: &mut crate::snap::Io) { for p in self.pl.iter_mut() { s.bytes(p); } keep!(s, self.mode, self.lat, self.seq, self.gc, self.at, self.crt, self.dac, self.si, self.gi, self.ai, self.aflip, self.ci, self.dr, self.dw, self.dstate, self.misc, self.pel, self.tick, self.flat, self.fw, self.fh, self.fb); self.dr %= 768; self.dw %= 768; }
     pub fn pic(&self) -> Pic { if self.flat { Pic::Flat } else if self.gc[6] & 1 == 0 { Pic::Text } else if self.gc[5] & 0x40 != 0 { Pic::Bytes } else if self.gc[5] & 0x20 != 0 || self.mode == 6 { Pic::Cga } else { Pic::Planes } }
     pub fn size(&self) -> (usize, usize) { match self.pic() { Pic::Flat => (self.fw, self.fh), Pic::Text => (if self.crt[1] < 50 { 320 } else { 640 }, 400), Pic::Bytes => if self.lines() > 200 && self.crt[9] & 31 == 0 { (320, self.lines().min(480)) } else { (320, self.lines().clamp(200, 240)) }, Pic::Cga => (if self.mode == 6 { 640 } else { 320 }, 200), Pic::Planes => (match self.mode { 0x0D => 320, _ => 640 }, match self.mode { 0x0D | 0x0E => 200, 0x0F | 0x10 => 350, _ => 480 }) } }
     fn lines(&self) -> usize { let v = self.crt[0x12] as usize | (self.crt[7] as usize & 2) << 7 | (self.crt[7] as usize & 64) << 3; if v == 0 { return 200; } (v + 1) / if self.crt[9] & 0x9F == 0 { 1 } else { 2 } }

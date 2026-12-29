@@ -298,6 +298,7 @@ void rtc_date(int *y, int *mo, int *d) {
 }
 
 int clock_state(void) { return 0; }
+int temple_have(void) { return 0; } int temple_on(void) { return 0; } int temple_tick(void) { return 0; } void temple_stop(void) {} void temple_register(void) {} void temple_cmd(int ac, char **av, const char *r, void (*o)(const char *)) { (void)ac; (void)av; (void)r; o("TempleOS needs the UEFI version of Tandem.\n"); }
 void sleep_ticks(u32 n) {
     u32 t = ticks + n;
     while ((int)(t - ticks) > 0) __asm__ volatile("hlt");

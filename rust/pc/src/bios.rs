@@ -4,14 +4,14 @@ use crate::dev::Dev;
 use crate::mem::{Bus, Tlb};
 use crate::vga::Pic;
 
-pub struct Pc<'a> { pub c: Cpu<'a, Dev<'a>>, pub vns: u64, pub real: u64, pub drive: u8, pub cdboot: bool, wait: Option<u8>, pub runs: u64, pub why: Option<&'static str>, pub logh: Option<fn(u8, u64)> }
-const ROM: u64 = 0xF_0000; const NS: u64 = 8;                      // what one instruction costs, in the machine's own time
+pub struct Pc<'a> { pub c: Cpu<'a, Dev<'a>>, pub vns: u64, pub sec: u64, pub drive: u8, pub cdboot: bool, pub wait: Option<u8>, pub runs: u64, /** Billionths of a second in the PC's own time that eight instructions take. */ pub speed: u64, pub why: Option<&'static str>, pub logh: Option<fn(u8, u64)> }
+const ROM: u64 = 0xF_0000;
 /// What a key types, by scan code: plain and with shift.
 const PLAIN: &[u8; 58] = b"\0\x1b1234567890-=\x08\tqwertyuiop[]\r\0asdfghjkl;'`\0\\zxcvbnm,./\0*\0 "; const SHIFT: &[u8; 58] = b"\0\x1b!@#$%^&*()_+\x08\tQWERTYUIOP{}\r\0ASDFGHJKL:\"~\0|ZXCVBNM<>?\0*\0 ";
 
 impl<'a> Pc<'a> {
     pub fn new(ram: &'a mut [u8], tlb: &'a mut [Tlb], dev: Dev<'a>, font: &[u8]) -> Self {
-        let mut p = Pc { c: Cpu::new(ram, tlb, dev), vns: 0, real: 0, drive: 0x80, cdboot: false, wait: None, runs: 0, why: None, logh: None }; p.c.bus.vga.start(); let n = p.c.ram.len() as u64;
+        let mut p = Pc { c: Cpu::new(ram, tlb, dev), vns: 0, sec: 1_000_000_000, drive: 0x80, cdboot: false, wait: None, runs: 0, speed: 48, why: None, logh: None }; p.c.bus.vga.start(); let n = p.c.ram.len() as u64;
         for i in 0..256u64 { let a = ROM + 0x1000 + i * 4; p.b(a, &[0x0F, 0x3F, i as u8, 0xCF]); p.w32(i * 4, 0xF000 << 16 | (0x1000 + i as u32 * 4)); }          // trap, iret
         p.b(ROM + 0x2000, &[0x50, 0xB0, 0x20, 0xE6, 0x20, 0x58, 0xCF]); p.b(ROM + 0x2010, &[0x50, 0xB0, 0x20, 0xE6, 0xA0, 0xE6, 0x20, 0x58, 0xCF]);                       // interrupts nobody wants: say thanks, go on
         for i in 0..8 { if i > 1 { p.w32((8 + i) * 4, 0xF000_2000); } p.w32((0x70 + i) * 4, 0xF000_2010); }
@@ -42,10 +42,10 @@ impl<'a> Pc<'a> {
     pub fn run(&mut self, until: u64, max: u64, dos: &mut dyn FnMut(&mut Pc<'a>, u8) -> bool) -> bool {
         let mut n = 0u64;
         while n < max && self.vns < until && self.why.is_none() {
-            self.c.bus.time(self.vns); if self.c.bus.reset { self.why = Some("The computer restarted itself."); break; }
+            self.c.bus.time(self.vns); if self.vns >= self.sec { self.sec = self.vns + 1_000_000_000; self.c.bus.second(); } if self.c.bus.reset { self.why = Some("The computer restarted itself."); break; }
             if self.c.fl & F_IF != 0 && self.c.bus.pending() { if let Some(v) = self.c.bus.intr() { self.c.irq(v); } }
             if let Some(v) = self.wait { if !self.service(v, dos) { let t = self.c.bus.next(); self.vns = t.min(until); self.poke_irq(); continue; } }
-            self.c.tsc = self.c.tsc.max(self.vns); let s = 2000; let stop = self.c.run(s); let did = (s - self.c.left.max(0)).max(1) as u64; n += did; self.runs += did; self.vns += did * NS;
+            self.c.tsc = self.c.tsc.max(self.vns); let s = 2000; let stop = self.c.run(s); let did = (s - self.c.left.max(0)).max(1) as u64; n += did; self.runs += did; self.vns += (did * self.speed).div_ceil(8);
             match stop { Stop::Slice => {} Stop::Halt => { let t = self.c.bus.next(); if self.c.fl & F_IF == 0 { self.why = Some("The program stopped the computer."); break; } if !self.c.bus.pending() { self.vns = t.min(until).max(self.vns); } }
                 Stop::Hle(v) => { self.service(v, dos); } Stop::Shutdown => { self.why = Some("The program crashed the computer."); } Stop::Unknown => { self.why = Some("This program uses something this computer doesn't have."); } }
         }
@@ -62,6 +62,11 @@ impl<'a> Pc<'a> {
     }
     /// Change the flags the caller gets back.
     pub fn carry(&mut self, on: bool) { self.fbit(1, on); } pub fn fbit(&mut self, b: u8, on: bool) { let a = self.sa(SS, self.c.r[SP].wrapping_add(4)) as usize; self.c.ram[a] = self.c.ram[a] & !b | if on { b } else { 0 }; }
+    /// Type a character the way a person at an American keyboard would. False: the keyboard is still busy.
+    pub fn type_char(&mut self, ch: u8) -> bool {
+        if !self.c.bus.keys_idle() { return false; } let ch = if ch == 10 { 13 } else { ch };
+        for (t, sh) in [(PLAIN, false), (SHIFT, true)] { if let Some(k) = t.iter().position(|&x| x == ch && x != 0) { let k = k as u16; let b = &mut self.c.bus; if sh { b.key(0x2A, true); } b.key(k, true); b.key(k, false); if sh { b.key(0x2A, false); } return true; } } true
+    }
     fn ah(&self) -> u8 { (self.c.r[AX] >> 8) as u8 } fn al(&self) -> u8 { self.c.r[AX] as u8 } fn sah(&mut self, v: u8) { self.c.r[AX] = self.c.r[AX] & !0xFF00 | (v as u64) << 8; }
 
     // ---- screen

@@ -15,7 +15,7 @@ CFLAGS="--target=i686-elf -ffreestanding -fno-builtin -nostdlib -fno-stack-prote
 rm -rf build && mkdir -p build/obj build/iso/boot
 nasm -f elf32 kernel/entry.asm -o build/obj/0entry.o
 for f in kernel/*.c; do
-  case $f in kernel/lin.c|kernel/linapp.c|kernel/dmg.c|kernel/files.c|kernel/serve.c|kernel/eilik.c|kernel/unlzfse.c) continue ;; esac      # 64-bit only
+  case $f in kernel/lin.c|kernel/linapp.c|kernel/dmg.c|kernel/files.c|kernel/serve.c|kernel/eilik.c|kernel/unlzfse.c|kernel/temple.c) continue ;; esac      # 64-bit only
   case "$f" in kernel/wasm.c|kernel/apphost.c|kernel/net.c|kernel/netcmd.c|kernel/web.c|kernel/agentnet.c|kernel/ed25519.c|kernel/power.c|kernel/png.c|kernel/update.c|kernel/touchbar.c|kernel/guard.c|kernel/glsl.c|kernel/glsw.c|kernel/quadhost.c|kernel/quadfs.c) continue ;; esac   # app runtime: UEFI builds only
   clang $CFLAGS -c "$f" -o "build/obj/$(basename "${f%.c}").o"
 done
@@ -32,7 +32,7 @@ printf 'Tandem OS 1.0 "Clawd" - boot this disc on a BIOS/legacy PC or in QEMU.\n
 build_efi_kernel() {  # $1 clang arch, $2 lld machine, $3 output
   local o=build/efi/$1; mkdir -p $o
   local pids=() extra=""; [ $1 = x86_64 ] && extra="-mno-red-zone"; extra="$extra $DV"
-  for f in lib gfx proc ui apps setup lin linapp agent main wasm apphost net netcmd web agentnet ed25519 power png update touchbar guard glsl glsw quadhost quadfs dmg files serve eilik; do
+  for f in lib gfx proc ui apps setup lin linapp agent main wasm apphost net netcmd web agentnet ed25519 power png update touchbar guard glsl glsw quadhost quadfs dmg files serve eilik temple; do
     clang --target=$1-unknown-windows -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -fshort-wchar \
       -O2 -std=gnu11 -fno-math-errno -Wall -Wno-unused-parameter -Wno-sign-compare -Wno-missing-field-initializers \
       -Wno-logical-op-parentheses -mno-stack-arg-probe $extra -Ikernel -Ibuild/ccl -c kernel/$f.c -o $o/$f.o
@@ -65,7 +65,9 @@ build_efi_kernel() {  # $1 clang arch, $2 lld machine, $3 output
     clang $ei -I$U/include -I$U/musashi "-DMUSASHI_CNF=\"../include/m68kconf.h\"" -DUMAC_MEMSIZE=4096 -DDISP_WIDTH=512 -DDISP_HEIGHT=342 -c $f -o $o/e_$(basename ${f%.c})$(echo $f | cksum | cut -c1-4).o & pids+=($!)
   done
   for p in "${pids[@]}"; do wait $p; done
-  $LLDLINK -subsystem:efi_application -entry:efi_main -nodefaultlib -machine:$2 -map:build/efi/$1.map -out:$3 $o/*.o
+  # the Rust half (rust/)
+  (cd rust && cargo build --release -q -p tk --target $1-unknown-uefi --target-dir ../build/rust)
+  $LLDLINK -subsystem:efi_application -entry:efi_main -nodefaultlib -machine:$2 -map:build/efi/$1.map -out:$3 $o/*.o build/rust/$1-unknown-uefi/release/libtk.a
 }
 
 # UEFI: CCL bootloader + FAT image with TK and (if built) the real XNU kernel
@@ -104,6 +106,7 @@ if [ "${NO_CCL:-}" != 1 ]; then
   FILES="$FILES TANDEM/ETC=build/etc"
   mkdir -p build/lin; [ -f linux/app/RVLINUX.GZ ] && cp linux/app/* build/lin/
   if [ -f linux/app/RVLINUX.GZ ]; then [ "${TANDEM_LINUX:-1}" = 1 ] && cp linux/efi/* build/lin/ 2>/dev/null; FILES="$FILES TANDEM/LINUX=build/lin"; fi      # beside Tandem (kernel/lin.c); tools/linux/get.sh
+  [ -f temple/TEMPLE.GZ ] && [ "${TANDEM_TEMPLE:-1}" = 1 ] && FILES="$FILES TANDEM/TEMPLE=temple"      # TempleOS, public domain: tools/temple.sh
   [ -f trust/AGENTS.TXT ] && FILES="$FILES TANDEM/AGENTS.TXT=trust/AGENTS.TXT"      # agents that may take over: tools/tandem_agent.py trust
   [ -f wifi/CHIP.TRX ] && FILES="$FILES TANDEM/WIFI=wifi"        # your Mac's own Wi-Fi files, see docs/WIFI.md
   [ -n "${TANDEM_EXTRA:-}" ] && FILES="$FILES TANDEM/PROGRAMS=$TANDEM_EXTRA"

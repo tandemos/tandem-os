@@ -1,0 +1,11 @@
+[package]
+name = "tk"
+version = "0.1.0"
+edition = "2024"
+description = "The Rust half of Tandem's kernel, as the C half sees it"
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+pc = { path = "../pc" }
