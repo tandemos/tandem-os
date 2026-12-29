@@ -1,0 +1,9 @@
+[package]
+name = "pctest"
+version = "0.1.0"
+edition = "2024"
+description = "Checks the software PC on the computer you build on."
+
+[dependencies]
+pc = { path = "../pc" }
+flate2 = "1"

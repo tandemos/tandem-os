@@ -1,0 +1,11 @@
+[package]
+name = "pc"
+version = "0.1.0"
+edition = "2024"
+description = "Tandem OS: a whole PC in software. 16, 32 and 64-bit x86, for DOS programs and for TempleOS."
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+libm = "0.2"
