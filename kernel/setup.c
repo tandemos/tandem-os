@@ -246,7 +246,7 @@ int quick_click(void) {                                                      /* 
 }
 
 /* ================================================================ Settings */
-static int pane, dpg; static const char *const pn[] = {"Appearance", "Desktop", "Network", "Agents", "Security", "Updates", "About", "Customize", "Power", "Desktops"}, *const pk[] = {"appearance", "desktop", "network", "agents", "security", "updates", "about", "customize", "power", "desktops"};
+static int pane, dpg, bootask; static const char *const pn[] = {"Appearance", "Desktop", "Network", "Agents", "Security", "Updates", "About", "Customize", "Power", "Desktops"}, *const pk[] = {"appearance", "desktop", "network", "agents", "security", "updates", "about", "customize", "power", "desktops"};
 static void sw(Win *w, int ox, int oy, int x, int y, int on, int id) { rrect(ox + x, oy + y, 46, 26, 13, on ? accent() : 0xC9C4CE); night = 0; circ(ox + x + (on ? 33 : 13), oy + y + 13, 9, 0xFFFFFF, 255); night = DUSK; addhit(w, x - 6, y - 6, 58, 38, id); }
 static void row(int ox, int y, int cw, const char *t, const char *s) { textb(ox + 220, y, t, 0x241F2B); if (s) text(ox + 220, y + 21, s, 0x6A6372); hline(ox + 220, y + 48, cw - 244, 0xE3DEE7); }
 /* everything a theme can change with a click; the rest is in theme.txt */
@@ -310,6 +310,9 @@ void settings_draw(Win *w, int ox, int oy, int cw, int ch) {
     } else if (pane == 5) {
         upd_describe(b, sizeof b); row(ox, y, cw, "This version", b); button(w, ox, oy, cw - 134, y - oy + 6, 110, upd_label(), 60, upd_ready()); y += 66;
         row(ox, y, cw, "Check every day", "Asks GitHub whether there is something new"); sw(w, ox, oy, cw - 74, y - oy + 6, upd_auto, 61); y += 66;
+        { static int bs = 9; static u32 bt; if (bs == 9 || ticks - bt > 200) { bs = boot_state(); bt = ticks; }
+        row(ox, y, cw, "Start Tandem first", bs == 1 ? "It's at the top of this computer's boot order" : !bs ? "Another system starts first now" : bs == -1 ? "For Tandem installed on a disk" : bs == -2 ? "On a Mac: hold Option at the start, then Control and Return on EFI Boot" : "This computer's firmware doesn't say");
+        if (bs == 0 || bs == 1) sw(w, ox, oy, cw - 74, y - oy + 6, bs, 62); y += 66; if (bootask) { bootask = 0; bs = 9; redraw = 1; } }
         if (wifi_built()) { text(X, y, "This Tandem has Wi-Fi files from your own Mac. An update from here", 0xB3261E); text(X, y + 20, "would remove them. Update the stick on your other computer instead.", 0xB3261E); }
     } else if (pane == 8) {
         static const char *const m[3] = {"Automatic", "Always fast", "Always quiet"}; char d[60]; power_describe(d, sizeof d);
@@ -354,6 +357,7 @@ void settings_click(Win *w, int x, int y) {
     else if (id == 47) win_open(app_find("guard"), 0);
     else if (id == 60) upd_press();
     else if (id == 61) upd_auto = !upd_auto;
+    else if (id == 62) { if (!agent_input || agent_full) { if (!boot_first(boot_state() != 1)) toast("The boot order didn't change", "This computer's firmware didn't allow it"); bootask = 1; } }
     else if (id == 72) setup_start();
     redraw = 1;
 }

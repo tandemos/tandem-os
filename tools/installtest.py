@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Installs Tandem on an empty disk in a virtual machine, starts from it, and checks that files survive.
-usage: installtest.py OUTDIR --utm|--arm|--usb|--uefi [next|mac] [4096]     (starts its own machines; TANDEM_PORT picks the ports)
+usage: installtest.py OUTDIR --utm|--arm|--usb|--uefi [next|order|mac] [4096]     (starts its own machines; TANDEM_PORT picks the ports)
   next: install into free space on a disk with other systems, and check that nothing else on it changed
+  order: the firmware's boot order, on the disk that "next keep" leaves in OUTDIR
   mac: the same on a disk made by macOS, which then checks it (needs a Mac)
   4096: on a disk with 4096-byte blocks, like the ones in T2 Macs"""
 import hashlib, os, re, struct, subprocess, sys, tempfile, time, uuid, zlib
@@ -117,8 +118,30 @@ def nextto():
     with open(HD, "r+b") as f: f.seek(2 * SEC); f.write(b"\0" * 4096)   # power lost while the main table was being written
     boot("--installed"); s = sh("ls /"); check("starts from the backup table, with the files", "Kept" in s, s); stop()
 
+def bootorder():
+    """the firmware's boot order; needs the disk that 'next keep' leaves in OUTDIR"""
+    # ---- the firmware's boot order
+    def ctl(k): w = [w for w in c("windows")["result"] if k in w["title"].lower()]; return {int(m[0]): (int(m[1]) + int(m[3]) // 2, int(m[2]) + int(m[4]) // 2) for m in re.findall(r"control (\d+) at (\d+),(\d+) size (\d+)x(\d+)", c(f"read {w[0]['id']}")["result"])} if w else {}
+    order = lambda: [l for l in sh("bootorder").splitlines() if l[:1].isdigit()]; top = lambda: "this Tandem" in order()[0]; end = lambda: "this Tandem" in order()[-1]
+    def settings():
+        for w in c("windows")["result"]: c(f"close {w['id']}")
+        c("open settings"); time.sleep(.8); c("click %d %d" % ctl("settings")[105]); time.sleep(.5); return ctl("settings")
+    boot("--installed"); sh("setup skip"); o = order(); check("lists the firmware's systems", len(o) > 1 and any("this Tandem" in l for l in o), o); was = sorted(l.split(". ", 1)[1] for l in o)
+    r = sh("bootorder first"); check("an agent can't change it in the Terminal", "keyboard" in r and order() == o, r)
+    t = time.time(); k = {}; already = top()          # some firmware puts a new entry first by itself: then there is nothing to ask yet
+    while time.time() - t < (45 if already else 90) and not k: time.sleep(1); k = ctl("boot order")
+    check("doesn't ask when it's first already" if already else "it asks by itself", not k if already else 1 in k and 2 in k, c("windows")["result"], order())
+    if k: agentctl.screenshot(out + "/n5-ask.png"); c("click %d %d" % k[1]); time.sleep(.5); check("an agent can't answer", order() == o, order()); press(*k[1]); check("one click, and Tandem is first", top(), order()); agentctl.screenshot(out + "/n6-done.png")
+    k = settings(); check("Settings has the switch", 62 in k, k); agentctl.screenshot(out + "/n4-settings.png"); b = order(); c("click %d %d" % k[62]); time.sleep(.6); check("an agent can't click it", order() == b, order())
+    press(*k[62]); check("the switch puts it last", end() and not top(), order()); press(*k[62]); check("and first again", top(), order()); same = sorted(l.split(". ", 1)[1] for l in order()); check("no system got lost", same == was, same, was)
+    sh("sync"); stop(); os.environ["TANDEM_ORDER"] = "1"; boot("--installed"); check("the firmware starts Tandem first, by its own order", top(), order()); k = settings(); press(*k[62]); check("last again", end(), order()); sh("sync"); stop(); del os.environ["TANDEM_ORDER"]
+    boot("--installed"); check("another system is first now", not top(), order()); time.sleep(45 if mode == "--uefi" else 22); k = ctl("boot order"); check("now it asks" if already else "and it never asks again", 1 in k if already else not k, c("windows")["result"])
+    if k: press(*k[1]); check("one click, and Tandem is first", top(), order())
+    stop()
+
 try:
     if "mac" in sys.argv: open(OTHER, "wb").truncate(700 << 20); macdisk(); raise SystemExit(bad > 0)
+    if "order" in sys.argv: bootorder(); raise SystemExit(bad > 0)
     if "next" in sys.argv: open(OTHER, "wb").truncate(700 << 20); nextto(); raise SystemExit(bad > 0)
     with open(OTHER, "wb") as f: f.write(os.urandom(1 << 20)); f.truncate(700 << 20)
     byst = zlib.crc32(open(OTHER, "rb").read())
@@ -184,6 +207,6 @@ try:
     check("other disks were left alone", zlib.crc32(open(OTHER, "rb").read()) == byst)
 finally:
     if vm and vm.poll() is None: stop()
-    for p in (HD, OTHER):
+    for p in (HD, OTHER) if not {"keep", "order"} & set(sys.argv) else ():
         if os.path.exists(p): os.remove(p)
 sys.exit(bad > 0)

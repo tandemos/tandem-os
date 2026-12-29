@@ -376,7 +376,9 @@ int cores(void) { return 1; }
 void cores_init(void) {}
 void cpu_cmd(void (*out)(const char *)) { out("Needs the UEFI version of Tandem.\n"); }
 /* no Guard here, so no root either (see cmd_root) */
-int guard_locked(int n) { (void)n; return 0; }
+int guard_locked(int n) {                                                      /* the same folders as in guard.c */
+    static const char *const L[] = {"System", "etc", "Programs", "Applications", "Quarantine", "Packages", "Accounts", 0}; for (int i = 0; n > 0 && i < 64; i++, n = fs[n].parent) if (!fs[n].parent) { for (int k = 0; L[k]; k++) if (!scmp(fs[n].name, L[k])) return 1; return 0; } return 0;
+}
 int guard_new(const char *prog, int parent, const char *name) { (void)prog; (void)parent; (void)name; return 0; }
 void guard_hash(const u8 *d, u32 n, char *hex) { (void)d; (void)n; hex[0] = 0; }
 void rand_bytes(void *b, u32 n) { for (u8 *p = b; n--;) *p++ = (u8)rnd(); }
@@ -460,6 +462,9 @@ void disk_tick(void) {}
 int disk_sync(void) { return 0; }
 int disk_busy(void) { return 0; }
 int disk_live(void) { return 1; }
+int boot_state(void) { return -1; }
+int boot_first(int on) { (void)on; return 0; }
+void boot_list(Sb *o) { sb_fmt(o, "Needs the UEFI version of Tandem.\n"); }
 void disk_describe(Sb *o) { sb_add(o, "Disks need the UEFI version of Tandem.\n"); }
 
 /* steps protect against UEFI firmware crashes; there is none here */

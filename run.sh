@@ -55,7 +55,7 @@ if [ -n "${DISK:-}" ]; then
   [ $MODE = bios ] && { echo "installing needs a UEFI machine: add --uefi, --usb, --arm or --utm"; exit 1; }
   [ -f "$IMG" ] || { [ -n "${INSTALLED:-}" ] && { echo "$IMG isn't there: install with --disk first"; exit 1; }; dd if=/dev/zero of="$IMG" bs=1 count=0 seek=2g 2> /dev/null; }
   BI=9; [ -n "${INSTALLED:-}" ] && { BI=0; }
-  HD=(-drive "if=none,id=hd,format=raw,file=$IMG" -device "${TANDEM_DISKDEV:-nvme,serial=tandem},drive=hd,bootindex=$BI")
+  HD=(-drive "if=none,id=hd,format=raw,file=$IMG" -device "${TANDEM_DISKDEV:-nvme,serial=tandem},drive=hd$([ -n "${TANDEM_ORDER:-}" ] || echo ",bootindex=$BI")")   # TANDEM_ORDER=1: the firmware's own boot order decides
 fi
 
 case $MODE in

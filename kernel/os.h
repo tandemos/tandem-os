@@ -388,6 +388,7 @@ int disk_sync(void);                    /* save now; 0 if files aren't kept */
 int disk_busy(void);                    /* installing: don't turn off */
 int disk_live(void);                    /* 1 when started from a stick or disc, so files are not kept */
 void disk_describe(Sb *o); void disk_util(Sb *o, int df);
+int boot_state(void); int boot_first(int on); void boot_list(Sb *o);      /* the firmware's list of systems (efi/disk.c) */
 int disk_canupdate(void);
 void disk_update(char *iso, u32 len);
 int disk_updating(char *why, int n);

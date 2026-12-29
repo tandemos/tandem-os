@@ -1,0 +1,83 @@
+diff --git a/src/main.py b/src/main.py
+index 88dd2ab..e917d9e 100644
+--- a/src/main.py
++++ b/src/main.py
+@@ -11,7 +11,7 @@ PART_ALIGN = psize("1MiB")
+ STUB_SIZE = align_down(psize("2.5GB"), PART_ALIGN)
+ 
+ # Minimum free space to leave when resizing, to allow for OS upgrades
+-MIN_FREE_OS = psize("38GB")
++MIN_FREE_OS = psize("10GB")  # Tandem: Asahi keeps 38GB, for big macOS upgrades
+ # Minimum free space to leave for non-OS containers
+ MIN_FREE = psize("1GB")
+ 
+@@ -49,6 +49,7 @@ CHIP_MIN_VER = {
+     0x6030: "14.8.3",   # T6030, M3 Pro
+     0x6031: "14.8.3",   # T6031, M3 Max (16-core)
+     0x6034: "14.8.3",   # T6034, M3 Max (14-core)
++    0x8132: "15.6",     # T8132, M4 (Tandem)
+ }
+ 
+ DEVICES = {
+@@ -88,6 +89,8 @@ DEVICES = {
+     "j516map":  Device("14.8.3", False), # MacBook Pro (16-inch, M3 Max, 2023)
+ }
+ 
++DEVICES["j773gap"] = Device("15.6", False)  # Mac mini (M4, 2024) (Tandem)
++
+ # Asahi Linux does not support running in a virtual machine, this option
+ # exists only for development of the installer itself.
+ if os.environ.get("ALLOW_VM", None):
+@@ -123,6 +126,13 @@ IPSW_VERSIONS = [
+          False,
+          ["j433ap", "j434ap", "j504ap", "j613ap", "j615ap", "j514sap", "j514cap", "j514map", "j516sap", "j516cap", "j516map"],
+          "https://updates.cdn-apple.com/2025FallFCS/patches/089-71124/49AD260A-D47F-4B5E-A793-30446187196E/com_apple_MobileAsset_MacSoftwareUpdate/f6d1ac9149f6a06401ff87fae5b262c420bfc5f7.zip"),
++    IPSW("15.6",
++         "15.0",
++         "iBoot-11881.140.96",
++         "24.7.84.0.0,0",
++         False,
++         ["j773gap"],
++         "https://updates.cdn-apple.com/2025SummerFCS/fullrestores/082-08674/51294E4D-A273-44BE-A280-A69FC347FB87/UniversalMac_15.6_24G84_Restore.ipsw"),
+ ]
+ 
+ class InstallerMain:
+@@ -298,6 +308,7 @@ class InstallerMain:
+         self.do_install()
+ 
+     def action_wipe(self):
++        raise Exception("Tandem: this installer never touches other disks")
+         p_warning("This will wipe all data on the currently selected disk.")
+         p_warning("Are you sure you want to continue?")
+         if not self.yesno("Wipe my disk"):
+@@ -923,6 +934,7 @@ class InstallerMain:
+         return True
+ 
+     def action_select_disk(self):
++        raise Exception("Tandem: this installer never touches other disks")
+         choices = {"1": "Internal storage"}
+ 
+         for i, disk in enumerate(self.external_disks):
+@@ -1029,6 +1041,8 @@ class InstallerMain:
+             p_warning("System updates may fail if less than ~30GB of free space remains on the main partition")
+ 
+ 
++        if self.cur_disk != self.sys_disk:
++            raise Exception("Tandem: this installer never touches other disks")
+         parts_free = []
+         parts_empty_apfs = []
+         parts_resizable = []
+@@ -1142,12 +1156,7 @@ class InstallerMain:
+         if parts_resizable and is_gpt:
+             actions["r"] = "Resize an existing partition to make space for a new OS"
+             default = default or "r"
+-        if self.cur_disk != self.sys_disk:
+-            actions["w"] = "Wipe and install into the whole disk"
+-            # Never make this default!
+-        if self.external_disks:
+-            actions["d"] = "Select another disk for installation"
+-            default = default or "d"
++        # Tandem: only the inside disk. No choosing other disks, no wiping.
+         if oses_upgradable:
+             actions["m"] = "Upgrade m1n1 on an existing OS"
+             default = default or "m"

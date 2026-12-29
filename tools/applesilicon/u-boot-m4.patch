@@ -1,5 +1,5 @@
 diff --git a/arch/arm/mach-apple/board.c b/arch/arm/mach-apple/board.c
-index 7a18623a..e0960b4a 100644
+index 7a18623a..f12d313e 100644
 --- a/arch/arm/mach-apple/board.c
 +++ b/arch/arm/mach-apple/board.c
 @@ -752,6 +752,83 @@ static struct mm_region t8122_mem_map[] = {
@@ -95,3 +95,13 @@ index 7a18623a..e0960b4a 100644
  	else
  		panic("Unsupported SoC\n");
  
+@@ -871,6 +950,9 @@ static char *asahi_esp_devpart(void)
+ 					   &len);
+ 	}
+ 
++	/* Tandem leaves the internal disk alone: no NVMe, nothing to scan */
++	if (!IS_ENABLED(CONFIG_NVME))
++		return NULL;
+ 	nvme_scan_namespace();
+ 	for (devnum = 0, part = 0; ; devnum++) {
+ 		nvme_blk = blk_get_devnum_by_uclass_id(UCLASS_NVME, devnum);

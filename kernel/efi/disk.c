@@ -280,7 +280,6 @@ static int how;                         /* 0 the whole disk, 1 updating (files a
 static u64 pesp, pfil;                  /* where the two partitions are, or will be */
 static u8 *otab;                        /* free space: the partition table as it was when we looked */
 static int entry;                       /* 1 if the firmware's boot menu now lists Tandem */
-static int apple;
 static Disk sel, tg;                   /* own copies: the list is rebuilt whenever anyone looks at the disks */
 static u64 fatn, at;
 static char msg[110];
@@ -410,45 +409,73 @@ static int addto(void) {                                                     /* 
     }
     return 1;
 }
-/* PCs start the first system they find on a disk, so give the firmware's boot menu a "Tandem OS" line. It goes at the
- * end of the order: what starts by itself stays the same. Macs don't need it, they look for systems themselves. */
-static void bootentry(void) {
-    static EFI_GUID gv = {0x8BE4DF61, 0x93CA, 0x11D2, {0xAA, 0x0D, 0x00, 0xE0, 0x98, 0x03, 0x2B, 0x8C}};
-    EFI_STATUS (*get)(const CHAR16 *, EFI_GUID *, u32 *, UINTN *, void *) = (EFI_STATUS (*)(const CHAR16 *, EFI_GUID *, u32 *, UINTN *, void *))RS->GetVariable;
-    EFI_STATUS (*set)(const CHAR16 *, EFI_GUID *, u32, UINTN, const void *) = (EFI_STATUS (*)(const CHAR16 *, EFI_GUID *, u32, UINTN, const void *))RS->SetVariable;
+/* ---- the firmware's own list of systems. PCs keep it as Boot0000, Boot0001... and BootOrder. */
+static EFI_GUID gvar = {0x8BE4DF61, 0x93CA, 0x11D2, {0xAA, 0x0D, 0x00, 0xE0, 0x98, 0x03, 0x2B, 0x8C}};
+static u16 bo[256];
+static u8 bv[1024];
+static int apple, asked;                                                     /* a Mac's own firmware; the question about the order was shown */
+static EFI_STATUS vget(const CHAR16 *n, UINTN *l, void *d) { u32 a; return ((EFI_STATUS (*)(const CHAR16 *, EFI_GUID *, u32 *, UINTN *, void *))RS->GetVariable)(n, &gvar, &a, l, d); }
+static EFI_STATUS vset(const CHAR16 *n, UINTN l, const void *d) { return ((EFI_STATUS (*)(const CHAR16 *, EFI_GUID *, u32, UINTN, const void *))RS->SetVariable)(n, &gvar, 7, l, d); }
+static CHAR16 *bname(int i) { static CHAR16 nm[9] = L"Boot0000"; for (int k = 0; k < 4; k++) nm[4 + k] = (CHAR16)"0123456789ABCDEF"[i >> (12 - 4 * k) & 15]; return nm; }
+static int border(void) {                                                    /* reads the order; how many, or -1: hands off */
+    UINTN n = sizeof bo - 2;
+    EFI_STATUS r = vget(L"BootOrder", &n, bo);
+    return !r ? (int)(n / 2) : r == 0x800000000000000Eull ? 0 : -1;
+}
+/* entry i, checked: where its device path starts in bv, 0 if there is none */
+static u32 bread(int i, u32 *end) {
+    UINTN l = sizeof bv;
+    if (vget(bname(i), &l, bv) || l < 8) return 0;
+    u32 n = 6, pl = bv[4] | bv[5] << 8;
+    while (n + 1 < l && (bv[n] || bv[n + 1])) n += 2;
+    n += 2;
+    if (n + pl > l) return 0;
+    *end = n + pl;
+    return n;
+}
+static int bmine(int i, const u8 *guid) {                                    /* does entry i start the partition with this name? */
+    u32 e, n = bread(i, &e);
+    if (!n || !(bv[0] & 1)) return 0;
+    while (n + 4 <= e) {
+        u32 l = bv[n + 2] | bv[n + 3] << 8;
+        if (l < 4 || n + l > e || bv[n] == 0x7F) return 0;
+        if (bv[n] == 4 && bv[n + 1] == 1 && l == 42) return bv[n + 41] == 2 && !memcmp(bv + n + 24, guid, 16);
+        n += l;
+    }
+    return 0;
+}
+static int bnew(const u8 *hd) {                                              /* a new entry for the partition in this device path node; its number or -1 */
 #if defined(__aarch64__)
     static const CHAR16 file[] = L"\\EFI\\BOOT\\BOOTAA64.EFI";
 #else
     static const CHAR16 file[] = L"\\EFI\\BOOT\\BOOTX64.EFI";
 #endif
     static const CHAR16 desc[] = L"Tandem OS";
-    static u16 ord_[256];
-    static u8 o[256], tmp[1024];
-    UINTN on = sizeof ord_ - 2;
-    u32 at_;
-    if (apple) return;
-    EFI_STATUS r = get(L"BootOrder", &gv, &at_, &on, ord_);
-    if (r) { if (r != 0x800000000000000Eull) return; on = 0; }               /* not found is fine; anything else: hands off */
-    CHAR16 nm[9] = L"Boot0000";
+    static u8 o[256];
     int num = -1;
-    for (int i = 0; i < 0x200 && num < 0; i++) {
-        for (int k = 0; k < 4; k++) nm[4 + k] = (CHAR16)"0123456789ABCDEF"[i >> (12 - 4 * k) & 15];
-        UINTN l = sizeof tmp;
-        if (get(nm, &gv, &at_, &l, tmp) == 0x800000000000000Eull) num = i;
-    }
-    if (num < 0) return;
+    for (int i = 0; i < 0x200 && num < 0; i++) { UINTN l = sizeof bv; if (vget(bname(i), &l, bv) == 0x800000000000000Eull) num = i; }
+    if (num < 0) return -1;
     u32 n = 6, fl = 4 + sizeof file;
     wr32(o, 1); o[4] = (u8)(42 + fl + 4); o[5] = 0;
     memcpy(o + n, desc, sizeof desc); n += sizeof desc;
     u8 *d = o + n;                                                           /* which partition, then which file on it */
-    d[0] = 4; d[1] = 1; d[2] = 42; d[3] = 0; wr32(d + 4, 1); wr64(d + 8, pesp); wr64(d + 16, ESPN / tg.bs); memcpy(d + 24, espguid, 16); d[40] = 2; d[41] = 2;
+    memcpy(d, hd, 42);
     d[42] = 4; d[43] = 4; d[44] = (u8)fl; d[45] = 0; memcpy(d + 46, file, sizeof file);
     d[42 + fl] = 0x7F; d[43 + fl] = 0xFF; d[44 + fl] = 4; d[45 + fl] = 0;
-    n += 46 + fl;
+    return vset(bname(num), n + 46 + fl, o) ? -1 : num;
+}
+/* After installing beside other systems, the firmware's menu gets a "Tandem OS" line at the end: what starts by itself
+ * stays the same until the person says so (boot_first). Macs look for systems themselves. */
+static void bootentry(void) {
+    u8 d[42] = {4, 1, 42};
+    if (apple) return;
+    int n = border(), num;
+    if (n < 0 || n > 254) return;
+    wr32(d + 4, 1); wr64(d + 8, pesp); wr64(d + 16, ESPN / tg.bs); memcpy(d + 24, espguid, 16); d[40] = 2; d[41] = 2;
     { u32 pn; u8 *e = gpt(tg.io, tg.id, &pn); for (u32 i = 0; e && i < pn; i++) if (!memcmp(e + i * 128 + 16, espguid, 16)) wr32(d + 4, i + 1); kfree(e); }
-    if (set(nm, &gv, 7, n, o)) return;
-    ord_[on / 2] = (u16)num;
-    if (set(L"BootOrder", &gv, 7, on + 2, ord_)) { set(nm, &gv, 7, 0, 0); return; }
+    if ((num = bnew(d)) < 0) return;
+    bo[n] = (u16)num;
+    if (vset(L"BootOrder", (UINTN)(n + 1) * 2, bo)) { vset(bname(num), 0, 0); return; }
     entry = 1;
     klog("install: added Boot%x to the end of the firmware's boot menu", (u32)num);
 }
@@ -518,7 +545,7 @@ static u64 mixh(u64 h, const void *p, u32 n) {
     return h ^ h >> 32;
 }
 static u64 state(int n) {
-    u32 s[4] = {(u32)style, (u32)wallp, (u32)clawd_on | (u32)!upd_auto << 1, (u32)app_runtime};
+    u32 s[4] = {(u32)style, (u32)wallp, (u32)clawd_on | (u32)!upd_auto << 1 | (u32)asked << 2, (u32)app_runtime};
     u64 h = mixh(1, s, sizeof s);
     for (int k = 0; k < n; k++) {
         FNode *f = &fs[ord[k]];
@@ -550,7 +577,7 @@ static void store(int n, u64 h) {
     SHdr *s = (SHdr *)hb;
     memcpy(s->magic, "TANDFILE", 8);
     s->ver = 1; s->seq = seq + 1; s->len = (u32)(p - b); s->pcrc = crc(b, s->len);
-    s->style = (u32)style; s->wall = (u32)wallp; s->clawd = (u32)clawd_on | (u32)!upd_auto << 1; s->runtime = (u32)app_runtime;
+    s->style = (u32)style; s->wall = (u32)wallp; s->clawd = (u32)clawd_on | (u32)!upd_auto << 1 | (u32)asked << 2; s->runtime = (u32)app_runtime;
     s->hcrc = crc(hb, sizeof *s - 4);
     u64 lba = svat + (s->seq & 1) * SLOT / sv->m->BlockSize;                                    /* never the slot holding the newest save */
     int ok = sv->m->MediaId == svid && wr(sv, svid, lba + 4096 / sv->m->BlockSize, b, pad) && !sv->Flush(sv) && wr(sv, svid, lba, hb, 4096) && !sv->Flush(sv);
@@ -591,11 +618,14 @@ static u64 bootpart(void) {                                                  /* 
     return n >= bootn + 42 && p[bootn] == 4 && p[bootn + 1] == 1 ? rd64(p + bootn + 8) : 0;
 }
 static void ins_open(Win *w, const char *a), ins_draw(Win *w, int ox, int oy, int cw, int ch), ins_click(Win *w, int x, int y), ins_key(Win *w, int k);
+static void bf_draw(Win *w, int ox, int oy, int cw, int ch), bf_click(Win *w, int x, int y);
 void disk_load(void) {                                                       /* at startup, once the built-in files are there */
     static const App a = {"install", "Install Tandem", 0x2E8B6F, 640, 520, ins_open, ins_draw, ins_click, 0, ins_key, 0, 0, 0};
     u32 id = 0, n;
     if (!buf) return;
+    static const App bf = {"bootorder", "Boot order", 0x3D6FB6, 640, 310, 0, bf_draw, bf_click, 0, 0, 0, 0, 0};
     if (napps < APP_FOREIGN) apps[napps++] = a;
+    if (napps < APP_FOREIGN) apps[napps++] = bf;
     Bio *b = bootdisk(&id);
     if (!b || (b->m->BlockSize != 512 && b->m->BlockSize != 4096) || b->m->ReadOnly) return;
     u32 bs = b->m->BlockSize;
@@ -637,7 +667,7 @@ void disk_load(void) {                                                       /* 
 void disk_settings(void) {
     if (!haveset) return;
     set_style((int)loadedset[0]); set_wall((int)loadedset[1]);
-    clawd_on = loadedset[2] & 1; upd_auto = !(loadedset[2] & 2); app_runtime = loadedset[3] != 0;
+    clawd_on = loadedset[2] & 1; upd_auto = !(loadedset[2] & 2); asked = loadedset[2] >> 2 & 1; app_runtime = loadedset[3] != 0;
     savedh = state(collect());
 }
 int disk_sync(void) {                                                        /* save now if anything changed; 0 if files aren't kept */
@@ -694,10 +724,99 @@ int disk_updating(char *m, int n) {                                          /* 
     if (m) scpy(m, msg, n);
     return ust == 2 ? 101 : ust == 3 ? -1 : fatn ? (int)(at * 100 / fatn) : 0;
 }
+static const u8 *mynode(void) {                                              /* the partition Tandem started from, as the firmware names it */
+    u8 *p;
+    if (!sv || !bootdev || BS->HandleProtocol(bootdev, &gdp, (void **)&p)) return 0;
+    return dplen(p) >= bootn + 42 && p[bootn] == 4 && p[bootn + 1] == 1 && p[bootn + 41] == 2 ? p + bootn : 0;
+}
+static int bdisk(int i) {                                                    /* entry i is this whole disk, and nothing but Tandem starts from it */
+    u32 e, n = bread(i, &e), c, esps = 0;
+    if (!n || !(bv[0] & 1) || !bootn || n + (u32)bootn + 4 > e || memcmp(bv + n, bootdp, (size_t)bootn) || bv[n + bootn] != 0x7F) return 0;
+    u8 *g = gpt(sv, svid, &c);
+    for (u32 k = 0; g && k < c; k++) esps += !memcmp(g + k * 128, T_ESP, 16);
+    kfree(g);
+    return esps == 1;
+}
+int boot_state(void) {                                                       /* 1 Tandem starts first, 0 it doesn't, -1 not installed, -2 a Mac: it decides itself, -3 the firmware won't say */
+    const u8 *hd = mynode();
+    if (!hd) return -1;
+    if (apple) return -2;
+    int n = border();
+    return n < 0 ? -3 : n && (bmine(bo[0], hd + 24) || bdisk(bo[0]));
+}
+int boot_first(int on) {                                                     /* moves Tandem to the front or the end of the order; every other system stays in the list */
+    const u8 *hd = mynode();
+    int n, mine = -1, at = -1, made = 0;
+    if (!hd || apple || (n = border()) < 0) return 0;
+    for (int i = 0; i < n && mine < 0; i++) if (bmine(bo[i], hd + 24)) { mine = bo[i]; at = i; }
+    if (mine < 0) { if (n > 254 || (mine = bnew(hd)) < 0) return 0; made = 1; at = n++; }
+    for (int i = at; i + 1 < n; i++) bo[i] = bo[i + 1];
+    if (on) { for (int i = n - 1; i; i--) bo[i] = bo[i - 1]; bo[0] = (u16)mine; } else bo[n - 1] = (u16)mine;
+    if (vset(L"BootOrder", (UINTN)n * 2, bo)) { if (made) vset(bname(mine), 0, 0); return 0; }
+    klog("boot order: Boot%x is %s now", (u32)mine, on ? "first" : "last");
+    return boot_state() == (n == 1 ? 1 : on);                                /* asked again: some firmware says yes and does nothing */
+}
+void boot_list(Sb *o) {
+    int n = border(); u32 e; char t[64];
+    if (apple || n < 0) { sb_fmt(o, "This firmware doesn't show its list.\n"); return; }
+    for (int i = 0; i < n; i++) {
+        int k = 0;
+        if (!bread(bo[i], &e)) continue;
+        for (u32 q = 6; k < 63 && (bv[q] || bv[q + 1]); q += 2) t[k++] = bv[q + 1] || bv[q] < 32 || bv[q] > 126 ? '?' : (char)bv[q];
+        t[k] = 0;
+        const u8 *hd = mynode();
+        sb_fmt(o, "%d. %s%s\n", i + 1, t, hd && bmine(bo[i], hd + 24) ? "   <- this Tandem" : "");
+    }
+}
+/* asked once on every installed Tandem, new or updated */
+static int bres;
+static void bf_draw(Win *w, int ox, int oy, int cw, int ch) {
+    (void)ch;
+    rect(ox, oy, cw, ch, 0xFBF9F6);
+    grad(ox, oy, cw, 64, 0x2A1F33, 0xD97757);
+    texts(ox + 24, oy + 16, "Start Tandem first?", 0xFFFFFF, 2);
+    int y = oy + 88, x = ox + 24;
+    if (apple) {
+        text(x, y, "A Mac chooses by itself what starts first, so this is your click:", 0x2A2522);
+        text(x, y + 30, "1. Hold Option while the Mac starts.", 0x2A2522);
+        text(x, y + 52, "2. Select EFI Boot, hold Control, and press Return.", 0x2A2522);
+        text(x, y + 82, "From then on, it starts by itself. Option still shows every system.", 0x6A6372);
+        button(w, ox, oy, 24, 214, 120, "OK", 2, 1);
+        return;
+    }
+    if (bres) {
+        text(x, y, bres > 0 ? "Done. Tandem starts first from now on." : "This computer's firmware didn't allow it.", 0x2A2522);
+        text(x, y + 26, bres > 0 ? "Settings > Updates changes it back." : "Its own setup screen has the boot order (often F2, F10 or Delete).", 0x6A6372);
+        button(w, ox, oy, 24, 214, 120, "OK", 2, 1);
+        return;
+    }
+    text(x, y, "Another system is first in this computer's boot order.", 0x2A2522);
+    text(x, y + 26, "Tandem can go to the top. The others stay in the list, and the", 0x2A2522);
+    text(x, y + 46, "firmware's boot menu still starts them.", 0x2A2522);
+    text(x, y + 78, "Settings > Updates changes it any time.", 0x6A6372);
+    button(w, ox, oy, 24, 214, 190, "Start Tandem first", 1, 1);
+    button(w, ox, oy, 226, 214, 130, "Leave it", 2, 0);
+}
+static void bf_click(Win *w, int x, int y) {
+    int id = hitat(w, x, y);
+    if (id == 2) { win_close(w); return; }
+    if (id == 1 && (!agent_input || agent_full)) bres = boot_first(1) ? 1 : -1;
+    redraw = 1;
+}
+static void bf_tick(void) {
+    static int looked;
+    if (looked || asked || !sv || svbad || ticks < 1500 || setup_on || st == 1 || prep) return;
+    looked = 1;
+    int s = boot_state();
+    if (s != 0 && s != -2) return;                                           /* first already, or nothing Tandem can do */
+    asked = 1; bres = 0;                                                     /* saved with the settings: never asked again */
+    win_open(app_find("bootorder"), 0);
+}
 int disk_busy(void) { return st == 1 || prep; }
 int disk_live(void) { return !sv; }
 void disk_tick(void) {
     static int waited;
+    bf_tick();
     if (prep) { prepare(); return; }
     if (st == 1) step();
     if (!sv || ticks - savet < 200) return;

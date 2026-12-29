@@ -437,7 +437,7 @@ static void cmd_help(void) {
         "  \x01" "4linux\x01" "0    linux [status | stop]   a real Linux kernel, running beside Tandem\n"
         "  \x01" "4packages\x01" "0 poj list | search | install | installed | remove\n"
         "  \x01" "4root\x01" "0     root  sudo <command>  passwd   (to change Tandem's own folders)\n"
-        "  \x01" "4files\x01" "0    ls  cd  pwd  cat  echo [text > file]  mkdir  touch  rm  disks  sync\n"
+        "  \x01" "4files\x01" "0    ls  cd  pwd  cat  echo [text > file]  mkdir  touch  rm [-rf]  rmdir  disks  sync\n"
         "  \x01" "4desktop\x01" "0  open <app> [file]  apps  style <name>  palette <name>  desk <1-4>  wallpaper <0-14>  notify <text>\n"
         "  \x01" "4clawd\x01" "0    clawd say <text> | clawd pet | clawd hide | clawd show\n"
         "  \x01" "4other\x01" "0    neofetch  agent  whoami  hostname  clear  exit  update  crash  hardware [save|wifi]  gpu  fps  power  pointer  battery  reboot  shutdown\n");
@@ -454,6 +454,39 @@ static int newpath(const char *path, int cwd, int dir, const char *data) {     /
     return d < 0 || !fs[d].dir || !*b ? -1 : fs_new(d, b, dir, data);
 }
 static void newpath_say(const char *c, const char *p, int r) { if (r == -2) outf("%s: %s: that folder belongs to Tandem. Put \x01" "4sudo\x01" "0 in front to do it as root.\n", c, p); else if (r < 0) outf("%s: %s: no such folder\n", c, p); }
+/* rm: -r for folders, -f doesn't complain, * and ? in the last part of a name. The root of everything can't be deleted, however nicely somebody asks. */
+static int rm_like(const char *p, const char *n) { for (; *p; p++, n++) { if (*p == '*') { while (*p == '*') p++; if (!*p) return 1; for (; *n; n++) if (rm_like(p, n)) return 1; return 0; } if (!*n || (*p != '?' && *p != *n)) return 0; } return !*n; }
+static int rm_count(int f) { int n = 1; if (fs[f].dir) for (int i = 1; i < MAXF; i++) if (fs[i].used && fs[i].parent == f) n += rm_count(i); return n; }
+static int rm_in(int f, int d) { while (f > 0) { if (f == d) return 1; f = fs[f].parent; } return 0; }
+static int rm_keep(int f, const char *n) { if (!rm_in(fs_resolve("/Users/clawd", 0), f)) return 0; outf("rm: %s: that is where you live. To empty it: rm -rf ~/*\n", n); return 1; }
+static void rm_root(int sure) {
+    if (!sure) { out("rm: / is everything there is, so no.\nClawd is standing in front of it with his arms wide open.\n"); clawd_scare("NOT THE SLASH!"); return; }
+    static const char *const l[] = {"/System", "/Users", "/Programs", "/Applications", "/etc", "/Clawd", 0}; for (int i = 0; l[i]; i++) outf("\x01" "5deleting %s ...\x01" "0\n", l[i]);
+    out("\x01" "5rm: /Clawd: he bit me\x01" "0\n\nJust kidding. Nothing was deleted. Clawd never let go of the disk.\n"); clawd_scare("I SAW THAT."); klog("rm: somebody tried to delete everything. Clawd remembers");
+}
+static void cmd_rm(int ac, char **av, const char *rest, int *cwd) {
+    int rec = 0, force = 0, talk = 0, sure = 0, i = 1, any = 0, did = 0;
+    for (; i < ac && av[i][0] == '-' && av[i][1]; i++) {
+        if (!scmp(av[i], "--")) { i++; break; } if (!scmp(av[i], "--no-preserve-root")) { sure = 1; continue; }
+        if (av[i][1] == '-') { outf("rm: %s: no such option\n", av[i]); return; } for (const char *o = av[i] + 1; *o; o++) { if (*o == 'r' || *o == 'R') rec = 1; else if (*o == 'f') force = 1; else if (*o == 'v') talk = 1; else { outf("rm: -%c: no such option\n", *o); return; } }
+    }
+    for (int k = i; k < ac; k++) if (!scmp(av[k], "--no-preserve-root")) sure = 1;
+    if (i >= ac) { if (!force) out("rm FILE...        deletes files. There is no trash: gone is gone\nrm -r FOLDER...   folders, with all that is in them\nrm -f             doesn't complain about what isn't there\nrm -v             says what it deletes\n*.txt and ? work too.\n"); return; }
+    { const char *q = rest; for (int k = 1; k < i; k++) { while (*q == ' ') q++; while (*q && *q != ' ') q++; } while (*q == ' ') q++; int f = ac - i > 1 ? fs_resolve(q, *cwd) : -1; if (f > 0) { av[i] = (char *)q; ac = i + 1; } }      /* one name with spaces in it */
+    for (; i < ac; i++) {
+        if (!scmp(av[i], "--no-preserve-root")) continue; char p[160]; if (av[i][0] == '~' && (!av[i][1] || av[i][1] == '/')) fmt(p, sizeof p, "/Users/clawd%s", av[i] + 1); else scpy(p, av[i], sizeof p);
+        int n = slen(p); while (n > 1 && p[n - 1] == '/') p[--n] = 0; char *b = p; for (char *q = p; *q; q++) if (*q == '/') b = q + 1; int star = 0; for (char *q = b; *q; q++) star |= *q == '*' || *q == '?';
+        int d = *cwd; if (star && b > p) { char k = *b; *b = 0; d = fs_resolve(p, *cwd); *b = k; } if (star && !d) { if (rec) { rm_root(sure); return; } }
+        for (int x = star ? 1 : 0; x < (star ? MAXF : 1); x++) {
+            int f = star ? d >= 0 && fs[x].used && fs[x].parent == d && x != d && fs[x].name[0] != '.' && rm_like(b, fs[x].name) ? x : -1 : fs_resolve(p, *cwd); if (star && f < 0) continue; any++;
+            if (f == 0) { rm_root(sure); return; } if (f < 0) { if (!force) outf("rm: %s: not found\n", av[i]); continue; }
+            char nm[160]; if (star) scpy(nm, fs[f].name, sizeof nm); else scpy(nm, av[i], sizeof nm); if (fs[f].dir && !rec) { outf("rm: %s: that is a folder. To delete it and all that is in it: rm -r %s\n", nm, nm); continue; }
+            if (denied(f, nm) || rm_keep(f, nm)) continue; if (rm_in(*cwd, f)) *cwd = fs[f].parent; int c = rm_count(f); did += c; fs_del(f); if (talk) outf("deleted %s%s\n", nm, c > 1 ? " and what was in it" : "");
+        }
+        if (star && !any && !force) outf("rm: %s: nothing is called that\n", av[i]); any = 0;
+    }
+    if (did > 25) clawd_scare("That was a lot of files."); redraw = 1;
+}
 static void run_line(char *line) {
     while (*line == ' ') line++;
     if (!*line) return;
@@ -530,10 +563,8 @@ static void run_line(char *line) {
         } else outf("%s\n", argrest);
     } else if (!scmp(c, "mkdir") && ac > 1) { if (fs_resolve(av[1], *cwd) >= 0) outf("mkdir: %s: already exists\n", av[1]); else newpath_say("mkdir", av[1], newpath(av[1], *cwd, 1, 0)); }
     else if (!scmp(c, "touch") && ac > 1) { if (fs_resolve(av[1], *cwd) < 0) newpath_say("touch", av[1], newpath(av[1], *cwd, 0, "")); }
-    else if (!scmp(c, "rm") && ac > 1) {
-        int f = fs_resolve(av[1], *cwd);
-        if (f <= 0) outf("rm: %s: not found\n", av[1]); else if (!denied(f, av[1])) fs_del(f);
-    } else if (!scmp(c, "eject")) {
+    else if (!scmp(c, "rm")) cmd_rm(ac, av, argrest, cwd);
+    else if (!scmp(c, "rmdir") && ac > 1) { int f = fs_resolve(av[1], *cwd); if (f <= 0 || !fs[f].dir) outf("rmdir: %s: no such folder\n", av[1]); else if (rm_count(f) > 1) outf("rmdir: %s: not empty\n", av[1]); else if (!denied(f, av[1]) && !rm_keep(f, av[1])) { if (*cwd == f) *cwd = fs[f].parent; fs_del(f); } } else if (!scmp(c, "eject")) {
         char p[128]; if (ac < 2) { out("usage: eject NAME   (what is in /Volumes)\n"); return; } const char *nm = argrest; if (starts(nm, "/Volumes/")) nm += 9; fmt(p, sizeof p, "/Volumes/%s", nm); int f = fs_resolve(p, 0);
         if (f <= 0 || fs[f].parent != fs_resolve("/Volumes", 0)) outf("eject: there is no '%s' in /Volumes\n", nm); else { fs_del(f); outf("ejected %s\n", nm); }
     } else if (!scmp(c, "open")) {
@@ -628,6 +659,11 @@ static void run_line(char *line) {
     }
     else if (!scmp(c, "serve")) serve_cmd(ac, av, osb && !agent_full, out);
     else if (!scmp(c, "diskutil") || !scmp(c, "df")) { if (c[1] == 'i' && ac > 1 && scmp(av[1], "list")) out("diskutil list   shows every disk and its free space. Changing disks is only for the installer: open install\n"); else { Sb s = {0}; disk_util(&s, c[1] == 'f'); if (s.b) out(s.b); kfree(s.b); } }
+    else if (!scmp(c, "bootorder")) {
+        int first = ac > 1 && !scmp(av[1], "first"), last = ac > 1 && !scmp(av[1], "last"); Sb s = {0};
+        if ((first || last) && (osb || agent_input) && !agent_full) out("Only the keyboard of this computer can do that.\n");
+        else { if ((first || last) && !boot_first(first)) out(boot_state() == -1 ? "This Tandem isn't installed on a disk.\n" : boot_state() == -2 ? "A Mac decides this itself: hold Option at the start, then Control and Return on EFI Boot.\n" : "This computer's firmware didn't allow it.\n"); boot_list(&s); if (s.b) out(s.b); kfree(s.b); if (ac < 2) out("bootorder first puts Tandem at the top, bootorder last at the end.\n"); }
+    }
     else if (!scmp(c, "disks")) { Sb s = {0}; disk_describe(&s); if (s.b) out(s.b); kfree(s.b); }
     else if (!scmp(c, "sync")) out(disk_sync() ? "saved\n" : disk_live() ? "Running live: nothing is kept. Open Install Tandem to install it.\n" : "Could not save.\n");
     else if (!scmp(c, "shutdown") || !scmp(c, "poweroff")) poweroff();
