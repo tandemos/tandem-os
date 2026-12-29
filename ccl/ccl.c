@@ -509,10 +509,11 @@ static EFI_STATUS load_image(const CHAR16 *path, void *buf, UINTN sz, EFI_HANDLE
 #else
 #define TANDEM_EFI L"\\TANDEM\\TKAA64.EFI"
 #endif
+static int lost(int visit);                                                   /* menu.h */
 static void boot_tandem(void) {
     UINTN sz;
     void *buf = load_file(TANDEM_EFI, &sz);
-    if (!buf) { fail("Tandem OS UEFI kernel not found in \\TANDEM"); return; }
+    if (!buf && (!lost(0) || !(buf = load_file(TANDEM_EFI, &sz)))) return;
     EFI_HANDLE h;
     ser("[ccl] starting Tandem OS (UEFI-hosted)\n");
     { EFI_STATUS e = load_image(TANDEM_EFI, buf, sz, &h); if (e) { static char m[90]; char d[8]; m[0] = 0; cat(m, "firmware refused to load the Tandem kernel (Secure Boot on?), error ", 90); dec(d, (u64)(e & 255)); cat(m, d, 90); fail(m); return; } }
@@ -590,7 +591,7 @@ EFI_STATUS efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *st) {
             if (k.ScanCode == 4 || (cf.list && k.ScanCode == EFI_SCAN_UP)) sel = sel ? sel - 1 : nv - 1; else if (k.ScanCode == 3 || (cf.list && k.ScanCode == EFI_SCAN_DOWN)) sel = sel < nv - 1 ? sel + 1 : 0;
             else if (k.ScanCode == EFI_SCAN_UP) { if (sel >= per) sel -= per; else if (nv <= per && sel) sel--; } else if (k.ScanCode == EFI_SCAN_DOWN) { if (sel + per < nv) sel += per; else if (nv <= per && sel < nv - 1) sel++; else if (nv > per) sel = nv - 1; }
             else if (c == '\r' || c == '\n') go = 1; else if (c >= '1' && c <= '9' && c - '1' < nv) { sel = c - '1'; draw_menu(-1); go = 1; }
-            else if (c == 'c') { customize(); sel = 0; } else if (c == 's') { scpy(cf.def, en[vis[sel]].id, 40); int ok = write_config(); draw_menu(-1); ftc(&f15b, (int)W / 2, (int)H - 52, ok ? "This one starts by itself from now on." : "This drive can't be written, so that can't be kept.", INK); present(); BS->Stall(1500000); }
+            else if (c == '?') lost(1); else if (c == 'c') { customize(); sel = 0; } else if (c == 's') { scpy(cf.def, en[vis[sel]].id, 40); int ok = write_config(); draw_menu(-1); ftc(&f15b, (int)W / 2, (int)H - 52, ok ? "This one starts by itself from now on." : "This drive can't be written, so that can't be kept.", INK); present(); BS->Stall(1500000); }
         }
         if (go) { now_ = &en[vis[sel]]; if (now_->dev) boot_other(); else now_->boot(); autob = 0; last = -2; ticks = 0; continue; }
         BS->Stall(50000); ticks++;

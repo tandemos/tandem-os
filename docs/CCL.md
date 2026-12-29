@@ -34,3 +34,7 @@ A mistake in this file can't stop the computer from starting: lines that aren't 
 - On a CD, or another drive that can't be written, changes only count until the restart. Updating Tandem resets the menu.
 - Tested with pretend systems in virtual machines (`tools/ccltest.py`). Real macOS, Windows and Linux systems haven't been tried yet.
 - With Secure Boot on, a system only starts if the computer or shim trusts it. XNU and the old 32-bit Tandem are left out then.
+
+## When Tandem is gone
+
+If the bootloader is there but Tandem isn't, Clawd stands alone in the dark and wonders where he is. He looks for Tandem every few seconds and starts it when it is back. `M` shows the other systems, `R` restarts. To visit him while everything is fine, press `?` in the menu.

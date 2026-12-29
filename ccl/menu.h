@@ -205,3 +205,56 @@ static void customize(void) {
         }
     }
 }
+
+/* ---- Tandem is gone: somebody deleted it, or this drive never had it. Clawd is still here. Alone. In the dark.
+ * He looks for it, and starts it the moment it is back. visit: Tandem is fine, a person only came to look at him (? in the menu). */
+static void lost_clawd(int x, int y, int s, int look, int step, int blink) {
+    rect(x + 2 * s, y, 8 * s, 5 * s, 0xD97757); rect(x, y + 3 * s, 12 * s, 2 * s, 0xD97757); rect(x + 2 * s, y + 5 * s, 8 * s, 2 * s, 0xC2654A);      /* his eyes are huge now, and search */
+    for (int i = 0; i < 4; i++) { int c = i < 2 ? 2 + i * 2 : 7 + (i - 2) * 2, up = (i + step) & 1; rect(x + c * s, y + 7 * s, s, 2 * s - (up ? s / 2 : 0), 0xB55A40); }
+    for (int e = 0; e < 2; e++) {
+        int ex = x + (e ? 15 : 5) * s / 2, eh = e ? 2 * s : 3 * s / 2, ey = y + 3 * s - eh;
+        if (blink) { rect(ex, y + 5 * s / 2, 2 * s, s / 4, 0x1F1E1D); continue; }
+        rect(ex, ey, 2 * s, eh, 0xFFFFFF);
+        rect(ex + (look + 1) * s / 2, ey + eh / 3, s, eh / 2, 0x1F1E1D);
+    }
+    rect(x + 5 * s, y + 4 * s + s / 4, 2 * s, s / 2 + s / 4, 0x5A2418);        /* his mouth is open */
+}
+static int lost(int visit) {
+    static const char *const say[] = {"hello?", "where am i", "WHERE AM I", "there was a / here. it was RIGHT HERE", "im so confused", "WHAT THE HECK. WHERE AM I", "did somebody type rm -rf again",
+        "it is very dark", "TANDEM???", "...tandem?", "i counted the files. there are none", "i am just a crab. i can't fix this", "WHERE. AM. I."};
+    static const char *const vis_[] = {"oh. hello", "this is where i go when Tandem is gone", "it isn't gone. right?", "RIGHT???", "please don't type rm -rf"};
+    const char *const *l = visit ? vis_ : say; int nl = visit ? 5 : 13;
+    ser(visit ? "[ccl] visiting Clawd\n" : "[ccl] Tandem isn't on this drive. Clawd is alone and confused\n");
+    u32 rnd = 7;
+    for (u32 t = 0;; t++) {
+        const char *w = l[t / 50 % (u32)nl]; int loud = 0, cap = 0, s = (int)H / 56 < 8 ? 8 : (int)H / 56;
+        for (const char *c = w; *c; c++) { cap += *c >= 'A' && *c <= 'Z'; loud += *c >= 'a' && *c <= 'z'; }
+        loud = cap > loud;
+        rect(0, 0, (int)W, (int)H, 0x0B0910);
+        int gy = (int)H * 2 / 3, span = (int)W / 4, ph = (int)(t * 4 % (u32)(4 * span)), cx = (int)W / 2 + (ph < 2 * span ? ph - span : 3 * span - ph);
+        if (loud) cx += (int)((rnd = rnd * 1103515245 + 12345) >> 16 & 7) - 4;
+        for (int r = 9; r > 0; r--) { int q = 9 - r; rrect(cx - r * s * 5 / 3, gy - r * s / 4, r * s * 10 / 3, r * s / 2, r * s / 4, mix(0x0B0910, 0x54406A, (r - 1) * 256 / 9)); }      /* the only light there is */
+        int bob = loud ? (t & 1) * s / 2 : (t / 6 & 1) * s / 4;
+        lost_clawd(cx - 6 * s, gy - 9 * s - bob, s, t / 14 % 4 == 0 ? -1 : t / 14 % 4 == 2 ? 1 : 0, (int)(t / 4), t % 70 < 3);
+        for (int i = 0; i < 3; i++) { int a = (int)((t * 2 + (u32)i * 40) % 120); text(cx + (i - 1) * 9 * s - 8 + (a / 15 & 1) * 4, gy - 11 * s - a, "?", mix(0xF2B33D, 0x0B0910, a * 256 / 120), 2); }
+        for (int i = 0; i < 2; i++) { int a = (int)((t * 3 + (u32)i * 23) % 46); rrect(cx + (i ? 7 : -8) * s, gy - 8 * s + a, s / 2, s * 3 / 4, s / 4, 0x7AA2F7); }      /* sweat */
+        int sc = loud ? 3 : 2, tw = slen(w) * 8 * sc, by = gy - 9 * s - 190; if (tw + 60 > (int)W) { sc--; tw = slen(w) * 8 * sc; }
+        int bx = cx - tw / 2 - 20; if (bx < 10) bx = 10; if (bx + tw + 50 > (int)W) bx = (int)W - tw - 50;
+        rrect(bx, by, tw + 40, 16 * sc + 28, 14, 0xF6F1EA); text(bx + 20, by + 14, w, loud ? 0xC0392B : 0x241F2B, sc);
+        if (visit) ftc(&f15b, (int)W / 2, (int)H - 44, "Any key: back to the menu", 0xBDB5CB);
+        else {
+            ftc(&f15b, (int)W / 2, (int)H - 92, "Tandem isn't on this drive any more. Starting from a Tandem USB stick can put it back.", 0xBDB5CB);
+            ftc(&f15b, (int)W / 2, (int)H - 66, "Nothing was changed on this computer. Clawd keeps looking.", 0xBDB5CB);
+            ftc(&f15b, (int)W / 2, (int)H - 32, "M  other systems       R  restart", 0xF6F1EA);
+        }
+        present();
+        EFI_INPUT_KEY k;
+        if (!ST->ConIn->ReadKeyStroke(ST->ConIn, &k)) {
+            int c = k.UnicodeChar; if (c >= 'A' && c <= 'Z') c += 32;
+            if (visit || c == 'm' || k.ScanCode == 23) return 0;
+            if (c == 'r') do_reboot();
+        }
+        if (!visit && t % 60 == 59 && there(TANDEM_EFI)) { ser("[ccl] Clawd found Tandem\n"); return 1; }
+        BS->Stall(40000);
+    }
+}

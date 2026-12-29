@@ -31,10 +31,10 @@ try:
     for n, p in (("Windows", b"\\EFI\\Microsoft\\Boot\\bootmgfw.efi"), ("Ubuntu", b"\\EFI\\ubuntu\\shim" + A.encode() + b".efi"), ("macOS", b"\\System\\Library\\CoreServices\\boot.efi")):
         at = len(buf); key(num(n)[1].encode(), .2); j = rd(b"HELLO-FROM", 12, at); time.sleep(.5); rd(b"~", .5); ok("starts " + n, j >= 0 and p.lower() in buf[j:j + 200].lower(), buf[at:]); time.sleep(3.6)
     key(b"c", .8); pic("custom1"); key(RIGHT); key(RIGHT)                            # starts by itself: the second one
-    key(DOWN); key(RIGHT); key(DOWN); key(DOWN); key(RIGHT); key(DOWN); key(RIGHT); key(RIGHT); key(DOWN); key(DOWN); key(b"\r"); [key(b"\x08", .05) for _ in range(5)]; key(b"My computer", .5); key(b"\r")      # wait 8, blue, ocean, a title
+    key(DOWN); key(RIGHT); key(DOWN); key(DOWN); key(RIGHT); key(DOWN); key(RIGHT); key(RIGHT); key(DOWN); key(DOWN); key(b"\r"); [key(b"\x08", .05) for _ in range(5)]; key(b"My computer", .5); key(b"\r")      # wait 5, blue, ocean, a title
     k = int(num("Windows")[1]); [key(DOWN, .15) for _ in range(k)]; key(RIGHT); key(DOWN); key(b"r"); [key(b"\x08", .05) for _ in range(12)]; key(b"Penguin land", .5); key(b"\r", .6); pic("custom2"); key(b"f", 2.5); pic("menu2")
     at = len(buf); n = len(re.findall(r"\d+ ", m)); [key(LEFT, .2) for _ in range(1)]; pic("restart"); key(b"\r"); i, m2 = menu(at); print("    ", m2)
-    ok("remembers hiding", i >= 0 and "Windows" not in m2, m2); ok("remembers the new name", "Penguin land" in m2 and "Ubuntu" not in m2, m2); ok("remembers which one starts, and the time", re.search(r"default 2 in 8 s", m2), m2)
+    ok("remembers hiding", i >= 0 and "Windows" not in m2, m2); ok("remembers the new name", "Penguin land" in m2 and "Ubuntu" not in m2, m2); ok("remembers which one starts, and the time", re.search(r"default 2 in 5 s", m2), m2)
     time.sleep(1.2); pic("menu3"); at = len(buf); key(b"1", .2); j = rd(b'"event":"ready"', 60, at); ok("and Tandem still starts", j >= 0, buf[at:])
 finally: vm.kill(); vm.wait(); subprocess.run(["rm", "-r", D])
 print("failed:", bad); sys.exit(bad > 0)
