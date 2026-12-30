@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>What's new in Tandem 9.8.6</title>
-<meta name="description" content="What is new in Tandem OS 9.8.6 and 9.8.5: Tandem first in the boot order, TempleOS and Linux next to TK, DOS programs, an app for Apple silicon, TandemVR, faster startup, and the known limits.">
+<title>What's new in Tandem 9.8.10</title>
+<meta name="description" content="What is new in Tandem OS 9.8.10: a browser that draws real pages, sound, a desktop in the bootloader. And in 9.8.5: TempleOS and Linux next to TK, DOS programs, an app for Apple silicon, TandemVR, faster startup, and the known limits.">
 <meta name="theme-color" content="#ffffff">
 <meta property="og:type" content="website">
-<meta property="og:title" content="What's new in Tandem 9.8.6">
-<meta property="og:description" content="What is new in Tandem OS 9.8.6 and 9.8.5: Tandem first in the boot order, TempleOS and Linux next to TK, DOS programs, an app for Apple silicon, TandemVR, faster startup, and the known limits.">
+<meta property="og:title" content="What's new in Tandem 9.8.10">
+<meta property="og:description" content="What is new in Tandem OS 9.8.10: a browser that draws real pages, sound, a desktop in the bootloader. And in 9.8.5: TempleOS and Linux next to TK, DOS programs, an app for Apple silicon, TandemVR, faster startup, and the known limits.">
 <meta property="og:url" content="https://tandem-os.jdj212223.workers.dev/release">
 <meta property="og:image" content="https://tandem-os.jdj212223.workers.dev/img/share.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -20,7 +20,7 @@
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<p class="ann"><a href="/release">Tandem 9.8.6 is available: four kernels, DOS, and Macs with Apple silicon</a></p>
+<p class="ann"><a href="/release">Tandem 9.8.10 is available: four kernels, DOS, and Macs with Apple silicon</a></p>
 <header class="bar"><div class="wrap">
   <a class="brand" href="/"><img src="/favicon.svg" alt="" width="28" height="28">Tandem OS</a>
   <button class="menu" aria-expanded="false" aria-controls="nav">Menu</button>
@@ -28,11 +28,26 @@
 </div></header>
 <main id="main">
 <section class="hero launch short"><div class="wrap">
-  <h1>What's new in Tandem 9.8.6</h1>
-  <p>Released 29 December 2026. A small update that follows 9.8.5, the largest release we have made.</p>
-  <p class="actions"><a class="btn" href="/download">Download</a><a class="btn line" href="https://github.com/tandemos/tandem-os/releases/tag/v9.8.6">Release on GitHub</a></p>
+  <h1>What's new in Tandem 9.8.10</h1>
+  <p>Released 30 December 2026. A browser that shows pages as they are, the first sound, and a way back when Tandem is gone.</p>
+  <p class="actions"><a class="btn" href="/download">Download</a><a class="btn line" href="https://github.com/tandemos/tandem-os/releases/tag/v9.8.10">Release on GitHub</a></p>
 </div></section>
+<section class="wrap split">
+  <div><h2>The web, as it looks</h2><p>Web draws pages with Stylo, the style engine of Firefox, running on the bare machine. A page appears first, and its JavaScript runs after.</p><p class="fine">You can't type into pages yet, so there are no logins. Video and tabs are missing too, and pages that are really programs, like YouTube, stay mostly empty.</p><p><a class="more" href="https://github.com/tandemos/tandem-os/blob/main/docs/WEB.md">How Web works</a></p></div>
+  <img src="/img/web-github.png" width="1024" height="768" alt="Tandem's own page on GitHub, open in Web">
+</section>
 <section class="tint"><div class="wrap">
+  <div class="head"><h2>Also new in 9.8.10</h2></div>
+  <table class="grid">
+    <thead><tr><th scope="col">Area</th><th scope="col">Change</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Sound</th><td>A driver for Intel HD Audio, the sound chip of most PCs, and a small synthesizer. The start, notifications, Clawd and the beeper of DOS programs. Not on Macs</td></tr>
+      <tr><th scope="row">Bootloader Desktop</th><td>If Tandem is gone from a drive, the bootloader opens a small desktop of its own, and can put Tandem back from another drive, such as a USB stick</td></tr>
+      <tr><th scope="row">Clawd</th><td>He was there when it happened. He won't remember what</td></tr>
+    </tbody>
+  </table>
+</div></section>
+<section class="wrap">
   <div class="head"><h2>New in 9.8.6</h2></div>
   <table class="grid">
     <thead><tr><th scope="col">Area</th><th scope="col">Change</th></tr></thead>
@@ -43,13 +58,13 @@
       <tr><th scope="row">Mac mini with M4</th><td>For developers: source files for starting Tandem from the power button. Nobody has run them on a real Mac yet</td></tr>
     </tbody>
   </table>
-</div></section>
+</section>
 <section class="wrap split">
   <div><h2>TempleOS and Linux move in</h2><p>Two more kernels run inside Tandem, next to TK and the Mach/XNU personality. TempleOS wakes up from a frozen copy of itself, in under half a second on a Mac mini with M4.</p><div class="code"><pre><code id="hc">holyc "%d\n",6*7;</code></pre><button class="copy" data-copy="hc">Copy</button></div><p class="fine">TempleOS needs 512 MB of memory while it is awake, and is the same as before each time it wakes up.</p><p><a class="more" href="https://github.com/tandemos/tandem-os/blob/main/docs/TEMPLEOS.md">TempleOS inside Tandem</a></p></div>
   <img src="/img/kernels.png" width="1280" height="800" alt="Linux, TempleOS and a Terminal in Tandem">
 </section>
 <section class="tint"><div class="wrap split flip">
-  <div><h2>DOS programs run again</h2><p>16-bit programs, and 32-bit ones in protected mode. They run on a PC written in Rust, with DOS on top that uses Tandem's own files.</p><p>Included: DOOM with Freedoom's levels, Tetris, Floppy Bird, Space Invaders, BlockDrop, a snake and a DOS prompt.</p><p class="fine">There is no sound.</p><p><a class="more" href="https://github.com/tandemos/tandem-os/blob/main/docs/DOS.md">DOS programs</a></p></div>
+  <div><h2>DOS programs run again</h2><p>16-bit programs, and 32-bit ones in protected mode. They run on a PC written in Rust, with DOS on top that uses Tandem's own files.</p><p>Included: DOOM with Freedoom's levels, Tetris, Floppy Bird, Space Invaders, BlockDrop, a snake and a DOS prompt.</p><p class="fine">Only the beeper, no Sound Blaster.</p><p><a class="more" href="https://github.com/tandemos/tandem-os/blob/main/docs/DOS.md">DOS programs</a></p></div>
   <img src="/img/doom.png" width="1280" height="800" loading="lazy" alt="DOOM in a window">
 </div></section>
 <section class="wrap split">
@@ -79,18 +94,18 @@
   <table class="grid">
     <thead><tr><th scope="col">Area</th><th scope="col">Limit</th></tr></thead>
     <tbody>
-      <tr><th scope="row">Real computers</th><td>9.8.5 runs on a 2019 MacBook Pro. No PC has been tried yet, and the boot order only on virtual ones</td></tr>
+      <tr><th scope="row">Real computers</th><td>9.8.5 runs on a 2019 MacBook Pro. No PC has been tried yet, and what is new since then only on virtual ones</td></tr>
       <tr><th scope="row">TandemVR</th><td>No headset drivers, and not compatible with SteamVR. Not tried on a headset</td></tr>
       <tr><th scope="row">Rust</th><td>The software PC and DOS are written in Rust. The rest of the kernel is C</td></tr>
     </tbody>
   </table>
 </div></section>
-<section class="last"><div class="wrap"><h2>Ready when you are</h2><a class="btn" href="/download">Download Tandem 9.8.6</a></div></section>
+<section class="last"><div class="wrap"><h2>Ready when you are</h2><a class="btn" href="/download">Download Tandem 9.8.10</a></div></section>
 </main>
 <footer><div class="wrap">
   <div class="foot">
     <p class="brand"><img src="/favicon.svg" alt="" width="28" height="28">Tandem OS</p>
-    <div><h2>Platform</h2><a href="/#platform">Architecture</a><a href="/release">What's new in 9.8.6</a><a href="/#quality">Test results</a><a href="/download">Download</a><a href="/packages">Packages</a><a href="https://github.com/tandemos/tandem-os/releases">All versions</a></div>
+    <div><h2>Platform</h2><a href="/#platform">Architecture</a><a href="/release">What's new in 9.8.10</a><a href="/#quality">Test results</a><a href="/download">Download</a><a href="/packages">Packages</a><a href="https://github.com/tandemos/tandem-os/releases">All versions</a></div>
     <div><h2>Help</h2><a href="/docs">Documentation</a><a href="https://github.com/tandemos/tandem-os/blob/main/docs/REAL-HARDWARE.md">Hardware guide</a><a href="https://github.com/tandemos/tandem-os/issues">Report a problem</a></div>
     <div><h2>Project</h2><a href="/source">Source code</a><a href="https://github.com/tandemos/tandem-os/blob/main/LICENSE">MIT License</a><a href="https://github.com/jdj212223-ctrl/hollow-hours">Hollow Hours</a></div>
   </div>
