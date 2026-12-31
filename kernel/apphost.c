@@ -299,11 +299,34 @@ static void h_rand(Vm *vm, const u64 *a, u64 *r) { (void)vm; (void)a; *r = rnd()
 static void h_say(Vm *vm, const u64 *a, u64 *r) { char b[100]; clawd_say(vstr(vm, U(0), b, sizeof b), 4); (void)r; }
 static void h_notify(Vm *vm, const u64 *a, u64 *r) { char t[40], b[96]; vstr(vm, U(0), t, sizeof t); toast(t, vstr(vm, U(1), b, sizeof b)); (void)r; }
 static void h_log(Vm *vm, const u64 *a, u64 *r) { char b[200]; klog("[%s] %s", AI->tap->id, vstr(vm, U(0), b, sizeof b)); (void)r; }
+/* The connection of an app: t_asset("@net:...") goes to /Programs/fetch -line, and only to the one address in the manifest (network=...).
+ * "ok", "post" and "ws" (PATH, KEY and BODY on lines of their own in the buffer), "send", "recv", "close". On an older Tandem all of them are -1. */
+typedef struct { AppInst *ai; int run; Sb in; char to[80]; } Line;
+static Line lines_[4];
+static void line_out(void *c, const char *s, int n) { Line *l = c; if (l->ai && l->in.n < 400000) sb_addn(&l->in, s, n); }
+static void line_done(void *c, int code, const char *err) { Line *l = c; (void)code; (void)err; if (l->ai && l->run) { l->run = 0; sb_addn(&l->in, "C \n", 3); } }
+static void line_end(AppInst *ai) { for (int i = 0; i < 4; i++) if (lines_[i].ai == ai) { Line *l = &lines_[i]; int r = l->run; l->run = 0; l->ai = 0; if (r) prog_kill(r); l->in.n = 0; } }
+static int net_op(Vm *vm, const char *op, u32 p, u32 n) {
+    AppInst *ai = AI; char to[80]; const u8 *m; u32 ml; to[0] = 0; if (pkg_file(ai->tap, "manifest", &m, &ml)) man_val((const char *)m, ml, "network", to, sizeof to); if (!to[0] || !scmp(to, "lan")) return -1;
+    for (const char *c = to; *c; c++) if (!((*c >= 'a' && *c <= 'z') || (*c >= '0' && *c <= '9') || *c == '.' || *c == '-' || *c == ':')) return -1;
+    Line *l = 0; for (int i = 0; i < 4; i++) if (lines_[i].ai == ai) l = &lines_[i]; if (!scmp(op, "ok")) return prog_find("fetch", 0) > 0 && sizeof(void *) == 8 ? 1 : -1;
+    if (!scmp(op, "recv")) {
+        if (!l || !l->in.n) return 0; int e = 0; while (e < l->in.n && l->in.b[e] != '\n') e++; if (e == l->in.n) return 0; u32 k = (u32)e < n ? (u32)e : n; u8 *d = wasm_ptr(vm, p, k); if (k && !d) { wasm_trap(vm, "net buffer out of bounds"); return 0; }
+        memcpy(d, l->in.b, k); memmove(l->in.b, l->in.b + e + 1, (size_t)(l->in.n - e - 1)); l->in.n -= e + 1; return (int)k;
+    }
+    int post = !scmp(op, "post"), ws = !scmp(op, "ws"), send = !scmp(op, "send"), shut = !scmp(op, "close"); if (!post && !ws && !send && !shut) return -1; if (n > 6000) return -1; if (shut) n = 0; const u8 *d = wasm_ptr(vm, p, n); if (n && !d) { wasm_trap(vm, "net buffer out of bounds"); return 0; }
+    if (!l || !l->run) {
+        if (!post && !ws) return -1; if (!l) for (int i = 0; i < 4 && !l; i++) if (!lines_[i].ai) l = &lines_[i]; if (!l) return -1; int f = prog_find("fetch", 0); if (f <= 0) return -1;
+        char a[100]; fmt(a, sizeof a, "-line %s", to); l->ai = ai; l->in.n = 0; l->run = prog_start(f, a, fs_resolve("/tmp", 0), line_out, l, line_done, -1); if (!l->run) { l->ai = 0; return -1; } prog_quiet(l->run);
+    }
+    for (const char *c = op; *c; c++) prog_input(l->run, *c); prog_input(l->run, ' '); for (u32 i = 0; i < n; i++) { u8 c = d[i]; prog_input(l->run, c == '\n' ? send ? ' ' : '~' : c < 32 ? ' ' : c); } prog_input(l->run, '\n'); return (int)n;
+}
 static void h_asset(Vm *vm, const u64 *a, u64 *r) {
     char n[64];
     const u8 *d;
     u32 sz;
     vstr(vm, U(0), n, sizeof n);
+    if (!sncmp(n, "@net:", 5)) { *r = (u32)net_op(vm, n + 5, U(1), U(2)); return; }
     if (!pkg_file(AI->tap, n, &d, &sz)) { *r = (u32)-1; return; }
     u32 max = U(2), c = sz < max ? sz : max;
     u8 *dst = wasm_ptr(vm, U(1), c);
@@ -616,6 +639,7 @@ static void app_close(Win *w) {
     quad_close(&ai->qa);
     if (ai->gl) glsw_free(ai->gl);
     if (ai->quad && !scmp(ai->tap->id, "hollow")) { clawd_say(ai->frames > 3 ? "...I still think about that house." : "Phew. Can we play Notes next time?", 5); eye.have = eye.dark = 0; }
+    line_end(ai);
     kfree(ai->canvas);
 }
 int app_gaming(void) { if (emu_gaming() || dos_gaming() || craft_gaming() || vr_on()) return 1; Win *w = win_focused(); if (!w || !w->st || apps[w->app].ext < 1) return 0; AppInst *ai = w->st; return ai->quad && !ai->crashed && !ai->quit; }

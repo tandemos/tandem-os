@@ -220,10 +220,15 @@ func main() {
 	serve := flag.String("serve", "", "share a folder on this port instead, for example -serve 8080 Documents")
 	upd := flag.Bool("update", false, "used by Settings")
 	pj := flag.Bool("poj", false, "used by poj")
+	ln := flag.String("line", "", "used by apps: keeps a connection to this one address")
 	flag.Usage = func() {
 		fmt.Fprintln(os.Stderr, "usage: fetch [-i] [-o file] address\n       fetch -serve port [folder]")
 	}
 	flag.Parse()
+	if *ln != "" {
+		appLine(*ln)
+		return
+	}
 	if *upd {
 		if err := update(*file); err != nil {
 			fmt.Println("err", err)

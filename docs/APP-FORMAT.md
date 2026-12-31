@@ -20,6 +20,7 @@ The UEFI builds run apps. The legacy 32-bit bare-metal kernel doesn't.
 |---|---|
 | `manifest` | text, `key=value` per line: `id`, `name`, `version`, `author`, `color` (#hex), `window` (WxH), `description` |
 | | `network=lan` lets a WASI + OpenGL program connect to computers on the local network (private addresses, ports from 1024), and to nothing else. Without that line it has no network. |
+| | `network=example.com` lets a small app (C or Rust) talk to this one address over HTTPS and one WebSocket, and to nothing else: see *A connection* below. From 9.8.10 on |
 | `app.wasm` | the program |
 | `icon` | optional 48×48 pixels, u32 little-endian `0x00RRGGBB`, `0xFF00FF` = transparent |
 | anything else | assets, readable with `t_asset("name", buf, max)` |
@@ -98,3 +99,19 @@ imports with `#[link(wasm_import_module = "tandem")]`. That target isn't install
 
 `install /tmp/app.tap` in the Terminal adds an app while Tandem runs, or replaces its older version. Get the file onto Tandem with
 `fetch -o /tmp/app.tap http://...`. It is gone after a restart; apps that stay are in `TANDEM/APPS` on the drive. Guard checks it first.
+
+## A connection
+
+An app with `network=example.com` in its manifest reaches that address through `t_asset`, so it still starts on an older Tandem, where all of these answer -1:
+
+| Call | What it does |
+|---|---|
+| `t_asset("@net:ok", b, 0)` | 1 when there is a connection to use |
+| `t_asset("@net:post", b, n)` | `PATH\nKEY\nBODY`: a POST request; KEY goes along as `Authorization: Bearer`, and may be empty |
+| `t_asset("@net:ws", b, n)` | `PATH\nKEY`: opens the WebSocket, and closes the one before |
+| `t_asset("@net:send", b, n)` | a line of text into the WebSocket |
+| `t_asset("@net:recv", b, max)` | the next piece of news, 0 when there is none: `R 200 body`, `O ` (open), `M text`, `C ` (closed) |
+| `t_asset("@net:close", b, 0)` | closes it |
+
+`/Programs/fetch -line` does the talking, with the certificates checked. In a browser `sdk/player.html` does it; the key travels as the protocol name `key.KEY` there.
+Example: `apps/snowworld/net.h`. Tests: `tools/snowworld/people.mjs`.
