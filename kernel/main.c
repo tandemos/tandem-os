@@ -8,6 +8,7 @@ void tandem_main(void) {
     boot_step("processor cores", cores_init);
     boot_step("apps and programs", plat_load_apps);
     web_register();
+    fox_register();
     guard_register();
     linux_register();
     temple_register();
@@ -73,7 +74,7 @@ void tandem_main(void) {
         tb_tick();
         bat_tick();
         sched_run();
-        int lb = linux_tick(); lb |= temple_tick(); lb |= vr_tick();
+        int lb = linux_tick(); lb |= temple_tick(); lb |= vr_tick(); lb |= fox_running();
         { static int was; char ip[16]; int on = net_online(ip) == 1; if (on && !was) toast("Online", ip); if (on != was) { was = on; redraw = 1; } }
         if ((redraw && !serve_screen() && (power_now == 2 || ticks - lastf >= 2)) || ticks - lastf >= (serve_screen() ? 100u : power_doze() ? 200u : 25u)) {
             u64 t0 = cycles();

@@ -46,9 +46,18 @@ static void rouse(void) {                                                     /*
     if (awake) { if (((EFI_STATUS (*)(EFI_EVENT))BS->CheckEvent)(back)) return; awake = 0; }               /* the firmware has to have them all back first */
     if (!mp->All(mp, helper, 0, back, 0, 0, 0)) awake = 1; else { static int bad; if (++bad == 20) { klog("cores: the firmware doesn't start them; going on with one"); mp = 0; ncore = 1; } }
 }
+/* A core for one long job (the virtual machine Firefox runs in). While any is lent, spread() works alone: the firmware starts all the others only together. */
+static EFI_EVENT lev[16]; static u8 lent[16]; static int nlent;
+int core_free(void) { return mp ? ncore - 1 - nlent : 0; }
+void core_tidy(void) { for (int i = 0; i < 16; i++) if (lent[i] && !((EFI_STATUS (*)(EFI_EVENT))BS->CheckEvent)(lev[i])) { lent[i] = 0; nlent--; } }
+int core_lend(void (*fn)(void *), void *arg) {
+    if (!mp) return 0; core_tidy(); if (awake) { quit = 1; for (u64 t = plat_ns(); plat_ns() - t < 300000000ull && awake;) if (!((EFI_STATUS (*)(EFI_EVENT))BS->CheckEvent)(back)) awake = 0; quit = 0; if (awake) return 0; }
+    UINTN me = 0; mp->Who(mp, &me); EFI_STATUS (*one)(MP *, void (*)(void *), UINTN, EFI_EVENT, UINTN, void *, u8 *) = (EFI_STATUS (*)(MP *, void (*)(void *), UINTN, EFI_EVENT, UINTN, void *, u8 *))mp->One;
+    for (UINTN i = 0; i < 16; i++) { if (i == me || lent[i]) continue; if (!lev[i] && BS->CreateEvent(0, 0, 0, 0, &lev[i])) return 0; if (!one(mp, fn, i, lev[i], 0, arg, 0)) { lent[i] = 1; nlent++; return 1; } } return 0;
+}
 void spread(int n, void (*fn)(void *, int), void *arg) {
     if (n < 1) return;
-    if (!mp || n == 1) { for (int i = 0; i < n; i++) fn(arg, i); return; }
+    if (nlent) core_tidy(); if (!mp || n == 1 || nlent) { for (int i = 0; i < n; i++) fn(arg, i); return; }
     job.fn = fn; job.arg = arg; job.n = n; done = 0; lastjob = plat_ns(); u32 g = gen + 1;
     __atomic_store_n(&nexti, g << 16, __ATOMIC_RELEASE); __atomic_store_n(&gen, g, __ATOMIC_RELEASE);
     rouse(); chores(g);

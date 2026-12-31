@@ -684,7 +684,7 @@ EFI_STATUS efi_main(EFI_HANDLE img, EFI_SYSTEM_TABLE *st) {
     self = img;
     ST = st;
     BS = st->BootServices;
-    { void cores_firmware(EFI_SYSTEM_TABLE *); cores_firmware(st); }
+    { void cores_firmware(EFI_SYSTEM_TABLE *); cores_firmware(st); } { void fox_firmware(EFI_SYSTEM_TABLE *); fox_firmware(st); }
     BS->SetWatchdogTimer(0, 0, 0, 0);
     EFI_GUID gs = GUID_SERIAL_IO, gg = GUID_GOP;
     BS->LocateProtocol(&gs, 0, (void **)&sio);

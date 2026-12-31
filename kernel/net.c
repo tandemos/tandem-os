@@ -494,13 +494,44 @@ static void icmp_in(u32 src, u32 dst, const u8 *h, int n) {
         for (int i = 0; i < NS; i++) { Sock *s = &sk[i]; if (!s->used || s->rip != to) continue; if (o[9] == 17 && s->type == SO_UDP && s->lp == sp && s->rp == dp) { s->err = e; ev(s); } if (o[9] == 6 && s->type == SO_TCP && s->lp == sp && s->rp == dp && s->st == T_SYNSENT) { dead(s, e); break; } }
     }
 }
+static int gon; static int guest_took(int pr, u32 src, const u8 *q, int l);
 static void ip_in(const u8 *p, int n) {
     if (n < 20 || p[0] >> 4 != 4) return;
     int hl = (p[0] & 15) * 4, tot = (int)g16(p + 2);
     if (hl < 20 || tot < hl || tot > n || fold(sum(p, hl, 0)) || (g16(p + 6) & 0x3FFF)) return;   /* fragments aren't supported */
     u32 src = g32(p + 12), dst = g32(p + 16);
     if (net.ip && !local(dst) && dst != 0xFFFFFFFF && dst != 0xE00000FB && dst != (net.ip | ~net.mask)) return;
+    if (gon && dst == net.ip && guest_took(p[9], src, p + hl, tot - hl)) return;
     if (p[9] == 6) tcp_in(src, dst, p + hl, tot - hl); else if (p[9] == 17) udp_in(src, dst, p + hl, tot - hl); else if (p[9] == 1) icmp_in(src, dst, p + hl, tot - hl);
+}
+
+/* ---------------------------------------------------------------- the guest: the Linux of Firefox (efi/fox.c) is 10.77.0.2, and goes out under our address with
+ * ports of its own, like computers behind a home router. It can't talk to Tandem itself. */
+int fox_in(const u8 *f, int n); int fox_out(u8 *f, int max);
+typedef struct { u32 rip; u16 gp, rp, xp; u8 proto, dns, fin; u64 at; } Nat; static Nat *nat; static u8 gmac[6]; static const u8 rmac[6] = {0x52, 0x54, 0, 0x77, 0, 1};
+#define NNAT 2048
+#define GIP 0x0A4D0002u
+#define RIP_ 0x0A4D0001u
+void net_guest(int on, const u8 *mac) { gon = 0; if (on) { if (!nat) nat = kmalloc(NNAT * sizeof *nat); if (!nat) return; memset(nat, 0, NNAT * sizeof *nat); memcpy(gmac, mac, 6); gon = 1; } }
+static void gsum(u8 *l4, int proto, u32 src, u32 dst, int n) { u8 ph[12]; if (proto == 1) { p16(l4 + 2, 0); p16(l4 + 2, fold(sum(l4, n, 0))); return; } int at = proto == 6 ? 16 : 6; p16(l4 + at, 0); p32(ph, src); p32(ph + 4, dst); p16(ph + 8, (u32)proto); p16(ph + 10, (u32)n); u32 c = fold(sum(l4, n, sum(ph, 12, 0))); if (proto == 17 && !c) c = 0xFFFF; p16(l4 + at, c); }
+static void to_guest(u8 *f, int proto, u32 src, int n) { static u16 id; u8 *h = f + 14; memcpy(f, gmac, 6); memcpy(f + 6, rmac, 6); p16(f + 12, 0x800); h[0] = 0x45; h[1] = 0; p16(h + 2, (u32)(20 + n)); p16(h + 4, ++id); p16(h + 6, 0x4000); h[8] = 64; h[9] = (u8)proto; p16(h + 10, 0); p32(h + 12, src); p32(h + 16, GIP); p16(h + 10, fold(sum(h, 20, 0))); fox_in(f, 34 + n); }
+static u64 natlife(const Nat *t) { return t->proto == 6 ? t->fin ? 20000 : 7200000 : t->dns ? 15000 : 120000; }
+static Nat *nat_find(int proto, u32 rip, int gp, int rp, int dns) {
+    static int at; Nat *o = 0; for (int i = 0; i < NNAT; i++) { Nat *t = &nat[i]; if (t->proto == proto && t->rip == rip && t->gp == gp && t->rp == rp && t->dns == dns && now - t->at < natlife(t)) return t; if (!o && (!t->proto || now - t->at >= natlife(t))) o = t; }
+    if (!o) { o = &nat[0]; for (int i = 1; i < NNAT; i++) if (nat[i].at < o->at) o = &nat[i]; } at++; o->proto = (u8)proto; o->rip = rip; o->gp = (u16)gp; o->rp = (u16)rp; o->dns = (u8)dns; o->fin = 0; o->xp = (u16)(20000 + (int)(o - nat) + (at & 7) * NNAT); return o;      /* the port tells the place in the table */
+}
+static void guest_out(void) {                                                 /* what the guest sent */
+    static u8 f[1600], g[1700]; int n; for (int k = 0; k < 256 && (n = fox_out(f, 1536)) > 0; k++) {
+        if (n < 42) continue; int ty = (int)g16(f + 12); if (ty == 0x806) { if (g16(f + 20) == 1 && g32(f + 38) == RIP_) { memcpy(g, f + 6, 6); memcpy(g + 6, rmac, 6); memcpy(g + 12, f + 12, 8); p16(g + 20, 2); memcpy(g + 22, rmac, 6); p32(g + 28, RIP_); memcpy(g + 32, f + 22, 6); p32(g + 38, g32(f + 28)); memset(g + 42, 0, 18); fox_in(g, 60); } continue; } if (ty != 0x800) continue;
+        const u8 *h = f + 14; int hl = (h[0] & 15) * 4, tot = (int)g16(h + 2), pr = h[9], l = tot - hl; u32 dst = g32(h + 16); if (h[0] >> 4 != 4 || hl < 20 || tot > n - 14 || l < 8 || (g16(h + 6) & 0x3FFF) || g32(h + 12) != GIP) continue; const u8 *q = h + hl; int dns = 0; if (l > MTU - 20) continue;
+        if (dst == RIP_) { if (pr == 1 && q[0] == 8) { memcpy(g + 34, q, (size_t)l); g[34] = 0; gsum(g + 34, 1, 0, 0, l); to_guest(g, 1, RIP_, l); continue; } if (pr == 17 && g16(q + 2) == 53 && net.dns[0]) { dst = net.dns[0]; dns = 1; } else continue; }
+        if (local(dst) || dst >> 28 >= 14 || dst == 0xFFFFFFFF || (net.ip && dst == (net.ip | ~net.mask)) || !route(dst)) continue; if (pr == 6 ? l < 20 : pr == 1 ? q[0] != 8 : pr != 17) continue;
+        int gp = (int)g16(q + (pr == 1 ? 4 : 0)), rp = pr == 1 ? 0 : (int)g16(q + 2); Nat *t = nat_find(pr, dst, gp, rp, dns); t->at = now; if (pr == 6 && (q[13] & 5)) t->fin = 1; memcpy(g + 34, q, (size_t)l); p16(g + 34 + (pr == 1 ? 4 : 0), t->xp); gsum(g + 34, pr, net.ip, dst, l); ip_out(g, pr, net.ip, dst, l); lastrx = now;
+    }
+}
+static int guest_took(int pr, u32 src, const u8 *q, int l) {                    /* 1: this packet was for the guest */
+    static u8 g[1700]; if (!gon || l < 8 || l > MTU || (pr == 1 && q[0] != 0)) return 0; int xp = (int)g16(q + (pr == 1 ? 4 : 2)); if (xp < 20000 || xp >= 20000 + 8 * NNAT) return 0; Nat *t = &nat[(xp - 20000) % NNAT]; if (t->proto != pr || t->xp != xp || t->rip != src || (pr != 1 && g16(q) != t->rp) || now - t->at >= natlife(t)) return 0;
+    t->at = now; if (pr == 6 && (q[13] & 5)) t->fin = 1; u32 from = t->dns ? RIP_ : src; memcpy(g + 34, q, (size_t)l); p16(g + 34 + (pr == 1 ? 4 : 2), t->gp); gsum(g + 34, pr, from, GIP, l); to_guest(g, pr, from, l); return 1;
 }
 
 /* ---------------------------------------------------------------- DHCP */
@@ -701,6 +732,7 @@ void net_poll(void) {
         }
         dhcp_tick();
     }
+    if (gon) guest_out();
     dns_tick();
     time_tick();
     tcp_timers();

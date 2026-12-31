@@ -20,7 +20,8 @@ boot: disk
 com1: enabled=1, mode=file, dev={o}/serial.txt
 log: {o}/bochs.log
 panic: action=fatal
-error: action=report
+error: action=ignore
+info: action=ignore
 port_e9_hack: enabled=1
 display_library: nogui
 ''')

@@ -379,7 +379,7 @@ int anet_click(int x, int y, int real); /* 1 if the click was for it */
 void web_text(Win *w, Sb *o);
 /* ---- emu/emu.c: the Arcade; files.c: what opens what (stubs in hw.c) ---- */
 void eilik_register(void); void eilik_text(Sb *o); int usbser_find(u32 want); int usbser_open(u32 want); void usbser_close(void); int usbser_write(const u8 *d, int n); int usbser_read(u8 *d, int max);      /* eilik.c, efi/usbser.c */
-void emu_register(void); int emu_gaming(void); int emu_can(int node); int ui_held(void);
+void fox_register(void); int fox_running(void); int fox_gaming(void); void emu_register(void); int emu_gaming(void); int emu_can(int node); int ui_held(void);
 int file_open(int node);                /* opens it with whatever fits. 0: nothing special does */
 int dmg_open(int node, char *err, int n); int dmg_is(const char *name, const u8 *d, u32 n);
 const char *jar_start(int f, const char *args, int cols, int rows, void (*out)(void *, const char *, int), void *ctx, void (*done)(void *, int, const char *)); int jar_have(void); int jar_is(int node); int jar_on(void);

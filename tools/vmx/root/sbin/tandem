@@ -1,7 +1,7 @@
 #!/bin/sh
 # The only program this Linux starts: one screen, one Firefox.
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin HOME=/home/fox XDG_RUNTIME_DIR=/run/fox LANG=C.UTF-8
-mkdir -p $XDG_RUNTIME_DIR /dev/shm /dev/pts; chmod 700 $XDG_RUNTIME_DIR; mount -t tmpfs shm /dev/shm; mount -t devpts pts /dev/pts; hostname tandem; ip link set lo up
+mkdir -p $XDG_RUNTIME_DIR /dev/shm /dev/pts; chmod 700 $XDG_RUNTIME_DIR; mount -t tmpfs shm /dev/shm; mount -t devpts pts /dev/pts; hostname tandem; d=$(sed -n "s/.*tandem.date=\([^ ]*\)T\([^ ]*\).*/\1 \2/p" /proc/cmdline); [ -n "$d" ] && date -u -s "$d" > /dev/null; ip link set lo up
 [ -s /etc/machine-id ] || echo 7a6e64656d00000000000000000000f1 > /etc/machine-id
 echo "tandem: up after $(cut -d' ' -f1 /proc/uptime) s"
 if grep -q tandem.prepare /proc/cmdline; then        # once, when this Linux is made: the lists that Alpine makes while it installs. mkroot.py puts them in

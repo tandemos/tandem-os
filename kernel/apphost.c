@@ -642,4 +642,4 @@ static void app_close(Win *w) {
     line_end(ai);
     kfree(ai->canvas);
 }
-int app_gaming(void) { if (emu_gaming() || dos_gaming() || craft_gaming() || vr_on()) return 1; Win *w = win_focused(); if (!w || !w->st || apps[w->app].ext < 1) return 0; AppInst *ai = w->st; return ai->quad && !ai->crashed && !ai->quit; }
+int app_gaming(void) { if (fox_gaming() || emu_gaming() || dos_gaming() || craft_gaming() || vr_on()) return 1; Win *w = win_focused(); if (!w || !w->st || apps[w->app].ext < 1) return 0; AppInst *ai = w->st; return ai->quad && !ai->crashed && !ai->quit; }

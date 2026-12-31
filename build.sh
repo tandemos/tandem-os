@@ -64,6 +64,13 @@ build_efi_kernel() {  # $1 clang arch, $2 lld machine, $3 output
     -O2 -std=gnu11 -Wall -Wno-unused-parameter -Wno-sign-compare -mno-stack-arg-probe $extra -Ikernel -c kernel/efi/vnet.c -o $o/vnet.o
   clang --target=$1-unknown-windows -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -fshort-wchar \
     -O2 -std=gnu11 -Wall -Wno-unused-parameter -Wno-sign-compare -mno-stack-arg-probe $extra -Ikernel -c kernel/efi/hda.c -o $o/hda.o
+  local gp=; [ $1 = x86_64 ] && gp=-mgeneral-regs-only      # the guest keeps its floating point registers while these run
+  clang --target=$1-unknown-windows -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -fshort-wchar \
+    -O2 -std=gnu11 -Wall -Wno-unused-parameter -Wno-sign-compare $gp -mno-stack-arg-probe $extra -Ikernel -c kernel/efi/vmx.c -o $o/vmx.o
+  clang --target=$1-unknown-windows -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -fshort-wchar \
+    -O2 -std=gnu11 -Wall -Wno-unused-parameter -Wno-sign-compare $gp -mno-stack-arg-probe $extra -Ikernel -c kernel/efi/vmdev.c -o $o/vmdev.o
+  clang --target=$1-unknown-windows -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -fshort-wchar \
+    -O2 -std=gnu11 -Wall -Wno-unused-parameter -Wno-sign-compare -mno-stack-arg-probe $extra -Ikernel -c kernel/efi/fox.c -o $o/fox.o
   for f in kernel/compat/*.c; do
     clang --target=$1-unknown-windows -ffreestanding -fno-builtin -nostdlib -fno-stack-protector -fshort-wchar \
       -O2 -std=gnu11 -fno-math-errno -Wall -Wno-unused-parameter -Wno-sign-compare -Wno-missing-field-initializers -Wno-unused-function \
@@ -120,6 +127,7 @@ if [ "${NO_CCL:-}" != 1 ]; then
   if [ -f linux/app/RVLINUX.GZ ]; then [ "${TANDEM_LINUX:-1}" = 1 ] && cp linux/efi/* build/lin/ 2>/dev/null; FILES="$FILES TANDEM/LINUX=build/lin"; fi      # beside Tandem (kernel/lin.c); tools/linux/get.sh
   [ -f web/WEBX64.GZ ] && FILES="$FILES TANDEM/WEB=web"      # the engine of the Web app: tools/webengine.sh
   [ -f temple/TEMPLE.GZ ] && [ "${TANDEM_TEMPLE:-1}" = 1 ] && FILES="$FILES TANDEM/TEMPLE=temple"      # TempleOS, public domain: tools/temple.sh
+  [ -n "${TANDEM_FOX:-}" ] && FILES="$FILES TANDEM/FOX=$TANDEM_FOX"      # Firefox and its Linux: tools/vmx
   python3 tools/dospack.py build/dos && FILES="$FILES TANDEM/DOS=build/dos"      # DOS games: dos/, tools/dosgames.sh
   [ -f trust/AGENTS.TXT ] && FILES="$FILES TANDEM/AGENTS.TXT=trust/AGENTS.TXT"      # agents that may take over: tools/tandem_agent.py trust
   [ -f wifi/CHIP.TRX ] && FILES="$FILES TANDEM/WIFI=wifi"        # your Mac's own Wi-Fi files, see docs/WIFI.md
