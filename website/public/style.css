@@ -203,3 +203,5 @@ footer { background: var(--tint); border-top: 1px solid var(--line); padding-blo
 .game #play[hidden] { display: none; }
 .game .screen:has(#play:not([hidden])) canvas { opacity: 0; }
 .game #play { border: 0; }
+.meme { display: grid; gap: 14px; padding-block: 24px var(--gap); }
+.meme img { width: 100%; max-width: 900px; height: auto; border-radius: 8px; }
