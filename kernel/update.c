@@ -82,7 +82,7 @@ void upd_tick(void) {
     int on = net_online(ip) == 1;
     if (on && !was) next_ = ticks + 6000;                                    /* a minute after getting online, then every day; after a failure, in an hour */
     was = on;
-    if (!on || !upd_auto || run || (int)(ticks - next_) < 0 || st == FOUND || st >= LOADING && st != FAILED) return;
+    if (!on || !upd_auto || run || (int)(ticks - next_) < 0 || st >= LOADING && st != FAILED) return;
     next_ = ticks + (st == FAILED ? 360000 : 8640000);
     upd_check();
     if (st == FAILED) next_ = ticks + 360000;

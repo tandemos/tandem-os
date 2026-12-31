@@ -1,0 +1,718 @@
+THE LINUX THAT FIREFOX RUNS IN (the release "firefox-1")
+
+Every package in it, unchanged, from Alpine Linux: version, licence, home page. Alpine keeps the recipe, with its patches and the address of
+the original source, for each one: https://gitlab.alpinelinux.org/alpine/aports , folder named after "from", at the commit given.
+Original sources are also kept at https://distfiles.alpinelinux.org/distfiles/ . How the files are put together: tools/vmx in this repository.
+
+alpine-base 3.25.1-r0
+  licence: MIT
+  from: alpine-base, commit 23591324c1a3658d08c79dbf8ddda4dec89627a4
+  https://alpinelinux.org
+alpine-baselayout 3.8.0-r0
+  licence: GPL-2.0-only
+  from: alpine-baselayout, commit 5b1304f9d08f9bd7f8780f7d0cf47f99518b6a65
+  https://gitlab.alpinelinux.org/alpine/aports/-/tree/master/main/alpine-baselayout
+alpine-baselayout-data 3.8.0-r0
+  licence: GPL-2.0-only
+  from: alpine-baselayout, commit 5b1304f9d08f9bd7f8780f7d0cf47f99518b6a65
+  https://gitlab.alpinelinux.org/alpine/aports/-/tree/master/main/alpine-baselayout
+alpine-conf 3.23.0-r0
+  licence: MIT
+  from: alpine-conf, commit ca11c3a11487ce586bfdeb4330d3ed6e22b1531b
+  https://gitlab.alpinelinux.org/alpine/alpine-conf
+alpine-keys 2.6-r0
+  licence: MIT
+  from: alpine-keys, commit b9f23becced4d7b3ccc0fa0f28530243ccd314a0
+  https://alpinelinux.org
+alpine-release 3.25.1-r0
+  licence: MIT
+  from: alpine-base, commit 23591324c1a3658d08c79dbf8ddda4dec89627a4
+  https://alpinelinux.org
+alsa-lib 1.2.16.1-r0
+  licence: LGPL-2.1-or-later
+  from: alsa-lib, commit 3d335f311df5b6b841bc6871fa1620dfad6f8a3c
+  https://alsa-project.org/
+aom-libs 3.15.3-r0
+  licence: BSD-2-Clause AND custom
+  from: aom, commit 6d77ae4209815af8bd219c52f6bd7742f4e9ea39
+  https://aomedia.org/
+apk-tools 3.0.15-r0
+  licence: GPL-2.0-only
+  from: apk-tools, commit 1ab06b81452f9ddca1beed16552c2244afe2fac1
+  https://gitlab.alpinelinux.org/alpine/apk-tools
+at-spi2-core-libs 2.62.2-r0
+  licence: LGPL-2.1-or-later
+  from: at-spi2-core, commit 0238dcb20f1f2a5bcd95e45259a0753e27d08490
+  https://www.freedesktop.org/wiki/Accessibility/AT-SPI2/
+avahi-libs 0.9_rc5-r1
+  licence: LGPL-2.1-or-later
+  from: avahi, commit fdb628568057331315a9a342e46e5dd1371ed4a0
+  https://www.avahi.org/
+bash 5.3.9-r2
+  licence: GPL-3.0-or-later
+  from: bash, commit 052899da729dfcd14a202ddd63e5d5cc5e2fb533
+  https://www.gnu.org/software/bash/bash.html
+bash-binsh 5.3.9-r2
+  licence: GPL-3.0-or-later
+  from: bash, commit 052899da729dfcd14a202ddd63e5d5cc5e2fb533
+  https://www.gnu.org/software/bash/bash.html
+brotli-libs 1.2.1-r0
+  licence: MIT
+  from: brotli, commit 0555dfaca900c89acfda49a7dd7decc547dcd6a6
+  https://github.com/google/brotli
+bubblewrap 0.13.1-r1
+  licence: LGPL-2.1-or-later
+  from: bubblewrap, commit 75c62e8e6405b6664f220b895cedd6372f69f022
+  https://github.com/containers/bubblewrap
+busybox 1.38.0-r13
+  licence: GPL-2.0-only
+  from: busybox, commit 4d62dac8d4f41291a4424ce7bc29773a53d72336
+  https://busybox.net/
+busybox-binsh 1.38.0-r13
+  licence: GPL-2.0-only
+  from: busybox, commit 4d62dac8d4f41291a4424ce7bc29773a53d72336
+  https://busybox.net/
+busybox-ifupdown 1.38.0-r13
+  licence: GPL-2.0-only
+  from: busybox, commit 4d62dac8d4f41291a4424ce7bc29773a53d72336
+  https://busybox.net/
+busybox-mdev-openrc 1.38.0-r13
+  licence: GPL-2.0-only
+  from: busybox, commit 4d62dac8d4f41291a4424ce7bc29773a53d72336
+  https://busybox.net/
+busybox-openrc 1.38.0-r13
+  licence: GPL-2.0-only
+  from: busybox, commit 4d62dac8d4f41291a4424ce7bc29773a53d72336
+  https://busybox.net/
+busybox-suid 1.38.0-r13
+  licence: GPL-2.0-only
+  from: busybox, commit 4d62dac8d4f41291a4424ce7bc29773a53d72336
+  https://busybox.net/
+ca-certificates-bundle 20261020-r0
+  licence: MPL-2.0 AND MIT
+  from: ca-certificates, commit 1c5642bff0a86736a8ae3a78f13977867add64ff
+  https://www.mozilla.org/en-US/about/governance/policies/security-group/certs/
+cage 0.3.1-r0
+  licence: MIT
+  from: cage, commit fed5514e38db62ade7bb5f77de70cc1030062927
+  https://www.hjdskes.nl/projects/cage/
+cairo 1.18.4-r1
+  licence: LGPL-2.1-or-later OR MPL-1.1
+  from: cairo, commit e54632f6ef658146c2393a8cbd0368a3707d4991
+  https://cairographics.org/
+cairo-gobject 1.18.4-r1
+  licence: LGPL-2.1-or-later OR MPL-1.1
+  from: cairo, commit e54632f6ef658146c2393a8cbd0368a3707d4991
+  https://cairographics.org/
+cryptsetup-libs 2.8.8-r0
+  licence: GPL-2.0-or-later WITH cryptsetup-OpenSSL-exception
+  from: cryptsetup, commit 698f5ac7d5ca428ea7d5af598c44d6b294582ec0
+  https://gitlab.com/cryptsetup/cryptsetup
+cups-libs 2.4.21-r0
+  licence: Apache-2.0
+  from: cups, commit 6bb321052a8cced58ee9c76d8fe0ce43d6745c95
+  https://github.com/OpenPrinting/cups/
+dbus-libs 1.16.6-r0
+  licence: AFL-2.1 OR GPL-2.0-or-later
+  from: dbus, commit 19c6067a3b54b9859e1fd782a265a12d8e74f037
+  https://www.freedesktop.org/Software/dbus
+device-mapper-libs 2.03.44-r1
+  licence: GPL-2.0-or-later AND LGPL-2.1-or-later
+  from: device-mapper, commit e78033d949129520d3a4980097844cd59039573a
+  https://sourceware.org/lvm2/
+encodings 1.1.0-r0
+  licence: Public Domain
+  from: encodings, commit c690d2215724c06db60faa7a7de4b8f0d2720682
+  https://xorg.freedesktop.org/
+eudev-libs 3.2.15-r1
+  licence: GPL-2.0-or-later
+  from: eudev, commit 0a6c89a0bf3ff60d301007f1ad7366d985da3283
+  https://github.com/eudev-project/eudev
+ffmpeg7-libavcodec 7.1.6-r0
+  licence: GPL-2.0-or-later AND LGPL-2.1-or-later
+  from: ffmpeg7, commit 4cc78e2c65aa6e3e91231666457fd1055869f948
+  https://ffmpeg.org/
+ffmpeg7-libavutil 7.1.6-r0
+  licence: GPL-2.0-or-later AND LGPL-2.1-or-later
+  from: ffmpeg7, commit 4cc78e2c65aa6e3e91231666457fd1055869f948
+  https://ffmpeg.org/
+ffmpeg7-libswresample 7.1.6-r0
+  licence: GPL-2.0-or-later AND LGPL-2.1-or-later
+  from: ffmpeg7, commit 4cc78e2c65aa6e3e91231666457fd1055869f948
+  https://ffmpeg.org/
+firefox-esr 153.9.0-r0
+  licence: GPL-3.0-only AND LGPL-2.1-only AND LGPL-3.0-only AND MPL-2.0
+  from: firefox-esr, commit 73de6cac9e4ba098dc52a5173598fb8b1d99a03a
+  https://www.mozilla.org/en-US/firefox/organizations/
+font-dejavu 2.37-r6
+  licence: Bitstream-Vera
+  from: font-dejavu, commit 59420f440b2e664f7be1a6e135a3175aab56cd51
+  https://dejavu-fonts.github.io/
+fontconfig 2.18.4-r0
+  licence: MIT
+  from: fontconfig, commit 44b9d3248e6c0afca9fdf2457b272774e970fb4f
+  https://www.freedesktop.org/wiki/Software/fontconfig
+freetype 2.14.3-r0
+  licence: FTL OR GPL-2.0-or-later
+  from: freetype, commit ad16b0afc1a315c4095a75ff72ebbe3cfa29b671
+  https://www.freetype.org/
+fribidi 1.0.18-r1
+  licence: LGPL-2.1-or-later
+  from: fribidi, commit 75c62e8e6405b6664f220b895cedd6372f69f022
+  https://github.com/fribidi/fribidi
+gdk-pixbuf 2.44.8-r0
+  licence: LGPL-2.1-or-later
+  from: gdk-pixbuf, commit 2fdebdd2a35d5525c8f3242ead2a57432ea79ae6
+  https://gitlab.gnome.org/GNOME/gdk-pixbuf
+glib 2.90.2-r0
+  licence: LGPL-2.1-or-later
+  from: glib, commit fa4232ca1f91623a9a0ddc8c22818f2b38c5895d
+  https://developer.gnome.org/glib/
+glycin-image-rs 2.2.6-r0
+  licence: MPL-2.0 OR LGPL-2.0-or-later
+  from: glycin, commit 2e4366ced7882ca3505395a742d0835308c9a33e
+  https://gitlab.gnome.org/GNOME/glycin
+glycin-svg 2.2.6-r0
+  licence: MPL-2.0 OR LGPL-2.0-or-later
+  from: glycin, commit 2e4366ced7882ca3505395a742d0835308c9a33e
+  https://gitlab.gnome.org/GNOME/glycin
+gmp 6.3.0-r4
+  licence: LGPL-3.0-or-later OR GPL-2.0-or-later
+  from: gmp, commit 206e7b39f7884d62a174aba4d33a42454518c1c2
+  https://gmplib.org/
+gnutls 3.8.14-r0
+  licence: LGPL-2.1-or-later
+  from: gnutls, commit a155eabe6565129438d11a5cc994177350f6e538
+  https://www.gnutls.org/
+gobject-introspection 1.86.0-r2
+  licence: LGPL-2.0-or-later AND GPL-2.0-or-later AND MIT
+  from: gobject-introspection, commit c6f089a964f45753dec18913b35b3454084ddac7
+  https://gi.readthedocs.io
+graphite2 1.3.15-r0
+  licence: LGPL-2.1-or-later OR MPL-1.1
+  from: graphite2, commit 13d7ebc2bf207f3915898a3c1e70cc716f491bd3
+  https://graphite.sil.org/
+gtk+3.0 3.24.52-r0
+  licence: LGPL-2.1-or-later
+  from: gtk+3.0, commit 81ac3343fbf0ae01ce4105c13ae592294cad8843
+  https://www.gtk.org/
+harfbuzz 15.1.0-r0
+  licence: MIT
+  from: harfbuzz, commit ca4d252888975e4719c2fb137d54af377062d39c
+  https://harfbuzz.github.io/
+hwdata-pci 0.413-r0
+  licence: GPL-2.0-or-later OR XFree86-1.1
+  from: hwdata, commit 692e7966b8e51ffc9d046f09fdf347c5e3e4c2e1
+  https://github.com/vcrhonek/hwdata
+icu-data-en 78.3-r0
+  licence: ICU
+  from: icu, commit 272562d96b1c5b44645b90b79985b1e9530fa1e3
+  https://icu.unicode.org/
+icu-libs 78.3-r0
+  licence: ICU
+  from: icu, commit 272562d96b1c5b44645b90b79985b1e9530fa1e3
+  https://icu.unicode.org/
+json-c 0.19-r1
+  licence: MIT
+  from: json-c, commit 1db62b9c8587ddc66a5d404ebc4ddb139f161416
+  https://github.com/json-c/json-c/wiki
+kmod 34.4-r0
+  licence: GPL-2.0-or-later
+  from: kmod, commit a535a9c07f310bf25aef7f958c0d334b648263eb
+  http://git.kernel.org/?p=utils/kernel/kmod/kmod.git;a=summary
+kmod-libs 34.4-r0
+  licence: LGPL-2.1-or-later
+  from: kmod, commit a535a9c07f310bf25aef7f958c0d334b648263eb
+  http://git.kernel.org/?p=utils/kernel/kmod/kmod.git;a=summary
+lame-libs 3.100-r5
+  licence: LGPL-2.0-or-later
+  from: lame, commit ffd76e0bae9921b604c4d3fab6e236e6c7b4039a
+  https://lame.sourceforge.net/
+lcms2 2.19.1-r0
+  licence: MIT
+  from: lcms2, commit 6db5bb1893bd91f06a208da1bc797b9218cc4eaa
+  https://www.littlecms.com
+lddtree 1.27-r0
+  licence: GPL-2.0-only
+  from: lddtree, commit 007305e7880a70d5c804019aa3da115da732776b
+  https://github.com/ncopa/lddtree
+libSvtAv1Enc 4.3.1-r0
+  licence: BSD-3-Clause-Clear
+  from: svt-av1, commit cff2df442f5446ad29999eca409dc9e98737f79e
+  https://github.com/AOMediaCodec/SVT-AV1
+libapk 3.0.15-r0
+  licence: GPL-2.0-only
+  from: apk-tools, commit 1ab06b81452f9ddca1beed16552c2244afe2fac1
+  https://gitlab.alpinelinux.org/alpine/apk-tools
+libatk-1.0 2.62.2-r0
+  licence: LGPL-2.1-or-later
+  from: at-spi2-core, commit 0238dcb20f1f2a5bcd95e45259a0753e27d08490
+  https://www.freedesktop.org/wiki/Accessibility/AT-SPI2/
+libatk-bridge-2.0 2.62.2-r0
+  licence: LGPL-2.1-or-later
+  from: at-spi2-core, commit 0238dcb20f1f2a5bcd95e45259a0753e27d08490
+  https://www.freedesktop.org/wiki/Accessibility/AT-SPI2/
+libblkid 2.42.4-r3
+  licence: LGPL-2.1-or-later
+  from: util-linux, commit 087ea48145e24307010ba91f403c5ff8f402568c
+  https://git.kernel.org/cgit/utils/util-linux/util-linux.git
+libbsd 0.12.2-r0
+  licence: BSD-3-Clause
+  from: libbsd, commit 02365e78d654a7beb23fd35d7d69f4a649009ede
+  https://libbsd.freedesktop.org/
+libbz2 1.0.8-r6
+  licence: bzip2-1.0.6
+  from: bzip2, commit 33283848034c9885d984c8e8697c645c57324938
+  https://sourceware.org/bzip2/
+libcap2 2.78-r1
+  licence: BSD-3-Clause OR GPL-2.0-only
+  from: libcap, commit 7daca2f1f7480ef116712b7763095bc5b2937838
+  https://sites.google.com/site/fullycapable/
+libcrypto3 3.5.10-r0
+  licence: Apache-2.0
+  from: openssl, commit 50ad5d792191f346db948d0ca6614c561e3d3b4b
+  https://www.openssl.org/
+libdav1d 1.5.5-r0
+  licence: BSD-2-Clause
+  from: dav1d, commit 2604fde2df148faff08a7c5a9f546ae15a55d54b
+  https://code.videolan.org/videolan/dav1d
+libdisplay-info 0.3.0-r1
+  licence: MIT
+  from: libdisplay-info, commit 219800e054ef6c497bdb924daec7765222bc2b83
+  https://gitlab.freedesktop.org/emersion/libdisplay-info
+libdrm 2.4.134-r0
+  licence: MIT
+  from: libdrm, commit 2015800769b781bef45917b668d10bffe2ac538f
+  https://gitlab.freedesktop.org/mesa/drm
+libeconf 0.8.8-r0
+  licence: MIT
+  from: libeconf, commit 5eca3b0c3affd6256661bd6c5e1ba83e705b4f9a
+  https://github.com/openSUSE/libeconf
+libelf 0.195-r0
+  licence: GPL-3.0-or-later AND ( GPL-2.0-or-later OR LGPL-3.0-or-later )
+  from: elfutils, commit 8f13294206888f3dd44ed74a8eb3dd9934499e81
+  https://sourceware.org/elfutils/
+libelogind 255.24-r2
+  licence: GPL-2.0-or-later LGPL-2.1-or-later
+  from: elogind, commit 3e01beb006cd2a86729f26a17a7544bf788d53f9
+  https://github.com/elogind/elogind
+libepoxy 1.5.10-r1
+  licence: MIT
+  from: libepoxy, commit 6bd45b53fb316dc01bda59f5feaf1e127eb64f22
+  https://github.com/anholt/libepoxy
+libevdev 1.13.6-r0
+  licence: MIT
+  from: libevdev, commit 2af4dd0082956420a61fe680bb3da04034e67e34
+  https://www.freedesktop.org/wiki/Software/libevdev
+libevent 2.1.13-r0
+  licence: BSD-3-Clause
+  from: libevent, commit a84430aef244db9c64c24f3c048f822c4b86ffe0
+  https://libevent.org/
+libexpat 2.11.0-r0
+  licence: MIT
+  from: expat, commit 17a850105cb64f89503b8f0735b3330a65830387
+  https://libexpat.github.io/
+libffi 3.8.3-r0
+  licence: MIT
+  from: libffi, commit d99c3fd8c7f7a57b42ca1d1dca5638879aac924c
+  https://sourceware.org/libffi/
+libfontenc 1.1.10-r0
+  licence: MIT
+  from: libfontenc, commit e31467a19198e88cb5c608f3057992ccba8ca49d
+  https://xorg.freedesktop.org/
+libgcc 15.2.0-r9
+  licence: GPL-2.0-or-later AND LGPL-2.1-or-later
+  from: gcc, commit 21530a8b7b00b34c648a6b3744d461f32203a885
+  https://gcc.gnu.org
+libglycin 2.2.6-r0
+  licence: MPL-2.0 OR LGPL-2.0-or-later
+  from: libglycin, commit e082abc628fa52571b4d07d09c92435697b119fa
+  https://gitlab.gnome.org/GNOME/glycin
+libgomp 15.2.0-r9
+  licence: GPL-2.0-or-later AND LGPL-2.1-or-later
+  from: gcc, commit 21530a8b7b00b34c648a6b3744d461f32203a885
+  https://gcc.gnu.org
+libhwy 1.4.0-r1
+  licence: Apache-2.0
+  from: highway, commit 16ea56d4e5ad040a1f2a718da5e76fea20263d95
+  https://github.com/google/highway
+libidn2 2.3.8-r0
+  licence: GPL-2.0-or-later OR LGPL-3.0-or-later
+  from: libidn2, commit 8240e09aa2fdd8f9979b2016be082273965aff0c
+  https://www.gnu.org/software/libidn#libidn2
+libinput-libs 1.32.0-r0
+  licence: MIT
+  from: libinput, commit 465ef3d8307203fa3762b0871478ce2d702937a4
+  https://www.freedesktop.org/wiki/Software/libinput
+libintl 1.0-r0
+  licence: LGPL-2.1-or-later
+  from: gettext, commit a0b12dbf67fb047e79a1b76c6dfe6f2904d0d391
+  https://www.gnu.org/software/gettext/gettext.html
+libjpeg-turbo 3.1.3-r0
+  licence: BSD-3-Clause AND IJG AND Zlib
+  from: libjpeg-turbo, commit 5fe6bebf850fc964a8525c81548397c39cb6f7cd
+  https://libjpeg-turbo.org/
+libjxl 0.12.0-r1
+  licence: Apache-2.0
+  from: libjxl, commit d8d900d8f1fa2eedcf0d8400122dd392b572daac
+  https://jpeg.org/jpegxl/
+libliftoff 0.5.0-r0
+  licence: MIT
+  from: libliftoff, commit 6bd45b53fb316dc01bda59f5feaf1e127eb64f22
+  https://gitlab.freedesktop.org/emersion/libliftoff
+libmd 1.3.0-r0
+  licence: BSD-3-Clause AND BSD-2-Clause AND ISC AND Beerware AND Public Domain
+  from: libmd, commit b9f624c71024df38a4cd84bc84b51fc3498f15a7
+  https://www.hadrons.org/software/libmd/
+libmount 2.42.4-r3
+  licence: LGPL-2.1-or-later
+  from: util-linux, commit 087ea48145e24307010ba91f403c5ff8f402568c
+  https://git.kernel.org/cgit/utils/util-linux/util-linux.git
+libncursesw 6.6_p20261114-r0
+  licence: X11
+  from: ncurses, commit ab3642382454a22a21319ef99ee271d18233b069
+  https://invisible-island.net/ncurses/
+libogg 1.3.6-r0
+  licence: BSD-3-Clause
+  from: libogg, commit c17e8cd839de47006a648ae64294616569946b3f
+  https://xiph.org/ogg/
+libpciaccess 0.19-r0
+  licence: X11
+  from: libpciaccess, commit d5de88aad8098d25c1b9e53d4ca5e6ff6c90e234
+  https://xorg.freedesktop.org/
+libpng 1.6.59-r0
+  licence: Libpng
+  from: libpng, commit a25817f5080047111598530e33f3589ff819d840
+  http://www.libpng.org
+librsvg 2.63.4-r0
+  licence: LGPL-2.1-or-later
+  from: librsvg, commit 27881e442739d50c01d6cdb91ca8e897d53139ed
+  https://gitlab.gnome.org/GNOME/librsvg
+libseat 0.9.3-r1
+  licence: MIT
+  from: seatd, commit d266f30be9d5c0e2d291e63f6458ce93128864a7
+  https://sr.ht/~kennylevinsen/seatd/
+libseccomp 2.6.2-r0
+  licence: LGPL-2.1-or-later
+  from: libseccomp, commit 1873f25f664d77b27f5fec97e36e735d41821b31
+  https://github.com/seccomp/libseccomp
+libsharpyuv 1.6.0-r0
+  licence: BSD-3-Clause
+  from: libwebp, commit af8b48fabd19b69b00f5efe192f461896a38cf74
+  https://developers.google.com/speed/webp
+libssl3 3.5.10-r0
+  licence: Apache-2.0
+  from: openssl, commit 50ad5d792191f346db948d0ca6614c561e3d3b4b
+  https://www.openssl.org/
+libstdc++ 15.2.0-r9
+  licence: GPL-2.0-or-later AND LGPL-2.1-or-later
+  from: gcc, commit 21530a8b7b00b34c648a6b3744d461f32203a885
+  https://gcc.gnu.org
+libtasn1 4.21.0-r1
+  licence: LGPL-2.1-or-later
+  from: libtasn1, commit 07f594b86874e6aa9781c35fab4b3481662b7c12
+  https://www.gnu.org/software/gnutls/
+libtheora 1.2.0-r1
+  licence: BSD-3-Clause
+  from: libtheora, commit 5e1b822309fb17cc2ebd46d6fbacb1763acbcdd1
+  https://www.xiph.org
+libunistring 1.4.2-r0
+  licence: GPL-2.0-or-later OR LGPL-3.0-or-later
+  from: libunistring, commit 30d9f19340385b2cd16eaf1cc6a9a8b30c4afe1c
+  https://www.gnu.org/software/libunistring/
+libuuid 2.42.4-r3
+  licence: BSD-3-Clause
+  from: util-linux, commit 087ea48145e24307010ba91f403c5ff8f402568c
+  https://git.kernel.org/cgit/utils/util-linux/util-linux.git
+libva 2.24.1-r0
+  licence: MIT
+  from: libva, commit 81518995b7e3d0626c7ec11bff246b688640c407
+  https://01.org/linuxmedia
+libvdpau 1.5-r4
+  licence: MIT
+  from: libvdpau, commit 6bd45b53fb316dc01bda59f5feaf1e127eb64f22
+  https://gitlab.freedesktop.org/vdpau/libvdpau
+libvorbis 1.3.7-r2
+  licence: BSD-3-Clause
+  from: libvorbis, commit fc95c59998285564fbcb0bfb2443898c62e10171
+  https://xiph.org/vorbis
+libvpl 2.17.0-r0
+  licence: MIT
+  from: libvpl, commit 00b3a02e92be47c3c704f7440230ab3838b23b07
+  https://github.com/intel/libvpl
+libvpx 1.17.0-r0
+  licence: BSD-3-Clause
+  from: libvpx, commit 22a1e50bed7f8750d27326a20b5084cf4e32d4ce
+  https://www.webmproject.org/
+libwebp 1.6.0-r0
+  licence: BSD-3-Clause
+  from: libwebp, commit af8b48fabd19b69b00f5efe192f461896a38cf74
+  https://developers.google.com/speed/webp
+libwebpdemux 1.6.0-r0
+  licence: BSD-3-Clause
+  from: libwebp, commit af8b48fabd19b69b00f5efe192f461896a38cf74
+  https://developers.google.com/speed/webp
+libwebpmux 1.6.0-r0
+  licence: BSD-3-Clause
+  from: libwebp, commit af8b48fabd19b69b00f5efe192f461896a38cf74
+  https://developers.google.com/speed/webp
+libx11 1.8.14-r0
+  licence: X11
+  from: libx11, commit 92eedfbbb3c66aec3abc0a795e7422412ec5043a
+  https://xorg.freedesktop.org/
+libxau 1.0.12-r0
+  licence: MIT
+  from: libxau, commit 6bd45b53fb316dc01bda59f5feaf1e127eb64f22
+  https://xorg.freedesktop.org/
+libxcb 1.17.0-r2
+  licence: MIT
+  from: libxcb, commit 5e1b822309fb17cc2ebd46d6fbacb1763acbcdd1
+  https://xcb.freedesktop.org/
+libxcomposite 0.4.7-r0
+  licence: MIT
+  from: libxcomposite, commit c0827d5370257f42994fa6711c985015efdf9037
+  https://xorg.freedesktop.org/
+libxcursor 1.2.3-r0
+  licence: MIT
+  from: libxcursor, commit 1d6d12ed6f5cc1fc2e382d0bdc6fc90712745e8a
+  https://xorg.freedesktop.org/
+libxdamage 1.1.7-r0
+  licence: MIT
+  from: libxdamage, commit 5ef54777a8564f6c7515d1e0b04883cbd11ffa32
+  https://xorg.freedesktop.org/
+libxdmcp 1.1.5-r1
+  licence: MIT
+  from: libxdmcp, commit 614e9166706cec427fc3d907b8d981390a42e088
+  https://xorg.freedesktop.org/
+libxext 1.3.7-r0
+  licence: MIT
+  from: libxext, commit 4ec252fa3e6e8edf16d0d6da3fe6dd39e2263942
+  https://xorg.freedesktop.org/
+libxfixes 6.0.2-r0
+  licence: MIT
+  from: libxfixes, commit 9d33b3af389f39ad78c80e3274aaf5adbbdb8150
+  https://xorg.freedesktop.org/
+libxft 2.3.9-r0
+  licence: MIT
+  from: libxft, commit 9a4062b0f278b43370faa58195206c5ef94e7899
+  https://xorg.freedesktop.org/
+libxi 1.8.4-r0
+  licence: MIT AND X11
+  from: libxi, commit d1aad58f7070b562ae58f7df80a138e516b80e9b
+  https://www.x.org
+libxinerama 1.1.6-r0
+  licence: MIT
+  from: libxinerama, commit 4b83e9a57e623461c4173c3cf261045b7f225b44
+  https://xorg.freedesktop.org/
+libxkbcommon 1.13.2-r0
+  licence: MIT AND MIT-open-group AND HPND AND HPND-sell-variant AND LicenseRef-digital-equipment-corporation
+  from: libxkbcommon, commit 6ea05d8d07eb6e11dec2147cc1d07b2ab64bf6a0
+  https://xkbcommon.org/
+libxml2 2.13.9-r5
+  licence: MIT
+  from: libxml2, commit 28cefc597a1524f6bfd57ad73c234ce901f09834
+  https://gitlab.gnome.org/GNOME/libxml2
+libxrandr 1.5.5-r0
+  licence: MIT
+  from: libxrandr, commit 4a608248a9e09710a60f3d9027f19a14a5971dac
+  https://xorg.freedesktop.org/
+libxrender 0.9.13-r0
+  licence: MIT
+  from: libxrender, commit 80072b594f69b9189b151e5f5f5b86a1fb66f708
+  https://xorg.freedesktop.org/
+libxshmfence 1.3.3-r0
+  licence: MIT
+  from: libxshmfence, commit 8bac74716d06c84627ab02d101fd9d2bafd0a34c
+  https://www.x.org/
+linux-virt 7.3.11-r0
+  licence: GPL-2.0-only
+  from: linux-lts, commit c1bda537b33a8f4793b144f6ddb699f91b7ce373
+  https://www.kernel.org
+llvm23-libs 23.1.6-r0
+  licence: Apache-2.0
+  from: llvm23, commit 0ff254ace41866ecb1d617f937270472a79c38ca
+  https://llvm.org/
+mdev-conf 4.11.2-r0
+  licence: MIT
+  from: mdev-conf, commit a15cb52a9ac70689ac7b00139917fe5c65cdef9f
+  https://gitlab.alpinelinux.org/alpine/mdev-conf
+mesa 26.3.2-r0
+  licence: MIT AND SGI-B-2.0 AND BSL-1.0
+  from: mesa, commit 4948897631db1d0bc16932000e0a3c4eda7a99bc
+  https://www.mesa3d.org
+mesa-egl 26.3.2-r0
+  licence: MIT AND SGI-B-2.0 AND BSL-1.0
+  from: mesa, commit 4948897631db1d0bc16932000e0a3c4eda7a99bc
+  https://www.mesa3d.org
+mesa-gbm 26.3.2-r0
+  licence: MIT AND SGI-B-2.0 AND BSL-1.0
+  from: mesa, commit 4948897631db1d0bc16932000e0a3c4eda7a99bc
+  https://www.mesa3d.org
+mesa-gles 26.3.2-r0
+  licence: MIT AND SGI-B-2.0 AND BSL-1.0
+  from: mesa, commit 4948897631db1d0bc16932000e0a3c4eda7a99bc
+  https://www.mesa3d.org
+mkfontscale 1.2.4-r0
+  licence: MIT
+  from: mkfontscale, commit e4301c788920ece9e1cd96dfa9d0ea6e7875e755
+  https://xorg.freedesktop.org/
+mkinitfs 3.15.0-r0
+  licence: GPL-2.0-only
+  from: mkinitfs, commit c53e448241c4ab25ff9688d9c4285760f750deb8
+  https://gitlab.alpinelinux.org/alpine/mkinitfs
+mtdev 1.1.7-r0
+  licence: MIT
+  from: mtdev, commit 6867e384dbfbd0b8efadbca989e9778190e89496
+  http://bitmath.org/code/mtdev/
+musl 1.2.6-r9
+  licence: MIT
+  from: musl, commit f38c79623bcab99467ca6e99bc76a85f6bdd0ba7
+  https://musl.libc.org/
+musl-utils 1.2.6-r9
+  licence: MIT AND BSD-2-Clause AND GPL-2.0-or-later
+  from: musl, commit f38c79623bcab99467ca6e99bc76a85f6bdd0ba7
+  https://musl.libc.org/
+ncurses-terminfo-base 6.6_p20261114-r0
+  licence: X11
+  from: ncurses, commit ab3642382454a22a21319ef99ee271d18233b069
+  https://invisible-island.net/ncurses/
+nettle 3.10.2-r0
+  licence: GPL-2.0-or-later OR LGPL-3.0-or-later
+  from: nettle, commit bf898e6d067c1c0ecc0f5ff39c79fc893399acd8
+  https://www.lysator.liu.se/~nisse/nettle/
+nspr 4.38.2-r0
+  licence: MPL-2.0
+  from: nspr, commit 4e10628e0ece580cd8f88bec18b55ddbd0be249a
+  https://www.mozilla.org/projects/nspr/
+nss 3.134-r0
+  licence: MPL-2.0
+  from: nss, commit ffffa37590fc3fcaf45ce95ba1c08503b4ae24e7
+  https://developer.mozilla.org/docs/Mozilla/Projects/NSS
+numactl 2.0.19-r0
+  licence: LGPL-2.1-only
+  from: numactl, commit ac972e48bfad3673dd72e92890f04ffd879215be
+  https://github.com/numactl/numactl
+openrc 0.64.3-r1
+  licence: BSD-2-Clause
+  from: openrc, commit d67735c2209c102fc1c6b0695f6f35b3646a6fbf
+  https://github.com/OpenRC/openrc
+openrc-user 0.64.3-r1
+  licence: BSD-2-Clause
+  from: openrc, commit d67735c2209c102fc1c6b0695f6f35b3646a6fbf
+  https://github.com/OpenRC/openrc
+opus 1.6.1-r0
+  licence: BSD-3-Clause
+  from: opus, commit 6664b23b1c7a2d0887ff2cb0edc93fccb1474c8b
+  https://www.opus-codec.org/
+p11-kit 0.26.2-r1
+  licence: BSD-3-Clause
+  from: p11-kit, commit ee64d9bdc216cf3813c7d3807aedb83f22e4455b
+  https://p11-glue.freedesktop.org/
+pango 1.58.2-r0
+  licence: LGPL-2.1-or-later
+  from: pango, commit cffccd8e464575ed5dbf71486eac9fe8ea745585
+  https://www.pango.org/
+pcre2 10.49-r0
+  licence: BSD-3-Clause
+  from: pcre2, commit da48785f59e5dda94cfe8e5017f13499dbde6e8d
+  https://pcre.org/
+pixman 0.46.4-r0
+  licence: MIT
+  from: pixman, commit 9337ac809a431f004386ea3e279e3d55f770e7d3
+  https://gitlab.freedesktop.org/pixman
+pkgconf 3.0.11-r0
+  licence: ISC
+  from: pkgconf, commit 6de79cdf14142580a42903059dc55f32fcec8ece
+  https://github.com/pkgconf/pkgconf
+rav1e-libs 0.8.1-r0
+  licence: BSD-2-Clause custom
+  from: rav1e, commit 0f7061c11f34e1653f80475dd8e8917016fe4634
+  https://github.com/xiph/rav1e
+readline 8.3.3-r1
+  licence: GPL-3.0-or-later
+  from: readline, commit a854c03acdac188901fb012f7acbee70a36e8041
+  https://tiswww.cwru.edu/php/chet/readline/rltop.html
+scanelf 1.3.11-r0
+  licence: GPL-2.0-only
+  from: pax-utils, commit b52be3442ea62ff9338745ccac4792fd4c57ab46
+  https://wiki.gentoo.org/wiki/Hardened/PaX_Utilities
+scudo-malloc 23.1.6-r0
+  licence: Apache-2.0 WITH LLVM-exception
+  from: scudo-malloc, commit b88caa5fe036b36247d12e50c511461e6561ed47
+  https://llvm.org
+shared-mime-info 2.4-r7
+  licence: GPL-2.0-or-later
+  from: shared-mime-info, commit 74df86bcbb3a36bdffe8a4738fadbd44ede405bc
+  https://www.freedesktop.org/Software/shared-mime-info
+soxr 0.1.3-r7
+  licence: LGPL-2.1-or-later
+  from: soxr, commit a7ec97e438d943083c5e7ffb0c7a20b546c60d31
+  https://sourceforge.net/projects/soxr/
+spirv-tools 1.4.357.0-r0
+  licence: Apache-2.0
+  from: spirv-tools, commit b88f47732da41328dbfb110d3e555a0e14228716
+  https://github.com/KhronosGroup/SPIRV-Tools
+sqlite-libs 3.54.1-r2
+  licence: blessing
+  from: sqlite, commit eb623da36d9671a3ad661a25d452ce217787c614
+  https://www.sqlite.org/
+vulkan-loader 1.4.360-r0
+  licence: Apache-2.0
+  from: vulkan-loader, commit 48337777063f6f6f08ba0dc001e6e7f465206da9
+  https://www.khronos.org/vulkan
+wayland-libs-client 1.26.0-r0
+  licence: MIT
+  from: wayland, commit 13b755bcd1f1ee9fc241c6e02d7ea22519ea7729
+  https://wayland.freedesktop.org
+wayland-libs-cursor 1.26.0-r0
+  licence: MIT
+  from: wayland, commit 13b755bcd1f1ee9fc241c6e02d7ea22519ea7729
+  https://wayland.freedesktop.org
+wayland-libs-egl 1.26.0-r0
+  licence: MIT
+  from: wayland, commit 13b755bcd1f1ee9fc241c6e02d7ea22519ea7729
+  https://wayland.freedesktop.org
+wayland-libs-server 1.26.0-r0
+  licence: MIT
+  from: wayland, commit 13b755bcd1f1ee9fc241c6e02d7ea22519ea7729
+  https://wayland.freedesktop.org
+wlroots0.20 0.20.2-r1
+  licence: MIT
+  from: wlroots0.20, commit 6d0151845e85b8f94ce241e94250459f4a18f794
+  https://gitlab.freedesktop.org/wlroots/wlroots
+x264-libs 0.164.3108-r1
+  licence: GPL-2.0-or-later
+  from: x264, commit 21efe0fb007d881e130592303c1a454434e055eb
+  https://www.videolan.org/developers/x264.html
+x265-libs 4.2-r0
+  licence: GPL-2.0-or-later
+  from: x265, commit e4d27a563252a7a9ed008764d6ea8d1da0c36b64
+  https://www.videolan.org/developers/x265.html
+xcb-util-renderutil 0.3.10-r0
+  licence: MIT
+  from: xcb-util-renderutil, commit 72959c97a7f1a16c7cac34bca08b11266602e244
+  https://xcb.freedesktop.org/
+xcb-util-wm 0.4.2-r0
+  licence: MIT
+  from: xcb-util-wm, commit 6867e384dbfbd0b8efadbca989e9778190e89496
+  https://xcb.freedesktop.org/
+xkeyboard-config 2.49-r0
+  licence: MIT
+  from: xkeyboard-config, commit b42417bc5452295d45815808561d1f2a61eb5064
+  https://gitlab.freedesktop.org/xkeyboard-config/xkeyboard-config
+xvidcore 1.3.7-r2
+  licence: GPL-2.0-or-later
+  from: xvidcore, commit 2e85ba2de76e0840b9a6b1bcd1d1e1c777b56230
+  https://www.xvid.com/
+xz-libs 5.8.5-r0
+  licence: GPL-2.0-or-later AND 0BSD AND Public-Domain AND LGPL-2.1-or-later
+  from: xz, commit 9d880e4d52b41141cc81ecd3e4ad39d7eb607923
+  https://tukaani.org/xz/
+zlib 1.4-r0
+  licence: Zlib
+  from: zlib, commit b2950bb0ed4be3c96c018350a4d1848316bf211c
+  https://zlib.net/
+zstd-libs 1.6.0-r1
+  licence: BSD-3-Clause OR GPL-2.0-or-later
+  from: zstd, commit feb6f46f38c5a25cb9b9cebb594733e9edea6be1
+  https://facebook.github.io/zstd/

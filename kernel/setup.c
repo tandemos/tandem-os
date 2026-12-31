@@ -320,7 +320,6 @@ void settings_draw(Win *w, int ox, int oy, int cw, int ch) {
         { static int bs = 9; static u32 bt; if (bs == 9 || ticks - bt > 200) { bs = boot_state(); bt = ticks; }
         row(ox, y, cw, "Start Tandem first", bs == 1 ? "It's at the top of this computer's boot order" : !bs ? "Another system starts first now" : bs == -1 ? "For Tandem installed on a disk" : bs == -2 ? "On a Mac: hold Option at the start, then Control and Return on EFI Boot" : "This computer's firmware doesn't say");
         if (bs == 0 || bs == 1) sw(w, ox, oy, cw - 74, y - oy + 6, bs, 62); y += 66; if (bootask) { bootask = 0; bs = 9; redraw = 1; } }
-        if (wifi_built()) { text(X, y, "This Tandem has Wi-Fi files from your own Mac. An update from here", 0xB3261E); text(X, y + 20, "would remove them. Update the stick on your other computer instead.", 0xB3261E); }
     } else if (pane == 8) {
         static const char *const m[3] = {"Automatic", "Always fast", "Always quiet"}; char d[60]; power_describe(d, sizeof d);
         row(ox, y, cw, "Right now", d); y += 66;
