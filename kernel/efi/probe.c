@@ -50,6 +50,18 @@ static const char *known(u32 id, u32 cls) {
     }
     return "";
 }
+/* can this processor run a virtual machine at full speed, and did the firmware leave that on? Only reads. */
+#if defined(__x86_64__)
+static u64 msr_(u32 r) { u32 a, d; __asm__ volatile("rdmsr" : "=a"(a), "=d"(d) : "c"(r)); return (u64)d << 32 | a; }
+static void virt(void *x) {
+    Sb *o = x; u32 a = 0, b, c = 0, d; __asm__ volatile("cpuid" : "+a"(a), "=b"(b), "+c"(c), "=d"(d)); int intel = b == 0x756E6547; a = 1; c = 0; __asm__ volatile("cpuid" : "+a"(a), "=b"(b), "+c"(c), "=d"(d)); (void)d;
+    if (!intel || !(c >> 5 & 1)) { sb_add(o, "virtual machines: not with VT-x\n"); return; }
+    u64 f = msr_(0x3A), v = msr_(0x480), p = msr_(0x482), q = p >> 63 ? msr_(0x48B) : 0, e = q >> 33 & 1 || q >> 37 & 1 ? msr_(0x48C) : 0;
+    sb_fmt(o, "virtual machines: VT-x is %s (%x)\n    basic %08x%08x primary %08x%08x second %08x%08x ept %08x%08x\n", !(f & 1) ? "not locked, Tandem can switch it on" : f & 4 ? "on" : "locked off by the firmware", (u32)f, (u32)(v >> 32), (u32)v, (u32)(p >> 32), (u32)p, (u32)(q >> 32), (u32)q, (u32)(e >> 32), (u32)e);
+}
+#else
+static void virt(void *x) { sb_add(x, "virtual machines: VT-x is for Intel\n"); }
+#endif
 static void report(void *x) {
     Sb *o = x;
     EFI_HANDLE *h;
@@ -60,6 +72,7 @@ static void report(void *x) {
     v[k] = 0;
     sb_add(o, "Tandem " TANDEM_VERSION " " TANDEM_ARCH " hardware report\n"); model(o);
     sb_fmt(o, "\n%s, %u MB, firmware %s %x, UEFI %u.%u\nscreen %dx%d\n", cpu_brand, mem_total >> 20, v, ST->FirmwareRevision, ST->Hdr.Revision >> 16, (ST->Hdr.Revision & 0xFFFF) / 10, W, H);
+    if (!guard("the virtual machine check", virt, o)) sb_add(o, "virtual machines: the check failed\n");
     n = handles(&gpci, &h);
     sb_fmt(o, "\nPCI (%u)\n", (u32)n);
     for (UINTN i = 0; i < n; i++) {
