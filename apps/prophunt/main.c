@@ -13,6 +13,27 @@
 #define PY (TOP + MH * T)          /* the chat starts here */
 #define CW 750
 #define CH 500
+#ifdef PH_TOUCH                     /* on a phone (snow-world/App/Prop): thumbs instead of keys, and more time to type */
+#define ASKMS 34000
+#define H_ASK "Tap TYPE and answer as your AI. The stick walks. CAKE only at the cake..."
+#define H_GHOST "Fly with the stick or tap a place. POSSESS = slip into somebody"
+#define H_SEEK "Walk up to somebody, then ask. Two wrong guesses and Claude wins."
+#define H_MENU "Tap what you want to play"
+#define H_BACK "Tap = back"
+#define H_END "Tap = menu"
+#define H_COMING "Detective %s is coming. Fly into somebody and press POSSESS. 15 seconds!"
+#define H_SLAP "Somebody is sleeping here! SLAP!"
+#else
+#define ASKMS 20000
+#define H_ASK "Type an answer as your AI, Enter = say it.  Arrows walk.  Tab at the cake = ..."
+#define H_GHOST "Arrows or click = fly    Space = slip into somebody    Esc = menu"
+#define H_SEEK (used ? "1 hello 2 emeralds? 3 trust? 4 annoyed? 5 secret? 6 follow me!  7 more  Enter=ACCUSE" : "1 hello 2 food? 3 dream? 4 scared? 5 superpower? 6 follow me!  7 more  Enter=ACCUSE")
+#define H_MENU "Arrows and Enter, or the mouse.  Esc = quit"
+#define H_BACK "Enter = back"
+#define H_END "Enter = menu"
+#define H_COMING "Detective %s is coming. Fly into somebody and press Space. 15 seconds!"
+#define H_SLAP "Somebody is sleeping here! Space = SLAP"
+#endif
 enum { MENU, LAWS, GHOST, ASK, THINK, VERDICT, SEEK, END };
 enum { OLLAMA, MISTRAL, SIRI, GORDON, CLAUDE, NP, YOU = NP, SYS };
 enum { R_NONE, R_SHORT, R_LONG, R_SLANG, R_SILENT, R_RUN, R_CAKE, R_VOICE, NR };
@@ -99,7 +120,7 @@ static void settle(void) {
 }
 static void hide(void) {
     mode = GHOST; settle(); me = -1; gx = 12.5f * T; gy = 7.5f * T; until = t_ms() + 15000; phase0 = t_ms();
-    char b[92]; t_fmt(b, sizeof b, "Detective %s is coming. Fly into somebody and press Space. 15 seconds!", NAME[det]); add(SYS, b);
+    char b[92]; t_fmt(b, sizeof b, H_COMING, NAME[det]); add(SYS, b);
 }
 static void seek(void) {
     mode = SEEK; det = CLAUDE; settle(); me = t_randi(0, 3); gx = 12.5f * T; gy = 7.5f * T; until = t_ms() + 120000;
@@ -108,7 +129,7 @@ static void seek(void) {
 }
 static void ask(void) {
     if (qn == 0) { qs[0] = t_randi(0, NQ - 1); do qs[1] = t_randi(0, NQ - 1); while (qs[1] == qs[0]); }
-    q = qs[qn]; mode = ASK; until = t_ms() + 20000; inl = 0; in[0] = 0;
+    q = qs[qn]; mode = ASK; until = t_ms() + ASKMS; inl = 0; in[0] = 0;
     char b[92]; t_fmt(b, sizeof b, "Question %d for everybody: %s", qn + 1, Q[q]); add(det, b);
     for (int i = 0; i < NP; i++) if (plays(i) && i != me) { p[i].answered = 0; p[i].say_at = t_ms() + (unsigned)t_randi(2500, 15000); if (t_randi(0, 11) == 0) p[i].say_at = 0; } else p[i].say_at = 0;
 }
@@ -247,7 +268,7 @@ static void update(float dt) {
     else if (mode == VERDICT) { wander(dt); if ((int)(now - until) > 0) { verdict(); if (mode == END) until = now; } }
     else if (mode == SEEK) {
         walk(&gx, &gy, 105, dt, 0, &f); wander(dt); near = nearest(gx, gy, 52);
-        if (!found_body && dist(gx, gy, (float)bodyx, (float)bodyy) < 75) { found_body = 1; add(SYS, "Somebody is sleeping here! Space = SLAP"); }
+        if (!found_body && dist(gx, gy, (float)bodyx, (float)bodyy) < 75) { found_body = 1; add(SYS, H_SLAP); }
         if ((int)(now - until) > 0) { char b[92]; t_fmt(b, sizeof b, "Time is up. He was in %s.", NAME[me]); over(2, "CLAUDE WINS!", b); until = now; }
         else if (mode == END) until = now;
     }
@@ -298,9 +319,9 @@ static void talk(void) {
         t_text(x, Y, chat[i].s, w == SYS ? 0xB7A8D6 : 0xEDE7F6, 1);
     }
     int Y = CH - 25;
-    if (mode == ASK) { t_rrect(6, Y - 2, CW - 12, 22, 4, 0x2B2140); char b[120]; t_fmt(b, sizeof b, "%s: %s%s", NAME[me], in, (t_ms() / 400) & 1 ? "_" : ""); if (inl) t_text(12, Y + 1, b, 0xFFFFFF, 1); else t_text(12, Y + 1, "Type an answer as your AI, Enter = say it.  Arrows walk.  Tab at the cake = ...", 0x8D7FAE, 1); }
-    if (mode == GHOST) t_text(12, Y + 1, "Arrows or click = fly    Space = slip into somebody    Esc = menu", 0x8D7FAE, 1);
-    if (mode == SEEK) { t_text(12, Y + 1, used ? "1 hello 2 emeralds? 3 trust? 4 annoyed? 5 secret? 6 follow me!  7 more  Enter=ACCUSE" : "1 hello 2 food? 3 dream? 4 scared? 5 superpower? 6 follow me!  7 more  Enter=ACCUSE", 0xF2C46D, 1); }
+    if (mode == ASK) { t_rrect(6, Y - 2, CW - 12, 22, 4, 0x2B2140); char b[120]; t_fmt(b, sizeof b, "%s: %s%s", NAME[me], in, (t_ms() / 400) & 1 ? "_" : ""); if (inl) t_text(12, Y + 1, b, 0xFFFFFF, 1); else t_text(12, Y + 1, H_ASK, 0x8D7FAE, 1); }
+    if (mode == GHOST) t_text(12, Y + 1, H_GHOST, 0x8D7FAE, 1);
+    if (mode == SEEK) { t_text(12, Y + 1, H_SEEK, 0xF2C46D, 1); }
 }
 static void topbar(const char *l) {
     t_rect(0, 0, CW, TOP, 0x241A36); t_text(8, 2, l, 0xF4F0FF, 1); int s = (int)(until - t_ms()) / 1000; if (s < 0) s = 0; char b[40];
@@ -314,7 +335,7 @@ static void draw(void) {
         if (mode == LAWS) {
             static const char *L[] = {"THE LAWS OF PROP HUNT", "", "1. Writing \"moutain\" wrong is no evidence. Gordon's fingers shake.", "2. No peeking while somebody hides.", "3. Silent as Gordon ALWAYS wins. Do nothing at all.", "4. You may slap a sleeping body, if you can find it.", "",
                 "How to fool them:  answer about as long as the real one would,", "use its favourite words, walk little, and no \"lol\".", "Detective Claude reads everything. Mistral follows the storm.", "Ollama thinks silence is LOUD. And leave the cake alone.", 0};
-            for (int i = 0; L[i]; i++) center(120 + i * 26, L[i], i ? 0xDCD2F0 : 0xF2C46D, 1); center(440, "Enter = back", 0x8D7FAE, 1); return;
+            for (int i = 0; L[i]; i++) center(120 + i * 26, L[i], i ? 0xDCD2F0 : 0xF2C46D, 1); center(440, H_BACK, 0x8D7FAE, 1); return;
         }
         center(96, "One of them is not who they say they are.", 0xB7A8D6, 1);
         for (int i = 0; i < 5; i++) person(i, 215 + i * 80, 160 - TOP, i < 3 ? 1 : -1, 255);
@@ -322,7 +343,7 @@ static void draw(void) {
         for (int i = 0; i < 5; i++) { t_rrect(200, 214 + i * 36, 350, 30, 6, i == msel ? 0x5B3FA0 : 0x2B2140); center(221 + i * 36, M[i], i == msel ? 0xFFFFFF : 0xB7A8D6, 1); }
         t_fmt(b, sizeof b, "You %d    Claude %d    Mistral %d    Ollama %d", score[0], score[1], score[2], score[3]); center(414, b, 0xF2C46D, 2 - (t_text_w(b, 2) > CW - 20));
         if (cakes) { t_fmt(b, sizeof b, "Slices of cake eaten in somebody else's body: %d", cakes); center(452, b, 0x8D7FAE, 1); }
-        center(474, "Arrows and Enter, or the mouse.  Esc = quit", 0x6E628C, 1); return;
+        center(474, H_MENU, 0x6E628C, 1); return;
     }
     t_clear(0x17121F); house();
     if (mode == SEEK || (mode == END && winner && det == CLAUDE && bodyx && found_body)) if (dist(gx, gy, (float)bodyx, (float)bodyy) < 75) { t_rrect(bodyx - 16, bodyy + TOP - 6, 32, 14, 5, 0xD97757); t_circle(bodyx - 15, bodyy + TOP, 7, 0xF6D9C6, 255); t_text(bodyx + 2, bodyy + TOP - 26 - (int)(t_ms() / 300 % 4), "zZ", 0xFFFFFF, 1); }
@@ -335,7 +356,7 @@ static void draw(void) {
     if (mode == GHOST) topbar("YOU ARE A GHOST. Slip into somebody!");
     else if (mode == SEEK) { t_fmt(b, sizeof b, "FIND CLAUDE   guesses left: %d   %s", guesses, near >= 0 ? NAME[near] : ""); topbar(b); }
     else { t_fmt(b, sizeof b, "You are %s.   Detective %s has %d guess%s.%s", NAME[me], NAME[det], guesses, guesses == 1 ? "" : "es", mode == THINK ? "  He is thinking..." : ""); topbar(b); }
-    if (mode == END) { t_rect_a(0, 130, CW, 130, 0x120C1C, 225); center(148, endt, winner == 1 ? 0xF2C46D : 0xFF7A6B, 3); center(206, ends, 0xF4F0FF, 1); center(234, "Enter = menu", 0x8D7FAE, 1); }
+    if (mode == END) { t_rect_a(0, 130, CW, 130, 0x120C1C, 225); center(148, endt, winner == 1 ? 0xF2C46D : 0xFF7A6B, 3); center(206, ends, 0xF4F0FF, 1); center(234, H_END, 0x8D7FAE, 1); }
 }
 
 TEXPORT("start") void start(void) { t_window(CW, CH, "Prop Hunt"); t_load("score", score, sizeof score); t_load("cakes", &cakes, 4); mode = MENU; t_log("prophunt: started"); }
