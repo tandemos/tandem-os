@@ -1,0 +1,19 @@
+#!/bin/sh
+# The only program this Linux starts: one screen, one Firefox.
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin HOME=/home/fox XDG_RUNTIME_DIR=/run/fox LANG=C.UTF-8
+mkdir -p $XDG_RUNTIME_DIR /dev/shm /dev/pts; chmod 700 $XDG_RUNTIME_DIR; mount -t tmpfs shm /dev/shm; mount -t devpts pts /dev/pts; hostname tandem; ip link set lo up
+[ -s /etc/machine-id ] || echo 7a6e64656d00000000000000000000f1 > /etc/machine-id
+echo "tandem: up after $(cut -d' ' -f1 /proc/uptime) s"
+if grep -q tandem.prepare /proc/cmdline; then        # once, when this Linux is made: the lists that Alpine makes while it installs. mkroot.py puts them in
+  glib-compile-schemas /usr/share/glib-2.0/schemas; gdk-pixbuf-query-loaders --update-cache; update-mime-database /usr/share/mime; fc-cache -s; /usr/lib/gtk-3.0/*/x 2>/dev/null
+  cd /; tar c usr/share/glib-2.0/schemas/gschemas.compiled usr/lib/gdk-pixbuf-2.0/2.10.0/loaders.cache $(find usr/share/mime -newer /proc/1/cmdline -type f 2>/dev/null; ls -d usr/share/mime/mime.cache usr/share/mime/magic usr/share/mime/globs2 var/cache/fontconfig) 2>/dev/null > /dev/vdb; sync; echo "tandem: prepared"; poweroff -f
+fi
+grep -q tandem.shell /proc/cmdline && exec setsid sh -c 'exec sh </dev/ttyS0 >/dev/ttyS0 2>&1'
+if [ -d /sys/class/net/eth0 ]; then ip addr add 10.77.0.2/24 dev eth0; ip link set eth0 up; ip route add default via 10.77.0.1; d=$(sed -n "s/.*tandem.dns=\([^ ]*\).*/\1/p" /proc/cmdline); echo "nameserver ${d:-10.77.0.1}" > /etc/resolv.conf; fi
+# nobody runs udevd here: say what the pointer and the keyboard are
+mkdir -p /run/udev/data; for e in /sys/class/input/event*; do
+  k=$(cat $e/device/name); d=$(cat $e/dev); case "$k" in *[Tt]ablet*|*pointer*) t=ID_INPUT_MOUSE ;; *) t="ID_INPUT_KEY=1\nE:ID_INPUT_KEYBOARD" ;; esac
+  printf "I:1\nE:ID_INPUT=1\nE:$t=1\nG:seat\nG:uaccess\n" > /run/udev/data/c$d; done
+export LIBSEAT_BACKEND=noop WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 MOZ_ENABLE_WAYLAND=1 GDK_BACKEND=wayland NO_AT_BRIDGE=1 MOZ_CRASHREPORTER_DISABLE=1
+url=$(sed -n 's/.*tandem.url=\([^ ]*\).*/\1/p' /proc/cmdline)
+while :; do echo "tandem: starting Firefox"; cage -s -- firefox-esr --no-remote --profile /home/fox/p ${url:-about:home} 2>&1 | tail -n 40; echo "tandem: Firefox ended"; sleep 2; done

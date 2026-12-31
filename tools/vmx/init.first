@@ -1,0 +1,10 @@
+#!/bin/busybox sh
+b=/bin/busybox
+$b mount -t proc p /proc; $b mount -t sysfs s /sys; $b mount -t devtmpfs d /dev
+for m in /m/*; do $b insmod $m 2>/dev/null || echo "tandem: driver $m didn't load"; done
+i=0; while [ ! -b /dev/vda ] && [ $i -lt 50 ]; do $b usleep 100000; i=$((i+1)); done
+$b mkdir -p /ro /rw; $b mount -o ro /dev/vda /ro || { echo "tandem: no disk"; exec $b sh; }
+$b mount -t tmpfs -o size=75% t /rw; $b mkdir /rw/up /rw/work; $b mount -t overlay -o lowerdir=/ro,upperdir=/rw/up,workdir=/rw/work o /root
+echo "tandem: the disk is here"
+$b mount --move /dev /root/dev; $b mount --move /proc /root/proc; $b mount --move /sys /root/sys
+exec $b switch_root /root /sbin/tandem

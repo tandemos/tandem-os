@@ -62,7 +62,7 @@ u64 vm_dev(Vm *m, u64 gpa, int n, int wr, u64 v) {
     vm_unlock(&d->lock); return r;
 }
 void vm_devices(Vm *m, char *cmd, int max) {                                  /* switches them on, and adds their places to the kernel's words */
-    static const u8 kind[D_N] = {1, 2, 18, 18}; int l = 0; while (cmd[l]) l++; for (int i = 0; i < D_N; i++) { m->dev[i].kind = kind[i] == 2 && !m->disk ? 0 : kind[i]; m->dev[i].irq = (u32)(5 + i); if (!m->dev[i].kind) continue; const char *s = " virtio_mmio.device=4K@0xd000"; while (*s && l < max - 8) cmd[l++] = *s++; cmd[l++] = (char)('0' + i); const char *t = "000:"; while (*t) cmd[l++] = *t++; cmd[l++] = (char)('5' + i); cmd[l] = 0; }
+    static const u8 kind[D_N] = {1, 2, 18, 18}; int l = 0; while (cmd[l]) l++; for (int i = 0; i < D_N; i++) { m->dev[i].kind = kind[i] == 2 && !m->disk ? 0 : kind[i]; m->dev[i].irq = (u32)(9 + i); if (!m->dev[i].kind) continue; const char *s = " virtio_mmio.device=4K@0xd000"; while (*s && l < max - 8) cmd[l++] = *s++; cmd[l++] = (char)('0' + i); const char *t = "000:"; while (*t) cmd[l++] = *t++; if (i) cmd[l++] = '1'; cmd[l++] = i ? (char)('0' + i - 1) : '9'; cmd[l] = 0; }
 }
 
 /* ---- ports: a 16550, and what an old PC would answer */
