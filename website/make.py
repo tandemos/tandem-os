@@ -29,7 +29,7 @@ def page(name, title, desc, body):
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
-<script src="/app.js" defer></script>{'<script src="/player.js" defer></script>' if name == "prop-hunt" else ""}
+<script src="/app.js" defer></script>{'<script src="/player.js" defer></script>' if name in ("prop-hunt", "snow-world") else ""}
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
