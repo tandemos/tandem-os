@@ -9,7 +9,10 @@ The real Firefox (ESR), not Tandem's own browser. It is a Linux program, so Tand
 - About 1.5 GB of free memory, and the internet.
 
 ## Starting it
-Open **Firefox** and press **Download**: 262 MB from GitHub, checked against fingerprints built into Tandem. The files stay in memory, so after a restart they are downloaded again. To keep them, copy `VMLINUZ`, `INITRD.GZ` and `ROOT.SQF` from the [release](https://github.com/tandemos/tandem-os/releases/tag/firefox-1) to `\TANDEM\FOX` on the drive Tandem starts from.
+Open **Firefox**. It asks for its files, 262 MB from GitHub, checked against fingerprints built into Tandem.
+
+- **Download and keep**, on an installed Tandem with at least 336 MB of *unused* space on its drive: Tandem adds a third partition there, "Tandem Firefox", and puts the files into it. Nothing that is on the drive is moved or written to; only the partition table changes, its backup copy first. Only a person can press it, not an agent. Have a backup anyway, as with any change to partitions. Updates leave Firefox where it is. To remove it, delete that partition.
+- **Until I restart**: the files stay in memory only. Without unused space, or on a USB stick, this is the only choice.
 
 ## What to know
 - What Firefox writes (history, logins, downloads) is gone when its window closes.

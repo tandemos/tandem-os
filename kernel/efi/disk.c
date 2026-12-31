@@ -677,6 +677,61 @@ int disk_sync(void) {                                                        /* 
     if (h != savedh) store(n, h);
     return !svbad;
 }
+/* ---- Firefox's files (fox.c) are too big for either partition. If the installed disk has unused space, they get a third one there: a header, then the
+ * three files, each at a whole MiB. The header is written last, so half a copy never counts. Nothing that is on the disk is moved or written to. */
+#define FOXN (320 * MIB)
+static const u8 T_FOX[16] = {0x54, 0x41, 0x4E, 0x44, 0x45, 0x4D, 0x4F, 0x53, 0x8F, 0x11, 0x46, 0x49, 0x52, 0x45, 0x46, 0x58};
+typedef struct { char magic[8]; u32 len[3], crc[3], hcrc; } FHdr;
+static u64 foxat; static FHdr fxh; static int foxok, foxknown;
+static void foxlook(void) {
+    if (foxknown || !sv) return;
+    foxknown = 1; u32 n; u8 *e = gpt(sv, svid, &n); static u8 t[4096];
+    for (u32 i = 0; e && i < n; i++) if (!memcmp(e + i * 128, T_FOX, 16) && rd64(e + i * 128 + 40) + 1 - rd64(e + i * 128 + 32) >= FOXN / sv->m->BlockSize) foxat = rd64(e + i * 128 + 32);
+    kfree(e);
+    if (!foxat || !rd(sv, svid, foxat, t, 4096)) return;
+    memcpy(&fxh, t, sizeof fxh); u64 all = MIB; for (int i = 0; i < 3; i++) all += (fxh.len[i] + MIB - 1) & ~(MIB - 1);
+    foxok = !memcmp(fxh.magic, "TANDFOX1", 8) && crc(&fxh, sizeof fxh - 4) == fxh.hcrc && fxh.len[0] && fxh.len[1] && fxh.len[2] && all <= FOXN;
+}
+int foxd_have(void) { foxlook(); return foxok; }
+int foxd_room(void) { u64 g, gn; foxlook(); return sv && (foxat || (freespace(sv, svid, &g, &gn) && gn >= FOXN / sv->m->BlockSize)); }
+static u64 foxpos(int i) { u64 o = MIB; for (int k = 0; k < i; k++) o += (fxh.len[k] + MIB - 1) & ~(MIB - 1); return o; }
+u8 *foxd_file(int i, u32 *n) {                                               /* a heap block, or 0 */
+    foxlook(); if (!foxok || sv->m->MediaId != svid) return 0;
+    u32 l = fxh.len[i], pad = (l + 4095) & ~4095u; u8 *b = kmalloc(pad + 8); if (!b) return 0;
+    if (!rd(sv, svid, foxat + foxpos(i) / sv->m->BlockSize, b, pad) || crc(b, l) != fxh.crc[i]) { kfree(b); klog("firefox: file %d on the disk is damaged", i + 1); foxok = 0; return 0; }
+    *n = l; return b;
+}
+static int foxpart(void) {                                                   /* one more partition, in unused space; like addto() */
+    static u8 e[128 * 128], h[2][4096]; static const u8 z[4096]; u32 n, bs = sv->m->BlockSize; u64 g, gn;
+    if (!freespace(sv, svid, &g, &gn) || gn < FOXN / bs) return 0;
+    u8 *now = gpt(sv, svid, &n); int a = -1; if (!now) return 0;
+    memcpy(e, now, sizeof e); kfree(now);
+    for (u32 i = 0; i < n && a < 0; i++) if (!memcmp(e + i * 128, z, 16)) a = (int)i;
+    if (a < 0 || !rd(sv, svid, 1, h[0], bs) || !rd(sv, svid, sv->m->LastBlock, h[1], bs) || !wr(sv, svid, g, z, 4096)) return 0;
+    u8 *q = e + a * 128; memset(q, 0, 128); memcpy(q, T_FOX, 16); guid(q + 16); wr64(q + 32, g); wr64(q + 40, g + FOXN / bs - 1); static const char nm[] = "Tandem Firefox"; for (int k = 0; nm[k]; k++) q[56 + k * 2] = (u8)nm[k];
+    for (int bk = 1; bk >= 0; bk--) {                                        /* the backup first: whenever this is cut off, one of the two is whole */
+        u8 *t = h[bk]; wr32(t + 88, crc(e, (u64)n * 128)); wr32(t + 16, 0); wr32(t + 16, crc(t, 92));
+        if (!wr(sv, svid, rd64(t + 72), e, sizeof e) || !wr(sv, svid, bk ? sv->m->LastBlock : 1, t, bs) || sv->Flush(sv)) return 0;
+    }
+    foxat = g; klog("firefox: a partition of its own at block %u", (u32)g); return 1;
+}
+/* copies them there, 4 MB at each call: percent, 101 when all is there, -1 if it didn't work. Only a person gets here (fox.c). */
+int foxd_save(u8 *const *d, const u32 *len, int first) {
+    static u64 o; static int i; static FHdr t; if (!sv || sv->m->MediaId != svid) return -1; foxlook();
+    u64 all = MIB, before = 0; for (int k = 0; k < 3; k++) all += (len[k] + MIB - 1) & ~(MIB - 1);
+    if (first) { static const u8 z[4096]; if (all > FOXN || (!foxat && !foxpart())) return -1; foxok = 0; if (!wr(sv, svid, foxat, z, 4096)) return -1; o = 0; i = 0; memset(&t, 0, sizeof t); memcpy(t.magic, "TANDFOX1", 8); for (int k = 0; k < 3; k++) { t.len[k] = len[k]; t.crc[k] = crc(d[k], len[k]); } fxh = t; }
+    for (int k = 0; k < 3; k++) if (len[k] != t.len[k]) return -1;
+    for (int c = 0; c < 4 && i < 3; c++) {
+        static u8 last[4096]; u64 k = len[i] - o < MIB ? len[i] - o : MIB, w = k & ~4095ull, at_ = foxat + (foxpos(i) + o) / sv->m->BlockSize;
+        if (w && !wr(sv, svid, at_, d[i] + o, w)) return -1;
+        if (k > w) { memset(last, 0, sizeof last); memcpy(last, d[i] + o + w, k - w); if (!wr(sv, svid, at_ + w / sv->m->BlockSize, last, 4096)) return -1; }
+        o += k; if (o >= len[i]) { i++; o = 0; }
+    }
+    if (i < 3) { for (int k = 0; k < i; k++) before += len[k]; return (int)((before + o) * 100 / ((u64)len[0] + len[1] + len[2])); }
+    static u8 hb[4096]; memset(hb, 0, sizeof hb); t.hcrc = crc(&t, sizeof t - 4); memcpy(hb, &t, sizeof t);
+    if (sv->Flush(sv) || !wr(sv, svid, foxat, hb, 4096) || sv->Flush(sv)) return -1;
+    fxh = t; foxok = 1; klog("firefox: kept on the disk"); return 101;
+}
 /* 2: installed, 1: a stick with nothing but Tandem on it, which can be written over while Tandem runs from memory, 0: neither (a disc) */
 #include "newver.h"
 u64 disk_at(void) { return at; } int disk_looking(int *of) { *of = upf_n; return prep ? upi : -1; }
