@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>What's new in Tandem 9.8.10</title>
-<meta name="description" content="What is new in Tandem OS 9.8.10: a browser that draws real pages, sound, a desktop in the bootloader. And in 9.8.5: TempleOS and Linux next to TK, DOS programs, an app for Apple silicon, TandemVR, faster startup, and the known limits.">
+<title>What's new in Tandem 9.8.11</title>
+<meta name="description" content="What is new in Tandem OS 9.8.11: Firefox, as an experiment. In 9.8.10: a browser that draws real pages, sound, a desktop in the bootloader. And in 9.8.5: TempleOS and Linux next to TK, DOS programs, an app for Apple silicon, TandemVR, faster startup, and the known limits.">
 <meta name="theme-color" content="#ffffff">
 <meta property="og:type" content="website">
-<meta property="og:title" content="What's new in Tandem 9.8.10">
-<meta property="og:description" content="What is new in Tandem OS 9.8.10: a browser that draws real pages, sound, a desktop in the bootloader. And in 9.8.5: TempleOS and Linux next to TK, DOS programs, an app for Apple silicon, TandemVR, faster startup, and the known limits.">
+<meta property="og:title" content="What's new in Tandem 9.8.11">
+<meta property="og:description" content="What is new in Tandem OS 9.8.11: Firefox, as an experiment. In 9.8.10: a browser that draws real pages, sound, a desktop in the bootloader. And in 9.8.5: TempleOS and Linux next to TK, DOS programs, an app for Apple silicon, TandemVR, faster startup, and the known limits.">
 <meta property="og:url" content="https://tandem-os.jdj212223.workers.dev/release">
 <meta property="og:image" content="https://tandem-os.jdj212223.workers.dev/img/share.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -20,7 +20,7 @@
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<p class="ann"><a href="/release">Tandem 9.8.10 is available: four kernels, DOS, and Macs with Apple silicon</a></p>
+<p class="ann"><a href="/release">Tandem 9.8.11 is available: with Firefox, as an experiment</a></p>
 <header class="bar"><div class="wrap">
   <a class="brand" href="/"><img src="/favicon.svg" alt="" width="28" height="28">Tandem OS</a>
   <button class="menu" aria-expanded="false" aria-controls="nav">Menu</button>
@@ -28,16 +28,30 @@
 </div></header>
 <main id="main">
 <section class="hero launch short"><div class="wrap">
-  <h1>What's new in Tandem 9.8.10</h1>
-  <p>Released 31 December 2026. A browser that shows pages as they are, the first sound, and a way back when Tandem is gone.</p>
-  <p class="actions"><a class="btn" href="/download">Download</a><a class="btn line" href="https://github.com/tandemos/tandem-os/releases/tag/v9.8.10">Release on GitHub</a></p>
+  <h1>What's new in Tandem 9.8.11</h1>
+  <p>Released 31 December 2026. The real Firefox, on a virtual machine of our own. As an experiment.</p>
+  <p class="actions"><a class="btn" href="/download">Download</a><a class="btn line" href="https://github.com/tandemos/tandem-os/releases/tag/v9.8.11">Release on GitHub</a></p>
+</div></section>
+<section class="wrap split">
+  <div><h2>The real Firefox, as an experiment</h2><p>Tandem starts a small Linux for it, in a virtual machine that Tandem runs itself on an Intel processor with VT-x. Open Firefox and it downloads its files, 262 MB from GitHub. If the drive has unused space, they can stay there.</p><p class="fine">Nobody has run it on a real computer yet. It may not start, and it may freeze the computer, so save your work first. No sound, right click or mouse wheel. What it saves is gone when you close it.</p><p><a class="more" href="https://github.com/tandemos/tandem-os/blob/main/docs/FIREFOX.md">How Firefox runs in Tandem</a></p></div>
+  <img src="/img/firefox.png" width="1280" height="800" alt="The Firefox window in Tandem, asking for its download">
+</section>
+<section class="tint"><div class="wrap">
+  <div class="head"><h2>Also new in 9.8.11</h2></div>
+  <table class="grid">
+    <thead><tr><th scope="col">Area</th><th scope="col">Change</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Updates</th><td>Tandem looks for newer versions again after it has found one, and no longer says that an update removes your Wi-Fi files. It keeps them</td></tr>
+      <tr><th scope="row">Terminal</th><td><code>hardware</code> says whether the processor can run virtual machines</td></tr>
+    </tbody>
+  </table>
 </div></section>
 <section class="wrap split">
   <div><h2>The web, as it looks</h2><p>Web draws pages with Stylo, the style engine of Firefox, running on the bare machine. A page appears first, and its JavaScript runs after.</p><p class="fine">You can't type into pages yet, so there are no logins. Video and tabs are missing too, and pages that are really programs, like YouTube, stay mostly empty.</p><p><a class="more" href="https://github.com/tandemos/tandem-os/blob/main/docs/WEB.md">How Web works</a></p></div>
   <img src="/img/web-github.png" width="1024" height="768" alt="Tandem's own page on GitHub, open in Web">
 </section>
 <section class="tint"><div class="wrap">
-  <div class="head"><h2>Also new in 9.8.10</h2></div>
+  <div class="head"><h2>New in 9.8.10</h2></div>
   <table class="grid">
     <thead><tr><th scope="col">Area</th><th scope="col">Change</th></tr></thead>
     <tbody>
@@ -101,12 +115,12 @@
     </tbody>
   </table>
 </div></section>
-<section class="last"><div class="wrap"><h2>Ready when you are</h2><a class="btn" href="/download">Download Tandem 9.8.10</a></div></section>
+<section class="last"><div class="wrap"><h2>Ready when you are</h2><a class="btn" href="/download">Download Tandem 9.8.11</a></div></section>
 </main>
 <footer><div class="wrap">
   <div class="foot">
     <p class="brand"><img src="/favicon.svg" alt="" width="28" height="28">Tandem OS</p>
-    <div><h2>Platform</h2><a href="/#platform">Architecture</a><a href="/release">What's new in 9.8.10</a><a href="/#quality">Test results</a><a href="/download">Download</a><a href="/packages">Packages</a><a href="https://github.com/tandemos/tandem-os/releases">All versions</a></div>
+    <div><h2>Platform</h2><a href="/#platform">Architecture</a><a href="/release">What's new in 9.8.11</a><a href="/#quality">Test results</a><a href="/download">Download</a><a href="/packages">Packages</a><a href="https://github.com/tandemos/tandem-os/releases">All versions</a></div>
     <div><h2>Help</h2><a href="/docs">Documentation</a><a href="https://github.com/tandemos/tandem-os/blob/main/docs/REAL-HARDWARE.md">Hardware guide</a><a href="https://github.com/tandemos/tandem-os/issues">Report a problem</a></div>
     <div><h2>Project</h2><a href="/source">Source code</a><a href="https://github.com/tandemos/tandem-os/blob/main/LICENSE">MIT License</a><a href="https://github.com/jdj212223-ctrl/hollow-hours">Hollow Hours</a></div>
   </div>

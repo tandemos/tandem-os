@@ -2,7 +2,7 @@
 """Puts every page in pages/ into the shared layout and writes it to public/. Run it after a release, with the new numbers below."""
 import os, re
 VERSION, DATE, SIZE, MACSIZE = "9.8.11", "31 December 2026", "205 MB", "165 MB"
-SHA = "7ace92b1013cbff25ace68b4733cc0a362eaf2a74fd883d6e36088fc7fe5acee"
+SHA = "16116fd0f593d148f0f355120a1a229671485ba3ae0c86ba3fb87a1c592dad5b"
 MACSHA = "9289fddd470e568e509a272b3892df00f7588b7e6103078b8b7d4fb9c389bc74"
 SITE = "https://tandem-os.jdj212223.workers.dev"
 GH = "https://github.com/tandemos/tandem-os"
@@ -33,7 +33,7 @@ def page(name, title, desc, body):
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<p class="ann"><a href="/release">Tandem {VERSION} is available: four kernels, DOS, and Macs with Apple silicon</a></p>
+<p class="ann"><a href="/release">Tandem {VERSION} is available: with Firefox, as an experiment</a></p>
 <header class="bar"><div class="wrap">
   <a class="brand" href="/"><img src="/favicon.svg" alt="" width="28" height="28">Tandem OS</a>
   <button class="menu" aria-expanded="false" aria-controls="nav">Menu</button>
