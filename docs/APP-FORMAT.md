@@ -84,6 +84,7 @@ moment after each press, and keeps it held while the key auto-repeats.
 |---|---|---|
 | **The Last Captcha** | `apps/captcha` | Everyone on Earth is an AI, except you. Clawd's computer in it is real: it connects to the Claude on your Mac. `tools/captcha_build.sh` builds it from its source |
 | **Hollow Hours** | `apps/hollow` | One night in the cozy house, after the Hollow Hours horror game. Find 4 fuses before 6 AM. Has the cast (the Claude family is always friendly), the fear / discomfort / liminality meters, Brave / Normal and the panic key. The AIs speak scripted lines; Tandem has no network. |
+| **Snow World** | `apps/snowworld` | The ski game of the iPhone and Mac app: the same mountain, 25 runs and physics, with a small 3D engine of its own on top of `t_blit`. `tools/snowworld/run.sh` skis every run and times it in the WebAssembly engine |
 | **Prop Hunt** | `apps/prophunt` | Hide inside an AI and answer in its voice, or find the one who is a fake. Written lines, no network. `tools/prophunt/run.sh` plays it a few thousand times and tries the finished file in the WebAssembly engine |
 | **Hello Tandem** | `apps/hello` | The SDK sample: drawing, keys, clicks, saving, Clawd. |
 
