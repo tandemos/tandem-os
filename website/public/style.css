@@ -196,3 +196,10 @@ footer { background: var(--tint); border-top: 1px solid var(--line); padding-blo
   .four { grid-template-columns: minmax(0, 1fr); } .four .tk { border-radius: 8px 8px 0 0; } .four .mach { border-radius: 0; }
   .bars div { grid-template-columns: minmax(0, 1fr) 4em; } .bars span { grid-column: 1 / -1; margin-bottom: -10px; }
 }
+.game { display: grid; justify-items: center; gap: 14px; padding-bottom: var(--gap); }
+.game .screen { position: relative; width: min(100%, 940px); aspect-ratio: 3 / 2; background: #17121f url(/img/prophunt.png) center / cover; border-radius: 8px; overflow: hidden; box-shadow: 0 0 0 1px #1c182614, 0 14px 36px #1c182624; }
+.game canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; outline-offset: -3px; }
+.game #play { position: absolute; inset: 0; margin: auto; width: 180px; height: 58px; font-size: 1.15rem; box-shadow: 0 6px 30px #000a; cursor: pointer; }
+.game #play[hidden] { display: none; }
+.game .screen:has(#play:not([hidden])) canvas { opacity: 0; }
+.game #play { border: 0; }
